@@ -1,0 +1,152 @@
+'use client';
+
+import { useGLTF } from '@react-three/drei';
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import { updateCollisions } from './collisions.js';
+import { arena, createEnemy, updateArena, updateEnemy } from './enemies.js';
+import Afterburner from './Afterburner.jsx';
+import EngineGlow from './EngineGlow.jsx';
+import { game } from './game.js';
+import { FFA_LINEUP, FLEET } from './modes.js';
+import { createShipLod, DETAIL_DISTANCE, LOD_DISTANCE, SHIP_LOD_URLS } from './shipLod.js';
+import { createShip, paletteColor, scaleHitShape, SHIP_MODEL_URLS } from './shipModel.js';
+import { setupTactics, updateTactics } from './tactics.js';
+import { vortexStrength } from './vortices.js';
+import WingVortices from './WingVortices.jsx';
+
+const HEAVY_SCALE = 3;
+const CLASS_IDS = Object.keys(SHIP_MODEL_URLS);
+const URLS = [...CLASS_IDS.map((id) => SHIP_MODEL_URLS[id]), ...CLASS_IDS.map((id) => SHIP_LOD_URLS[id])];
+
+function enemyBoost(i) {
+  const e = game.enemies[i];
+  if (!e || !e.alive) return 0;
+  return 0.1 + 0.75 * e.boost;
+}
+
+function enemyVortex(i) {
+  const e = game.enemies[i];
+  if (!e || !e.alive) return 0;
+  return vortexStrength({ turnRate: e.turnRate || 0, speed: e.velocity.length() });
+}
+
+function roster(mode) {
+  if (mode !== 'fleet') return FFA_LINEUP.map((cls, i) => ({ cls, palette: 'enemy', team: 100 + i, role: 'fighter' }));
+  const list = [];
+  FLEET.lineup.forEach((cls, i) => {
+    if (i !== 3) list.push({ cls, palette: 'ally', team: 0, role: 'fighter' });
+  });
+  FLEET.lineup.forEach((cls) => list.push({ cls, palette: 'enemy', team: 1, role: 'fighter' }));
+  for (const team of [0, 1]) {
+    for (let k = 0; k < FLEET.heavyPerTeam; k++) list.push({ cls: 'bomber', palette: team === 0 ? 'ally' : 'enemy', team, role: 'heavy' });
+  }
+  return list;
+}
+
+export default function Enemies({ mode = 'ffa' }) {
+  const groups = useRef([]);
+  const banks = useRef([]);
+  const details = useRef([]);
+  const bombMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2b2f36', metalness: 0.8, roughness: 0.35 }), []);
+  const gltfs = useGLTF(URLS, false, true);
+  const ships = useMemo(
+    () =>
+      roster(mode).map((r) => {
+        const built = createShip(r.cls, r.palette, { source: gltfs[CLASS_IDS.indexOf(r.cls)].scene });
+        const lod = createShipLod(r.cls, r.palette, gltfs[CLASS_IDS.length + CLASS_IDS.indexOf(r.cls)].scene, paletteColor(r.palette));
+        if (r.role === 'heavy') {
+          lod.scale.setScalar(HEAVY_SCALE);
+          built.root.scale.setScalar(HEAVY_SCALE);
+          const bomb = new THREE.Mesh(new THREE.CapsuleGeometry(0.55, 2.4, 6, 12).rotateX(Math.PI / 2), bombMaterial);
+          bomb.position.set(0, -1.35, -0.6);
+          built.root.add(bomb);
+          built.spec = { ...built.spec, hit: scaleHitShape(built.spec.hit, HEAVY_SCALE) };
+        }
+        return { ...r, ...built, lod, anchor: new THREE.Object3D(), engines: built.spec.engines.map((o) => o.map((v) => v * (r.role === 'heavy' ? HEAVY_SCALE : 1))) };
+      }),
+    [mode, bombMaterial, gltfs],
+  );
+
+  useEffect(() => {
+    game.enemies = ships.map((ship, i) => createEnemy(i, ship.cls, ship.spec, { team: ship.team, role: ship.role }));
+    arena.ready = false;
+    setupTactics();
+    return () => {
+      game.enemies = [];
+    };
+  }, [ships]);
+
+  useFrame(({ camera }, delta) => {
+    const dt = game.paused ? 0 : Math.min(delta, 0.05);
+    if (dt > 0) {
+      updateArena(dt);
+      updateTactics();
+    }
+    game.enemies.forEach((enemy, i) => {
+      updateEnemy(enemy, dt);
+      const group = groups.current[i];
+      const bank = banks.current[i];
+      if (group) {
+        group.visible = enemy.alive;
+        if (dt > 0) enemy.turnRate = THREE.MathUtils.damp(enemy.turnRate || 0, Math.min(group.quaternion.angleTo(enemy.quaternion) / dt, 4), 6, dt);
+        group.position.copy(enemy.position);
+        group.quaternion.copy(enemy.quaternion);
+      }
+      if (bank) bank.rotation.z = enemy.roll;
+      if (enemy.alive) {
+        const ship = ships[i];
+        const reach = enemy.role === 'heavy' ? HEAVY_SCALE : 1;
+        const d = (enemy.position.distanceTo(camera.position) * (camera.fov / 60)) / reach;
+        const far = d > LOD_DISTANCE * (ship.lod.visible ? 0.92 : 1.08);
+        ship.lod.visible = far;
+        ship.root.visible = !far;
+        const detail = details.current[i];
+        if (detail) detail.visible = d < DETAIL_DISTANCE;
+      }
+    });
+    updateCollisions(dt);
+  });
+
+  return ships.map((ship, i) => {
+    const scale = ship.role === 'heavy' ? HEAVY_SCALE : 1;
+    const glow = ship.team === 0 ? '#5ab8ff' : '#ff5a2a';
+    return (
+      <group
+        key={i}
+        visible={false}
+        ref={(el) => {
+          groups.current[i] = el;
+        }}
+      >
+        <group
+          ref={(el) => {
+            banks.current[i] = el;
+          }}
+        >
+          <primitive object={ship.root} />
+          <primitive object={ship.lod} />
+          <primitive object={ship.anchor} />
+          {ship.spec.engines.map((o, j) => (
+            <EngineGlow
+              key={j}
+              color={glow}
+              intensity={6}
+              size={(ship.cls === 'gunship' ? 8 : 5) * scale}
+              offset={o.map((v) => v * scale)}
+            />
+          ))}
+          <group
+            ref={(el) => {
+              details.current[i] = el;
+            }}
+          >
+            <Afterburner engines={ship.engines} classId={ship.cls} scale={scale} boost={() => enemyBoost(i)} />
+          </group>
+          {mode !== 'fleet' && <WingVortices object={ship.anchor} wingtips={ship.spec.wingtips} strength={() => enemyVortex(i)} />}
+        </group>
+      </group>
+    );
+  });
+}
