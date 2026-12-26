@@ -11,6 +11,15 @@ const QUALITY_OPTIONS = [
   ['high', 'High'],
 ];
 
+const SKY_OPTIONS = [
+  ['dynamic', 'Changing'],
+  ['day', 'Day'],
+  ['sunset', 'Sunset'],
+  ['night', 'Night'],
+  ['rain', 'Rain'],
+  ['storm', 'Storm'],
+];
+
 export function useSetting(key) {
   return useSyncExternalStore(
     onSettings,
@@ -78,11 +87,11 @@ function Toggle({ label, value, disabled, onChange }) {
   );
 }
 
-function Quality({ value, onChange }) {
+function Choice({ label, options, value, onChange, columns }) {
   return (
-    <Row label="Quality">
-      <div role="radiogroup" aria-label="Quality" className="flex border-2 border-(--ink)">
-        {QUALITY_OPTIONS.map(([id, name]) => {
+    <Row label={label}>
+      <div role="radiogroup" aria-label={label} className={`border-2 border-(--ink) ${columns ? 'my-1 grid flex-1' : 'flex'}`} style={columns ? { gridTemplateColumns: `repeat(${columns}, 1fr)` } : undefined}>
+        {options.map(([id, name]) => {
           const active = id === value;
           const choose = () => {
             if (!active) onChange(id);
@@ -113,6 +122,7 @@ export default function SettingsPanel({ onBack }) {
   const invertY = useSetting('invertY');
   const volume = useSetting('volume');
   const quality = useSetting('quality');
+  const sky = useSetting('sky');
   const [failed, setFailed] = useState(false);
   const fullscreen = useSyncExternalStore(
     watchFullscreen,
@@ -151,7 +161,8 @@ export default function SettingsPanel({ onBack }) {
         text={`${Math.round(volume * 100)}%`}
         onChange={(v) => updateSettings({ volume: v / 100 })}
       />
-      <Quality value={quality} onChange={(v) => updateSettings({ quality: v })} />
+      <Choice label="Quality" options={QUALITY_OPTIONS} value={quality} onChange={(v) => updateSettings({ quality: v })} />
+      <Choice label="Time and weather" options={SKY_OPTIONS} value={sky} columns={3} onChange={(v) => updateSettings({ sky: v })} />
       <Toggle label="Full screen" value={fullscreen} disabled={!document.fullscreenEnabled} onChange={toggleFullscreen} />
       {failed && (
         <p role="alert" className="mt-2 text-base text-(--mark)">

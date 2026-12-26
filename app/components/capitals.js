@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { fireBolt, teamPool } from './bolts.js';
+import { fireBolt, friendInLine, teamPool } from './bolts.js';
 import { spawnExplosion } from './explosions.js';
 import { game, setResult } from './game.js';
 import { FLEET } from './modes.js';
@@ -165,6 +165,7 @@ function updateTurret(turret, dt) {
     axis.crossVectors(turret.aim, desired);
     if (axis.lengthSq() > 1e-10) turret.aim.applyAxisAngle(axis.normalize(), Math.min(angle, 1.6 * dt));
   }
+  if (t >= turret.nextShot && turret.aim.dot(desired) > 0.985 && friendInLine(turret.team, turret.id, turret.position, turret.aim, d + 200)) turret.nextShot = t + 0.25;
   if (t >= turret.nextShot && turret.aim.dot(desired) > 0.985) {
     const spread = (8 + d * 0.012) * (target.role === 'heavy' ? 0.3 : 1);
     aim.x += (Math.random() - 0.5) * spread;

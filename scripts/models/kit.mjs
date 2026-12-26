@@ -102,11 +102,11 @@ export function liftSurface(stations, { points = 22, vertical = false, uvScale =
       const th = nacaHalf(s, st.t) * st.chord * side + camber * st.chord * 4 * s * (1 - s);
       if (vertical) {
         const x = (st.x ?? 0) + th;
-        positions.push(x, st.y, z);
+        positions.push(x, st.y + (st.rake || 0) * s * st.chord, z);
         uvs.push(z * uvScale, st.y * uvScale);
       } else {
         const y = (st.y ?? 0) + th;
-        positions.push(st.x, y, z);
+        positions.push(st.x + (st.rake || 0) * s * st.chord, y, z);
         uvs.push(st.x * uvScale, z * uvScale);
       }
     }
@@ -289,6 +289,14 @@ export class Kit {
     this.instances = [];
     this.nodes = [];
     this.stack = [new THREE.Matrix4()];
+    this.group = 'core';
+  }
+
+  on(group, fn) {
+    const before = this.group;
+    this.group = group;
+    fn();
+    this.group = before;
   }
 
   get frame() {
@@ -326,7 +334,7 @@ export class Kit {
     }
     if (uv === 'triplanar' || !g.attributes.uv) triplanarUV(g, this.uvScale);
     g = toCreasedNormals(g, crease == null ? this.crease : (crease * Math.PI) / 180);
-    (this.parts[material] ||= []).push(g);
+    ((this.parts[this.group] ||= {})[material] ||= []).push(g);
     if (hit) this.collectHit(g, slices);
     return g;
   }
@@ -340,7 +348,7 @@ export class Kit {
     const length = size[axis];
     const count = slices ?? Math.max(1, Math.min(10, Math.round(length / this.sliceLength)));
     if (count <= 1) {
-      this.hitBoxes.push(bb.clone().expandByScalar(this.pad));
+      this.pushHit(bb.clone().expandByScalar(this.pad));
       return;
     }
     const bins = Array.from({ length: count }, () => new THREE.Box3());
@@ -360,12 +368,17 @@ export class Kit {
         bins[b].union(clip);
       }
     }
-    for (const b of bins) if (!b.isEmpty()) this.hitBoxes.push(b.expandByScalar(this.pad));
+    for (const b of bins) if (!b.isEmpty()) this.pushHit(b.expandByScalar(this.pad));
+  }
+
+  pushHit(b) {
+    b.group = this.group;
+    this.hitBoxes.push(b);
   }
 
   marker(name, position) {
     const p = new THREE.Vector3(...position).applyMatrix4(this.frame);
-    this.markers.push({ name, position: p.toArray().map((v) => +v.toFixed(4)) });
+    this.markers.push({ name, group: this.group, position: p.toArray().map((v) => +v.toFixed(4)) });
   }
 
   scatter(material, geometry, count, place) {
@@ -389,18 +402,31 @@ export class Kit {
     this.nodes.push({ name, object });
   }
 
-  build(materials, name = 'model') {
+  build(materials, name = 'model', keep = null) {
     const root = new THREE.Group();
     root.name = name;
     let tris = 0;
-    for (const [key, list] of Object.entries(this.parts)) {
-      let merged = mergeGeometries(list, false);
-      merged = mergeVertices(merged, 1e-4);
-      merged.normalizeNormals();
-      tris += merged.index.count / 3;
-      const mesh = new THREE.Mesh(merged, materials[key]);
-      mesh.name = key;
-      root.add(mesh);
+    const counts = {};
+    const single = Object.keys(this.parts).length === 1 && !keep;
+    this.holders = {};
+    for (const [group, parts] of Object.entries(this.parts)) {
+      if (keep && !keep(group)) continue;
+      const holder = single ? root : new THREE.Group();
+      if (!single) {
+        holder.name = `part-${group}`;
+        root.add(holder);
+      }
+      this.holders[group] = holder;
+      for (const [key, list] of Object.entries(parts)) {
+        let merged = mergeGeometries(list, false);
+        merged = mergeVertices(merged, 1e-4);
+        merged.normalizeNormals();
+        tris += merged.index.count / 3;
+        counts[group] = (counts[group] || 0) + merged.index.count / 3;
+        const mesh = new THREE.Mesh(merged, materials[key]);
+        mesh.name = single ? key : `${group}-${key}`;
+        holder.add(mesh);
+      }
     }
     for (const inst of this.instances) {
       let g = inst.geometry.index ? inst.geometry : mergeVertices(inst.geometry);
@@ -416,20 +442,32 @@ export class Kit {
       n.object.name = n.name;
       root.add(n.object);
     }
-    return { root, tris };
+    return { root, tris, counts };
   }
 
-  layout(extra = {}) {
+  layout(extra = {}, keep = () => true) {
     const round = (v) => +v.toFixed(3);
+    const marks = this.markers.filter((m) => keep(m.group));
+    const at = (name) => marks.filter((m) => m.name === name).map((m) => m.position);
     return {
-      muzzles: this.markers.filter((m) => m.name === 'muzzle').map((m) => m.position),
-      engines: this.markers.filter((m) => m.name === 'engine').map((m) => m.position),
-      wingtips: this.markers.filter((m) => m.name === 'wingtip').map((m) => m.position),
-      pylons: this.markers.filter((m) => m.name === 'pylon').map((m) => m.position),
-      drop: (this.markers.find((m) => m.name === 'drop') || { position: [0, -1, -1] }).position,
-      hit: this.hitBoxes.map((b) => [...b.min.toArray(), ...b.max.toArray()].map(round)),
+      muzzles: at('muzzle'),
+      engines: at('engine'),
+      wingtips: at('wingtip'),
+      pylons: at('pylon'),
+      drop: at('drop')[0] || [0, -1, -1],
+      hit: this.hitBoxes.filter((b) => keep(b.group)).map((b) => [...b.min.toArray(), ...b.max.toArray()].map(round)),
       ...extra,
     };
+  }
+
+  pieces() {
+    const round = (v) => +v.toFixed(3);
+    const out = {};
+    const slot = (group) => (out[group] ||= { hit: [] });
+    for (const group of Object.keys(this.parts)) slot(group);
+    for (const m of this.markers) (slot(m.group)[`${m.name}s`] ||= []).push(m.position.map(round));
+    for (const b of this.hitBoxes) slot(b.group).hit.push([...b.min.toArray(), ...b.max.toArray()].map(round));
+    return out;
   }
 }
 

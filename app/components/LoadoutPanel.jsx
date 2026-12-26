@@ -1,44 +1,70 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import BuildStrip from './BuildStrip.jsx';
 import { SHIP_CLASSES } from './classes.js';
-import { Coins, formatNumber } from './CoinBalance.jsx';
-import { activeCombo, COMBOS, computeFit, PARTS, SLOTS } from './loadout.js';
+import { Coins, formatMoney, formatNumber } from './CoinBalance.jsx';
+import { activeCombo, COMBOS, computeFit, gunEndurance, isUnlocked, needText, PARTS, SLOTS } from './loadout.js';
 import { BackItem, NavItem, Notice, Strip } from './MenuParts.jsx';
 import { buyPart, equipPart } from './profile.js';
 import { useProfile } from './useProfile.js';
 
 const TABS = [...SLOTS, { id: 'combos', name: 'Combos' }];
 
-const ROWS = [
+const BODY_ROWS = [
   { label: 'Top speed', unit: 'km/h', of: (f) => f.boost * 3.6 },
   { label: 'Turn radius', unit: 'm', of: (f) => f.minRadius, lower: true },
-  { label: 'Armor', of: (f) => f.armor * 100 },
-  { label: 'Gun damage/s', of: (f) => (f.gun.damage / f.gun.interval) * 100 },
-  { label: 'Afterburner', unit: 's', of: (f) => f.fuel, digits: 1 },
   { label: 'Weight', unit: 'kg', of: (f) => f.mass, lower: true },
 ];
+
+const SLOT_ROWS = {
+  gun: [
+    { label: 'Damage/s', of: (f) => (f.gun.damage / f.gun.interval) * 100 },
+    { label: 'Damage in 30 s', of: (f) => gunEndurance(f.gun).total * 100 },
+    { label: 'Longest burst', unit: 's', of: (f) => gunEndurance(f.gun).burst, digits: 1 },
+    { label: 'Range', unit: 'm', of: (f) => f.gun.reach || (f.gun.kind === 'pulse' ? 2300 : f.gun.kind === 'plasma' ? 1700 : (f.gun.speed + f.speed) * 1.7) },
+  ],
+  missile: [
+    { label: 'Damage', of: (f) => (f.missile.damage || 0) * (f.missile.salvo || 1) * 100 },
+    { label: 'Lock time', unit: 's', of: (f) => f.missile.lockTime || 0, digits: 1, lower: true },
+    { label: 'Lock range', unit: 'm', of: (f) => f.missile.range || 0 },
+    { label: 'Reload', unit: 's', of: (f) => f.missile.reload || 0, lower: true },
+  ],
+  aux: [
+    { label: 'Charges', of: (f) => f.aux.count },
+    { label: 'Reload', unit: 's', of: (f) => f.aux.reload || 0, lower: true },
+    { label: 'Afterburner', unit: 's', of: (f) => f.fuel, digits: 1 },
+  ],
+  plating: [
+    { label: 'Armor', of: (f) => f.armor * 100 },
+    { label: 'Barrier', of: (f) => f.barrier * 100 },
+  ],
+};
 
 const show = (value, digits = 0) => (digits ? value.toFixed(digits) : formatNumber(value));
 const comboOf = (id) => COMBOS.find((c) => c.id === id);
 
 function specOf(slot, fit) {
   const part = fit[slot];
+  if (slot === 'gun' && part.energy) return `Runs on charge: ${Math.floor(part.rounds / part.drain)} shots, refills ${formatNumber(part.refill)}% per second. Firing builds heat.`;
   if (slot === 'gun') return `${formatNumber(part.rounds)} rounds, ${formatNumber(part.damage * 100)} damage per hit`;
   if (slot === 'missile' && part.count) {
     const each = part.salvo > 1 ? `${part.count} launches of ${part.salvo}` : `${part.count} missiles`;
-    return `${each}, ${formatNumber(part.damage * 100)} damage each, locks in ${part.lockTime} s up to ${formatNumber(part.range)} m`;
+    if (part.emp) return `${each}, shuts targets down for up to ${part.emp.toFixed(1)} s within ${formatNumber(part.radius)} m`;
+    if (part.hold) return `${each}, pulls targets in from ${formatNumber(part.radius)} m`;
+    return `${each}, ${formatNumber(part.damage * 100)} damage each. Locks poorly on targets close to the ground.`;
   }
   if (slot === 'aux' && part.count) return `${part.count} ${part.count === 1 ? 'charge' : 'charges'}, press E to use`;
   return null;
 }
 
-function Comparison({ now, next, changed }) {
+function Comparison({ slot, now, next, changed }) {
+  const rows = [...SLOT_ROWS[slot], ...BODY_ROWS];
   return (
     <table className="mt-2 w-full border-collapse text-base">
       <caption className="sr-only">{changed ? 'Jet with this part, and the change from now' : 'Jet as fitted now'}</caption>
       <tbody>
-        {ROWS.map(({ label, unit, of, lower, digits }) => {
+        {rows.map(({ label, unit, of, lower, digits }) => {
           const scale = digits ? 10 ** digits : 1;
           const value = Math.round(of(next) * scale) / scale;
           const delta = value - Math.round(of(now) * scale) / scale;
@@ -79,6 +105,20 @@ function comboNote(now, next) {
   return parts.join(' ');
 }
 
+function levelsFor(part, levels) {
+  if (isUnlocked(part, levels)) return levels;
+  return { ...levels, [part.needs.track]: part.needs.level };
+}
+
+function LockIcon() {
+  return (
+    <svg viewBox="0 0 12 14" aria-hidden="true" className="size-3.5 shrink-0 self-center" fill="none" stroke="currentColor" strokeWidth="1.6">
+      <path d="M3 6.5 V4 a3 3 0 0 1 6 0 V6.5" />
+      <rect x="1.5" y="6.5" width="9" height="6.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 function SlotPage({ classId, slot, jet, owned, coins }) {
   const [picked, setPicked] = useState(jet[slot]);
   const [message, setMessage] = useState('');
@@ -88,10 +128,11 @@ function SlotPage({ classId, slot, jet, owned, coins }) {
   const part = PARTS[slot][picked];
   const fitted = jet[slot] === picked;
   const isOwned = owned.includes(picked);
+  const locked = !isUnlocked(part, jet.bought);
   const short = part.price - coins;
-  const blocked = fitted || (!isOwned && short > 0);
+  const blocked = fitted || locked || (!isOwned && short > 0);
   const now = computeFit(classId, jet);
-  const next = computeFit(classId, { ...jet, [slot]: picked });
+  const next = computeFit(classId, { ...jet, [slot]: picked, bought: levelsFor(part, jet.bought) });
   const spec = specOf(slot, next);
 
   const pick = (id) => {
@@ -101,22 +142,26 @@ function SlotPage({ classId, slot, jet, owned, coins }) {
   };
   const commit = () => {
     if (fitted) return;
+    if (locked) {
+      setMessage(`${needText(part)} on this jet.`);
+      return;
+    }
     if (isOwned) {
       if (equipPart(classId, slot, picked)) setMessage(`${part.name} fitted.`);
       return;
     }
     if (short > 0) {
-      setMessage(`Not enough coins. You need ${formatNumber(short)} more.`);
+      setMessage(`Not enough coins. You need ${formatMoney(short)} more.`);
       return;
     }
-    if (buyPart(slot, picked) && equipPart(classId, slot, picked)) setMessage(`${part.name} bought and fitted.`);
+    if (buyPart(slot, picked, classId) && equipPart(classId, slot, picked)) setMessage(`${part.name} bought and fitted.`);
   };
   const press = (id) => {
     if (id !== picked) {
       pick(id);
       return;
     }
-    if (isOwned) commit();
+    if (isOwned || locked) commit();
     else action.current?.querySelector('button')?.focus();
   };
 
@@ -126,6 +171,7 @@ function SlotPage({ classId, slot, jet, owned, coins }) {
         {Object.values(PARTS[slot]).map((p) => {
           const isFitted = jet[slot] === p.id;
           const active = p.id === picked;
+          const shut = !isUnlocked(p, jet.bought);
           return (
             <button
               key={p.id}
@@ -149,6 +195,11 @@ function SlotPage({ classId, slot, jet, owned, coins }) {
                 <span className="font-bold">{p.name}</span>
                 {isFitted ? (
                   <span className="bg-(--ink) px-2 text-base text-(--haze)">Fitted</span>
+                ) : shut ? (
+                  <span className="flex items-baseline gap-1.5 text-base whitespace-nowrap text-(--ink)/80">
+                    <LockIcon />
+                    {needText(p)}
+                  </span>
                 ) : owned.includes(p.id) ? (
                   <span className="text-base">Owned</span>
                 ) : (
@@ -166,14 +217,14 @@ function SlotPage({ classId, slot, jet, owned, coins }) {
       <section aria-label={part.name}>
         <h3 className="text-2xl leading-tight font-bold">{part.name}</h3>
         {spec && <p className="mt-0.5 text-base leading-snug">{spec}</p>}
-        <Comparison now={now} next={next} changed={!fitted} />
+        <Comparison slot={slot} now={now} next={next} changed={!fitted} />
         <p className="mt-2 text-base leading-snug">{comboNote(now, next)}</p>
         <div ref={action} className="mt-2">
           <NavItem disabled={blocked} onClick={commit} value={!isOwned && <Coins amount={part.price} />}>
-            {fitted ? 'Fitted' : isOwned ? 'Fit this part' : short > 0 ? 'Not enough coins' : 'Buy and fit'}
+            {fitted ? 'Fitted' : locked ? 'Locked' : isOwned ? 'Fit this part' : short > 0 ? 'Not enough coins' : 'Buy and fit'}
           </NavItem>
         </div>
-        <Notice>{message || (!isOwned && short > 0 ? `You need ${formatNumber(short)} more coins.` : '')}</Notice>
+        <Notice>{message || (locked ? `${needText(part)} on this jet.` : !isOwned && short > 0 ? `You need ${formatMoney(short)} more coins.` : '')}</Notice>
       </section>
     </div>
   );
@@ -182,7 +233,8 @@ function SlotPage({ classId, slot, jet, owned, coins }) {
 function planFor(combo, jet, ownedBySlot) {
   return Object.entries(combo.parts).map(([slot, ids]) => {
     const met = ids.includes(jet[slot]);
-    const use = met ? jet[slot] : ids.find((id) => ownedBySlot[slot].includes(id));
+    const mine = ids.filter((id) => ownedBySlot[slot].includes(id));
+    const use = met ? jet[slot] : mine.find((id) => isUnlocked(PARTS[slot][id], jet.bought)) || mine[0];
     const cheapest = [...ids].sort((a, b) => PARTS[slot][a].price - PARTS[slot][b].price)[0];
     return { slot, met, use, missing: use ? null : PARTS[slot][cheapest], names: ids.map((id) => PARTS[slot][id].name).join(' or ') };
   });
@@ -193,6 +245,11 @@ function ComboPage({ classId, jet, ownedBySlot }) {
   const active = activeCombo(jet);
 
   const fit = (combo, plan) => {
+    const shut = plan.filter((c) => !c.met && !c.missing && !isUnlocked(PARTS[c.slot][c.use], jet.bought)).map((c) => `${PARTS[c.slot][c.use].name} (${needText(PARTS[c.slot][c.use])})`);
+    if (shut.length) {
+      setMessage(`Locked on this jet: ${shut.join(', ')}.`);
+      return;
+    }
     const missing = plan.filter((c) => c.missing).map((c) => c.missing.name);
     if (missing.length) {
       setMessage(`Buy first: ${missing.join(', ')}.`);
@@ -258,12 +315,15 @@ export default function LoadoutPanel({ classId, onBack }) {
   const jet = jets[classId];
   return (
     <>
-      <p className="mb-2 text-base">Bought parts fit every jet. What you fit here changes only the {SHIP_CLASSES[classId].name}.</p>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
+        <p className="text-base">Bought parts fit every jet. Fitting them here changes only the {SHIP_CLASSES[classId].name}.</p>
+        <BuildStrip classId={classId} className="w-72" />
+      </div>
       <Strip label="Slot" options={TABS} value={tab} onChange={setTab} autoFocus />
       {tab === 'combos' ? (
         <ComboPage classId={classId} jet={jet} ownedBySlot={owned} />
       ) : (
-        <SlotPage key={tab} classId={classId} slot={tab} jet={jet} owned={owned[tab]} coins={coins} />
+        <SlotPage key={`${tab}-${jet.build}`} classId={classId} slot={tab} jet={jet} owned={owned[tab]} coins={coins} />
       )}
       <BackItem onBack={onBack} tight />
     </>

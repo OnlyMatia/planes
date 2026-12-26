@@ -3,6 +3,10 @@
 import { useGLTF, useTexture } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import Base from './Base.jsx';
+import Bombs from './Bombs.jsx';
+import { clearBombs } from './bombs.js';
+import { clearCraters } from './craters.js';
 import { clearBolts } from './bolts.js';
 import { CAPITAL_MODEL_URLS, TURRET_MODEL_URLS } from './capitalModel.js';
 import Capitals from './Capitals.jsx';
@@ -21,6 +25,7 @@ import HudSync from './HudSync.jsx';
 import Lasers from './Lasers.jsx';
 import Lightning from './Lightning.jsx';
 import MainMenu from './MainMenu.jsx';
+import MapPanel from './MapPanel.jsx';
 import { FrozenRefresh, MenuCamera } from './MenuCamera.jsx';
 import Missiles from './Missiles.jsx';
 import { clearOrdnance } from './ordnance.js';
@@ -42,7 +47,11 @@ import PerfGovernor from './PerfGovernor.jsx';
 import SkyEnvironment from './SkyEnvironment.jsx';
 import SpaceSky from './SpaceSky.jsx';
 import { atmosphere, flashes } from './storm.js';
+import NavLights from './NavLights.jsx';
+import Rain from './Rain.jsx';
 import SunLight from './SunLight.jsx';
+import Weather from './Weather.jsx';
+import { resetWeather } from './weather.js';
 
 if (typeof window !== 'undefined') {
   [...Object.values(SHIP_MODEL_URLS), ...Object.values(SHIP_LOD_URLS)].forEach((url) => useGLTF.preload(url, false, true));
@@ -62,28 +71,33 @@ function CameraSetup({ mode }) {
   return null;
 }
 
-function World({ mode, shipClass, quality, previewPaint }) {
+function World({ mode, shipClass, quality, preview }) {
   const fleet = mode === 'fleet';
   return (
     <>
       <CameraSetup mode={mode} />
+      {!fleet && <Weather />}
       <SunLight mode={mode} quality={quality} />
       <SkyEnvironment mode={mode} />
       {fleet && <SpaceSky />}
       <Suspense fallback={null}>
         {fleet && <Capitals />}
         {!fleet && <Terrain />}
-        <Ship classId={shipClass} mode={mode} previewPaint={previewPaint} />
+        {!fleet && <Base mode={mode} />}
+        <Ship classId={shipClass} mode={mode} previewPaint={preview?.paint || null} previewTrail={preview?.trail || null} />
         <Enemies mode={mode} />
       </Suspense>
       <Lasers />
       <Missiles />
       <Flares />
       <Ordnance />
+      {!fleet && <Bombs />}
       <Explosions />
       <DamageSmoke />
       <HudSync />
       {!fleet && <Lightning />}
+      {!fleet && <Rain quality={quality} />}
+      {!fleet && <NavLights />}
       <Effects mode={mode} />
     </>
   );
@@ -91,9 +105,12 @@ function World({ mode, shipClass, quality, previewPaint }) {
 
 function resetAll(mode) {
   resetGame(mode);
+  resetWeather();
   clearBolts();
   for (const m of missiles) m.active = false;
   clearOrdnance();
+  clearBombs();
+  clearCraters();
   for (const x of explosions) x.active = false;
   for (const f of flashes) f.intensity = 0;
   atmosphere.flash = 0;
@@ -117,6 +134,7 @@ export default function SkyScene() {
   const [preview, setPreview] = useState(null);
   const [garage, setGarage] = useState(false);
   const [ready, setReady] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const [menuView, setMenuView] = useState('root');
   const [result, setResult] = useState(null);
   const quality = useSetting('quality');
@@ -154,6 +172,8 @@ export default function SkyScene() {
         if (document.pointerLockElement) document.exitPointerLock();
       };
       game.onAward = earn;
+      game.onMap = () => setMapOpen(true);
+      setMapOpen(false);
       game.ready = false;
       game.onReady = () => setReady(true);
       setReady(false);
@@ -207,7 +227,8 @@ export default function SkyScene() {
     loadProfile();
   }, []);
 
-  const previewPaint = useCallback((classId, paint) => setPreview(paint ? { classId, paint } : null), []);
+  const closeMap = useCallback(() => setMapOpen(false), []);
+  const previewPaint = useCallback((classId, paint, trail = null) => setPreview(paint || trail ? { classId, paint, trail } : null), []);
 
   useEffect(() => {
     const onChange = () => {
@@ -222,6 +243,7 @@ export default function SkyScene() {
         changePhase('playing');
       } else {
         lostAt.current = performance.now();
+        setMapOpen(false);
         if (phaseRef.current === 'playing') changePhase('pause');
       }
     };
@@ -249,7 +271,12 @@ export default function SkyScene() {
   }, [shipClass]);
 
   useEffect(() => {
-    game.paused = phase !== 'playing' || !ready;
+    game.paused = phase !== 'playing' || !ready || mapOpen;
+    if (mapOpen) {
+      game.input.firing = false;
+      game.input.zoom = false;
+      updateEngine(0, 0, false);
+    }
     if (phase === 'playing') {
       initAudio();
       return;
@@ -257,7 +284,7 @@ export default function SkyScene() {
     game.input.firing = false;
     updateEngine(0, false, false);
     if (phase !== 'result') suspendAudio();
-  }, [phase, ready]);
+  }, [phase, ready, mapOpen]);
 
   const playing = phase === 'playing';
   const frozen = phase === 'pause' || phase === 'result' || phase === 'exit';
@@ -274,15 +301,16 @@ export default function SkyScene() {
         gl={{ antialias: false, stencil: false, powerPreference: 'high-performance' }}
         camera={{ fov: 60, near: 0.5, far: 12000, position: [0, 60, -12] }}
       >
-        <World key={`${mode}-${matchKey}`} mode={mode} shipClass={shipClass} quality={quality} previewPaint={preview && preview.classId === shipClass ? preview.paint : null} />
+        <World key={`${mode}-${matchKey}`} mode={mode} shipClass={shipClass} quality={quality} preview={preview && preview.classId === shipClass ? preview : null} />
         <PerfGovernor quality={quality} />
         <MenuCamera active={phase === 'menu'} shipClass={shipClass} garage={garage} />
         <FrozenRefresh frozen={frozen} quality={quality} />
       </Canvas>
-      <div className={playing ? '' : 'invisible opacity-0'}>
+      <div className={playing && !mapOpen ? '' : 'invisible opacity-0'}>
         <Hud key={`hud-${mode}-${matchKey}`} mode={mode} />
       </div>
-      <FlightHelp key={`help-${matchKey}`} playing={playing && ready} shipClass={shipClass} />
+      <FlightHelp key={`help-${matchKey}`} playing={playing && ready && !mapOpen} mode={mode} shipClass={shipClass} />
+      <MapPanel mode={mode} open={playing && ready && mapOpen} onClose={closeMap} />
       {playing && !ready && <p role="status" className="absolute inset-0 grid place-items-center bg-[#0b131a] text-2xl font-bold text-white">Loading</p>}
       {phase === 'menu' && (
         <MainMenu

@@ -3,6 +3,7 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
+import { env } from './environment.js';
 import { deployFlares, FLARE_SLOTS, flares, smoke, SMOKE_SLOTS, updateFlares } from './flares.js';
 import { game } from './game.js';
 import { MISSILE_SLOTS, missiles } from './missiles.js';
@@ -136,12 +137,12 @@ void main() {
 
 const glowVertex = `
 attribute vec4 aPlace;
-attribute vec3 aHeat;
+attribute vec4 aHeat;
 uniform float spread;
 uniform float pixel;
 uniform float cap;
 varying vec2 vCorner;
-varying vec3 vHeat;
+varying vec4 vHeat;
 varying vec2 vDepth;
 void main() {
   vec4 c = viewMatrix * vec4(aPlace.xyz, 1.0);
@@ -155,12 +156,14 @@ void main() {
 
 const coreFragment = `
 varying vec2 vCorner;
-varying vec3 vHeat;
+varying vec4 vHeat;
 void main() {
   float r2 = dot(vCorner, vCorner);
   if (r2 > 1.0) discard;
   vec3 color = mix(vec3(17.0, 13.5, 8.5), vec3(12.0, 5.0, 1.3), smoothstep(0.1, 1.0, r2));
   color = mix(color, mix(vec3(15.0, 3.4, 2.0), vec3(10.0, 0.5, 0.2), smoothstep(0.1, 1.0, r2)), vHeat.z);
+  color = mix(color, mix(vec3(15.0, 16.0, 18.0), vec3(2.2, 5.5, 14.0), smoothstep(0.15, 1.0, r2)), min(vHeat.w, 1.0));
+  color = mix(color, mix(vec3(17.0, 15.0, 18.0), vec3(8.0, 2.2, 13.0), smoothstep(0.15, 1.0, r2)), max(vHeat.w - 1.0, 0.0));
   gl_FragColor = vec4(color * vHeat.x, 1.0);
 }`;
 
@@ -169,7 +172,7 @@ uniform sampler2D depthTex;
 uniform vec2 resolution;
 uniform vec2 clipRange;
 varying vec2 vCorner;
-varying vec3 vHeat;
+varying vec4 vHeat;
 varying vec2 vDepth;
 void main() {
   float r = length(vCorner);
@@ -179,7 +182,10 @@ void main() {
   float soft = clamp((sceneZ - vDepth.x) / vDepth.y + 1.0, 0.0, 1.0);
   float f = 1.0 - r;
   float ray = pow(max(0.0, 1.0 - abs(vCorner.y) * 14.0), 2.0) * f * 0.5;
-  vec3 color = mix(vec3(1.9, 0.95, 0.36), vec3(2.6, 0.16, 0.08), vHeat.z) * (f * f * f * 1.6 + ray * (1.0 - vHeat.z));
+  vec3 tone = mix(vec3(1.9, 0.95, 0.36), vec3(2.6, 0.16, 0.08), vHeat.z);
+  tone = mix(tone, vec3(0.5, 1.1, 2.7), min(vHeat.w, 1.0));
+  tone = mix(tone, vec3(1.6, 0.5, 2.6), max(vHeat.w - 1.0, 0.0));
+  vec3 color = tone * (f * f * f * 1.6 + ray * (1.0 - vHeat.z));
   gl_FragColor = vec4(color * vHeat.x * vHeat.y * soft, 0.0);
 }`;
 
@@ -232,7 +238,7 @@ function createResources() {
     ...OVERLAY,
   });
   const place = dynamic(new Float32Array(GLOW_SLOTS * 4), 4);
-  const heat = dynamic(new Float32Array(GLOW_SLOTS * 3), 3);
+  const heat = dynamic(new Float32Array(GLOW_SLOTS * 4), 4);
   const glowGeometry = quad(0);
   glowGeometry.setAttribute('aPlace', place);
   glowGeometry.setAttribute('aHeat', heat);
@@ -265,14 +271,15 @@ function uploadSmoke(attributes) {
   }
 }
 
-function writeGlow(place, heat, i, position, size, intensity, halo, red = 0) {
+function writeGlow(place, heat, i, position, size, intensity, halo, red = 0, tier = 0) {
   place[i * 4] = position.x;
   place[i * 4 + 1] = position.y;
   place[i * 4 + 2] = position.z;
   place[i * 4 + 3] = size;
-  heat[i * 3] = intensity;
-  heat[i * 3 + 1] = halo;
-  heat[i * 3 + 2] = red;
+  heat[i * 4] = intensity;
+  heat[i * 4 + 1] = halo;
+  heat[i * 4 + 2] = red;
+  heat[i * 4 + 3] = tier;
 }
 
 const tail = new THREE.Vector3();
@@ -309,8 +316,9 @@ export default function Flares() {
     const u = r.smokeMaterial.uniforms;
     u.time.value = t;
     u.rise.value = space ? 0 : 0.5;
-    u.lit.value.setRGB(1.15, 1.13, 1.1).multiplyScalar(space ? 0.55 : 1);
-    u.shade.value.setRGB(0.42, 0.45, 0.5).multiplyScalar(space ? 0.35 : 1);
+    const bright = space ? 1 : (0.05 + 0.95 * env.day) * (1 - 0.45 * env.cloudy);
+    u.lit.value.setRGB(1.15, 1.13, 1.1).multiplyScalar(space ? 0.55 : bright);
+    u.shade.value.setRGB(0.42, 0.45, 0.5).multiplyScalar(space ? 0.35 : 0.03 + 0.97 * bright);
 
     const glow = space ? 0.6 : 1;
     const place = r.place.array;
@@ -321,7 +329,7 @@ export default function Flares() {
       const k = f.age / f.life;
       const flicker = 0.85 + 0.15 * Math.sin(t * 47 + f.seed) * Math.sin(t * 31 + f.seed * 2);
       const burn = Math.min(1, f.age * 14) * Math.min(1, (1 - k) * 4);
-      writeGlow(place, heat, count, f.position, (0.32 + 0.22 * Math.exp(-f.age * 6)) * (0.35 + 0.65 * burn), flicker * (0.3 + 0.7 * burn), burn * glow);
+      writeGlow(place, heat, count, f.position, (0.32 + 0.22 * Math.exp(-f.age * 6)) * (0.35 + 0.65 * burn), flicker * (0.3 + 0.7 * burn), burn * glow * (1 + 0.25 * f.tier), 0, Math.max(0, f.tier - 1));
       count += 1;
     }
     for (const m of missiles) {

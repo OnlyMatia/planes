@@ -1,6 +1,8 @@
 import { enemyCapital, ownCapital } from './capitals.js';
 import { game } from './game.js';
 
+const STRIKERS = 3;
+
 export const POSTURES = {
   attack: { name: 'Attack', split: [0.5, 0.3] },
   balanced: { name: 'Balanced', split: [1 / 3, 1 / 3] },
@@ -51,11 +53,30 @@ function nextPosture(team, current) {
   return 'balanced';
 }
 
+function assignStrike(plan) {
+  const jets = game.enemies.reduce((n, e) => n + (e.team === 1 && e.alive ? 1 : 0), 0);
+  const targets = game.turrets.reduce((n, tu) => n + (tu.alive ? 1 : 0), 0);
+  const strikers = targets ? Math.min(plan.members.length, STRIKERS + (jets < 4 ? 1 : 0)) : 0;
+  plan.members.forEach((m, i) => {
+    const duty = i < strikers ? 'strike' : 'cover';
+    if (m.duty === duty) return;
+    m.duty = duty;
+    m.dutyChanged = true;
+  });
+  plan.counts = { attack: strikers, escort: 0, defend: plan.members.length - strikers };
+}
+
 export function setupTactics() {
   tactics.teams = {};
   for (const e of game.enemies) {
     e.duty = null;
     e.dutyChanged = false;
+  }
+  if (game.mode === 'assault') {
+    const members = shuffle(game.enemies.filter((e) => e.team === 0));
+    tactics.teams[0] = { posture: 'attack', until: game.time + rand(35, 50), members, counts: null, changedAt: -10 };
+    assignStrike(tactics.teams[0]);
+    return;
   }
   if (game.mode !== 'fleet') return;
   for (const team of [0, 1]) {
@@ -67,7 +88,17 @@ export function setupTactics() {
 }
 
 export function updateTactics() {
-  if (game.mode !== 'fleet' || game.result) return;
+  if (game.result) return;
+  if (game.mode === 'assault') {
+    const plan = tactics.teams[0];
+    if (!plan || game.time < plan.until) return;
+    plan.until = game.time + rand(35, 55);
+    plan.changedAt = game.time;
+    plan.members.push(plan.members.shift());
+    assignStrike(plan);
+    return;
+  }
+  if (game.mode !== 'fleet') return;
   for (const team of [0, 1]) {
     const plan = tactics.teams[team];
     if (!plan || game.time < plan.until) continue;

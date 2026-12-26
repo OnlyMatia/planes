@@ -1,178 +1,26 @@
 import * as THREE from 'three';
-import { createSoundBank } from './soundBank.js';
-import { onSettings, settings } from './settings.js';
+import { audio, camPos, clamp01, deafen, duck, gate, live, pick, place, play, vary } from './sfxCore.js';
+import { trafficActive } from './sfxEngine.js';
+import { seekerActive } from './sfxPilot.js';
 
-let ctx = null;
-let master = null;
-let held = false;
-let engine = null;
-let noiseBuffer = null;
-let bank = null;
-let echo = null;
-let voices = 0;
-const MAX_VOICES = 28;
-const SOUND_SPEED = 343;
+export { audioBus, initAudio, suspendAudio, updateListener, voiceCount } from './sfxCore.js';
+export { engineCharacter, updateEngine, updateTraffic } from './sfxEngine.js';
+export { playThunder, senseTerrain, updateAmbience, updateRainSound } from './sfxAmbience.js';
+export { playDamage, playLaunchAlarm, playPowerDown, playPullUp, playReboot, playStall, playWarning, updatePilot, updateSeeker } from './sfxPilot.js';
+export { soundBankState } from './soundBank.js';
 
-const camPos = new THREE.Vector3();
-const camDir = new THREE.Vector3();
-const camUp = new THREE.Vector3();
-
-export function initAudio() {
-  if (typeof window === 'undefined') return;
-  if (!ctx) {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    ctx = new AudioCtx();
-    master = ctx.createGain();
-    master.gain.value = settings.volume;
-    const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -14;
-    limiter.knee.value = 10;
-    limiter.ratio.value = 6;
-    limiter.attack.value = 0.003;
-    limiter.release.value = 0.22;
-    master.connect(limiter).connect(ctx.destination);
-    onSettings((s) => master.gain.setTargetAtTime(s.volume, ctx.currentTime, 0.03));
-    noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate);
-    const data = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    bank = createSoundBank(ctx);
-    echo = ctx.createConvolver();
-    echo.buffer = bank.valley;
-    echo.connect(master);
-  }
-  if (held || ctx.state !== 'running') {
-    held = false;
-    ctx.resume().catch(() => {});
-  }
-}
-
-export function suspendAudio() {
-  if (!ctx || held) return;
-  held = true;
-  ctx.suspend().catch(() => {});
-}
-
-function setParam(param, value, fallback) {
-  if (param) param.value = value;
-  else if (fallback) fallback();
-}
-
-export function updateListener(camera) {
-  if (!ctx) return;
-  const l = ctx.listener;
-  camera.getWorldPosition(camPos);
-  camera.getWorldDirection(camDir);
-  camUp.set(0, 1, 0).transformDirection(camera.matrixWorld);
-  if (l.positionX) {
-    l.positionX.value = camPos.x;
-    l.positionY.value = camPos.y;
-    l.positionZ.value = camPos.z;
-    l.forwardX.value = camDir.x;
-    l.forwardY.value = camDir.y;
-    l.forwardZ.value = camDir.z;
-    l.upX.value = camUp.x;
-    l.upY.value = camUp.y;
-    l.upZ.value = camUp.z;
-  } else {
-    l.setPosition(camPos.x, camPos.y, camPos.z);
-    l.setOrientation(camDir.x, camDir.y, camDir.z, camUp.x, camUp.y, camUp.z);
-  }
-}
-
-function output(position, refDistance = 60) {
-  if (!position) return master;
-  const panner = ctx.createPanner();
-  panner.panningModel = 'HRTF';
-  panner.distanceModel = 'inverse';
-  panner.refDistance = refDistance;
-  panner.rolloffFactor = 1;
-  panner.maxDistance = 8000;
-  setParam(panner.positionX, position.x, () => panner.setPosition(position.x, position.y, position.z));
-  if (panner.positionY) panner.positionY.value = position.y;
-  if (panner.positionZ) panner.positionZ.value = position.z;
-  panner.connect(master);
-  return panner;
-}
-
-function noise(start, duration) {
-  const src = ctx.createBufferSource();
-  src.buffer = noiseBuffer;
-  src.start(start, Math.random() * 2, duration);
-  return src;
-}
-
-function vary(amount) {
-  return 1 + (Math.random() * 2 - 1) * amount;
-}
-
-function play(name, position, { gain = 1, rate = 1, ref = 60, max = 4000, priority = 1, echo: wet = 0, length = 0 } = {}) {
-  if (!ctx || held) return;
-  const distance = position ? camPos.distanceTo(position) : 0;
-  if (distance > max || voices > MAX_VOICES - 9 + priority * 4) return;
-  const t = ctx.currentTime + Math.min(distance / SOUND_SPEED, 6);
-  const src = ctx.createBufferSource();
-  src.buffer = bank[name];
-  src.playbackRate.value = rate;
-  const level = ctx.createGain();
-  level.gain.value = gain;
-  let node = src;
-  if (distance > 120) {
-    const air = ctx.createBiquadFilter();
-    air.type = 'lowpass';
-    air.frequency.value = Math.max(260, 14000 * Math.exp(-distance / 900));
-    node.connect(air);
-    node = air;
-  }
-  node.connect(level);
-  if (position) {
-    const pan = ctx.createPanner();
-    pan.panningModel = distance < 250 ? 'HRTF' : 'equalpower';
-    pan.distanceModel = 'inverse';
-    pan.refDistance = ref;
-    pan.maxDistance = 10000;
-    setParam(pan.positionX, position.x, () => pan.setPosition(position.x, position.y, position.z));
-    if (pan.positionY) pan.positionY.value = position.y;
-    if (pan.positionZ) pan.positionZ.value = position.z;
-    level.connect(pan).connect(master);
-    if (wet > 0) {
-      const send = ctx.createGain();
-      send.gain.value = wet;
-      pan.connect(send).connect(echo);
-    }
-  } else {
-    level.connect(master);
-  }
-  voices += 1;
-  src.onended = () => {
-    voices -= 1;
-    level.disconnect();
-  };
-  if (!length) {
-    src.start(t);
-    return;
-  }
-  src.loop = true;
-  level.gain.setValueAtTime(0.0001, t);
-  level.gain.linearRampToValueAtTime(gain, t + 0.012);
-  level.gain.setValueAtTime(gain, t + length - 0.05);
-  level.gain.linearRampToValueAtTime(0.0001, t + length);
-  src.start(t, Math.random() * 0.8);
-  src.stop(t + length + 0.02);
-}
+export const gunVoices = {};
 
 const LOOP_GUNS = {
-  rotary20: { name: 'rip', gain: 0.42, tail: 0.3, hold: 0.13 },
-  twin12: { name: 'rattle', gain: 0.27, tail: 0.14, hold: 0.12 },
-};
-const SHOT_GUNS = {
-  cannon30: { name: 'cannonHeavy', gain: 0.55, rate: 1, max: 2600 },
-  rail: { name: 'rail', gain: 0.75, rate: 1, max: 4000, echo: 0.35 },
+  rotary20: { name: 'rip', gain: 0.52, tail: 0.5, hold: 0.13, far: 0 },
+  twin12: { name: 'rattle', gain: 0.4, tail: 0.3, hold: 0.12, far: 1 },
 };
 const BURST_SLOTS = 6;
 const BURST_REACH = 130;
+const FAR_GUNS = 620;
 const bursts = Array.from({ length: BURST_SLOTS }, () => ({ until: 0, nextAt: 0, position: new THREE.Vector3() }));
 let gunLoop = null;
+let gunTails = null;
 
 function gunName(size, gunId) {
   if (gunId) return gunId;
@@ -187,138 +35,228 @@ function stopGunLoop() {
 }
 
 function holdGun(kind) {
-  const now = ctx.currentTime;
+  const { ctx, bank } = audio;
   const spec = LOOP_GUNS[kind];
+  if (!bank[spec.name] || !bank.ripTail) return;
+  const now = ctx.currentTime;
   if (gunLoop && (gunLoop.kind !== kind || now > gunLoop.until)) stopGunLoop();
   if (!gunLoop) {
     const src = ctx.createBufferSource();
     src.buffer = bank[spec.name];
     src.loop = true;
-    src.playbackRate.value = vary(0.03);
+    const pace = vary(0.025);
+    src.playbackRate.setValueAtTime(pace * 0.8, now);
+    src.playbackRate.setTargetAtTime(pace, now, 0.06);
     const level = ctx.createGain();
-    level.gain.setValueAtTime(0.0001, now);
-    level.gain.linearRampToValueAtTime(spec.gain, now + 0.012);
-    src.connect(level).connect(master);
-    src.start(now, Math.random() * 0.5);
+    level.gain.setValueAtTime(0, now);
+    level.gain.linearRampToValueAtTime(spec.gain, now + 0.016);
+    src.connect(level).connect(audio.gun);
+    const wet = ctx.createGain();
+    wet.gain.value = 0.16;
+    level.connect(wet).connect(audio.echo);
+    src.start(now, Math.random() * src.buffer.duration);
     gunLoop = { kind, src, level, until: 0, tail: null };
-    src.onended = () => {
-      stopGunLoop();
-    };
+    src.onended = stopGunLoop;
+    if (gate('spinup', 0.5)) play('click', null, { gain: 0.2, rate: 0.7 * vary(0.1), bus: 'gun', priority: 1 });
   }
   const end = now + spec.hold;
   gunLoop.until = end;
   gunLoop.level.gain.cancelScheduledValues(now);
-  gunLoop.level.gain.setTargetAtTime(spec.gain, now, 0.01);
-  gunLoop.level.gain.setTargetAtTime(0.0001, end - 0.03, 0.012);
-  gunLoop.src.stop(end + 0.06);
-  if (gunLoop.tail) gunLoop.tail.stop();
+  gunLoop.level.gain.setTargetAtTime(spec.gain, now, 0.012);
+  gunLoop.level.gain.setTargetAtTime(0, end - 0.03, 0.012);
+  gunLoop.src.stop(end + 0.07);
+  duck('own', 0.74, now, spec.hold, 0.3);
+  if (!gunTails) {
+    gunTails = ctx.createGain();
+    gunTails.connect(audio.gun);
+  }
+  gunTails.gain.value = spec.tail;
+  if (gunLoop.tail) {
+    gunLoop.tail.stop();
+    gunLoop.tail.disconnect();
+  }
   const tail = ctx.createBufferSource();
   tail.buffer = bank.ripTail;
-  const tailGain = ctx.createGain();
-  tailGain.gain.value = spec.tail;
-  tail.connect(tailGain).connect(master);
-  tail.onended = () => tailGain.disconnect();
-  tail.start(end - 0.04);
+  tail.playbackRate.value = gunLoop.src.playbackRate.value;
+  tail.connect(gunTails);
+  tail.onended = () => tail.disconnect();
+  tail.start(end - 0.045);
   gunLoop.tail = tail;
 }
 
 function burstFrom(kind, position) {
-  const now = ctx.currentTime;
+  const now = audio.ctx.currentTime;
   let slot = null;
-  let free = null;
+  let spare = null;
   for (const b of bursts) {
-    if (now > b.until + 0.4) free = b;
+    if (now > b.until + 0.4) spare = b;
     else if (b.position.distanceToSquared(position) < BURST_REACH * BURST_REACH) slot = b;
   }
-  slot = slot || free;
+  slot = slot || spare;
   if (!slot) return;
   slot.position.copy(position);
   if (now < slot.nextAt) return;
+  const spec = LOOP_GUNS[kind];
+  if (camPos.distanceTo(position) > FAR_GUNS) {
+    slot.nextAt = now + 0.42;
+    slot.until = now + 0.46;
+    play(`gunFar${spec.far}`, position, { gain: spec.gain * 2.6, rate: vary(0.07), ref: 70, max: 3400, priority: 0, echo: 0.25, limit: 5 });
+    return;
+  }
   slot.nextAt = now + 0.2;
   slot.until = now + 0.24;
-  const spec = LOOP_GUNS[kind];
-  play(spec.name, position, { gain: spec.gain * 1.9, rate: vary(0.05), ref: 45, max: 2200, priority: 0, length: 0.25 });
+  play(spec.name, position, { gain: spec.gain * 1.7, rate: vary(0.05), ref: 55, max: 1600, priority: 0, length: 0.27, echo: 0.2, limit: 8 });
 }
 
 export function playLaser(enemy = false, position = null, size = 1, gunId = null) {
-  if (!ctx || held) return;
+  if (!live()) return;
+  if (gunVoices[gunId]) {
+    gunVoices[gunId](position, enemy);
+    return;
+  }
   const kind = gunName(size, gunId);
   if (LOOP_GUNS[kind]) {
     if (position) burstFrom(kind, position);
     else holdGun(kind);
     return;
   }
-  const spec = SHOT_GUNS[kind] || SHOT_GUNS.cannon30;
-  play(spec.name, position, { gain: spec.gain * (enemy ? 1.15 : 1), rate: spec.rate * vary(0.05), ref: 50, max: spec.max, priority: enemy ? 0 : 2, echo: position ? spec.echo || 0 : 0 });
+  const rail = kind === 'rail';
+  const name = rail ? 'rail' : pick('cannon', 2);
+  if (position) {
+    play(name, position, { gain: (rail ? 1.5 : 1.15) * (enemy ? 1.1 : 1), rate: vary(0.07), ref: 60, max: rail ? 5000 : 3200, priority: rail ? 2 : 0, echo: 0.35, limit: 5 });
+    return;
+  }
+  play(name, null, { gain: rail ? 0.95 : 0.6, rate: vary(0.05), bus: 'gun', priority: 2, echo: rail ? 0.3 : 0.16, limit: 4 });
+  duck('own', rail ? 0.45 : 0.7, 0, rail ? 0.3 : 0.09, 0.3);
 }
 
-const lastPlayed = {};
-
-function ready(name, gap) {
-  if (!ctx || held) return false;
-  const now = ctx.currentTime;
-  if (now - (lastPlayed[name] ?? -10) < gap) return false;
-  lastPlayed[name] = now;
-  return true;
+export function playSnap(position = null) {
+  if (!gate('snap', 0.035)) return;
+  play(pick('snap', 3), position, { gain: position ? 0.95 : 0.5, rate: vary(0.2), ref: 14, max: 160, lag: 0.1, priority: 2, air: false, hrtf: true, echo: 0.08, limit: 5 });
 }
 
 export function playDry() {
-  if (ready('dry', 0.2)) play('click', null, { gain: 0.32, rate: vary(0.05), priority: 2 });
+  if (gate('dry', 0.2)) play('click', null, { gain: 0.42, rate: vary(0.08), bus: 'gun', priority: 2 });
 }
 
 export function playOverheat() {
-  if (ready('overheat', 0.5)) play('hiss', null, { gain: 0.34, priority: 3 });
+  if (gate('overheat', 0.5)) play('hiss', null, { gain: 0.4, rate: vary(0.08), bus: 'gun', priority: 3 });
 }
 
 export function playRocket(position = null) {
-  play('whoosh', position, { gain: position ? 0.9 : 0.5, rate: vary(0.08), ref: 60, max: 2400, priority: position ? 1 : 2 });
+  play('whoosh', position, { gain: position ? 1.3 : 0.62, rate: vary(0.1), ref: 60, max: 2400, priority: position ? 1 : 2, bus: position ? 'world' : 'gun', echo: 0.15, limit: 5 });
 }
 
 export function playMineArm(position = null) {
-  play('metal', position, { gain: position ? 0.35 : 0.24, rate: 0.62 * vary(0.04), ref: 35, max: 700, priority: 1 });
+  play('click', position, { gain: position ? 0.7 : 0.45, rate: 0.6 * vary(0.06), ref: 35, max: 700, bus: position ? 'world' : 'gun', priority: 1 });
+  play(pick('metal', 3), position, { gain: position ? 0.4 : 0.2, rate: 0.6 * vary(0.06), ref: 35, max: 700, bus: position ? 'world' : 'gun', priority: 1 });
   if (!position) playBeep(620, 0.05, 0.03);
 }
 
+function shake(size, distance, at) {
+  const force = Math.sqrt(size) * (160 / Math.max(160, distance));
+  if (force < 0.12) return;
+  duck('own', Math.max(0.26, 1 - 0.75 * force), at, 0.12 + 0.3 * Math.min(2, size) * Math.min(1, force * 1.5), 0.45);
+  if (size >= 0.6 && distance < 34 * size + 14) deafen(Math.min(1, 0.45 + 0.25 * size), at + 0.09);
+}
+
+export function playExplosion(position, size = 1) {
+  if (!live()) return;
+  const scale = Math.max(0.2, size);
+  const distance = position ? camPos.distanceTo(position) : 0;
+  const ref = 125 * Math.sqrt(scale);
+  const power = Math.min(1.9, 1.05 * scale ** 0.4);
+  const rate = vary(0.11) / Math.min(2, Math.max(0.45, scale)) ** 0.24;
+  if (distance > 1500) {
+    play(pick('far', 2), position, { gain: power * 1.7, rate, ref, max: 11000, lag: 9, priority: 2, echo: 0.35, limit: 4 });
+    return;
+  }
+  const huge = scale > 2;
+  const shot = play(huge ? pick('blast', 2) : pick('boom', 3), position, { gain: power, rate: huge ? vary(0.08) : rate, ref, max: 9000, priority: 3, echo: huge ? 0.55 : 0.4, limit: 5 });
+  if (!shot) return;
+  shake(scale, distance, shot.at);
+  if (scale < 0.55) return;
+  const lag = shot.at - audio.ctx.currentTime;
+  play(pick('far', 2), position, { gain: power * (huge ? 0.8 : 0.36), rate: rate * 0.85, ref: ref * 1.3, max: 9000, lag: 0, delay: lag + 0.45 + Math.random() * 1.3, priority: huge ? 2 : 0, limit: 4 });
+}
+
 export function playMineBlast(position) {
-  play('boom1', position, { gain: 1.9, rate: 0.82 * vary(0.05), ref: 150, max: 9000, priority: 3, echo: 0.55 });
+  if (!live()) return;
+  const shot = play('boom1', position, { gain: 1.7, rate: 0.84 * vary(0.07), ref: 160, max: 9000, priority: 3, echo: 0.5 });
+  if (shot) shake(1.6, position ? camPos.distanceTo(position) : 0, shot.at);
+}
+
+export function playShock(position = null) {
+  if (!live()) return;
+  const shot = play(pick('blast', 2), position, { gain: 1.4, rate: 0.8 * vary(0.06), ref: 180, max: 9000, priority: 3, echo: 0.5 });
+  if (shot) shake(2.4, position ? camPos.distanceTo(position) : 0, shot.at);
+}
+
+export function playHit(position = null) {
+  if (!gate('hit', 0.045)) return;
+  play(pick('metal', 3), position, { gain: 1.25, rate: vary(0.3), ref: 60, max: 1300, lag: 0.35, priority: 1, echo: 0.06, limit: 5 });
+}
+
+export function playFlyby(position, power = 1) {
+  if (!live()) return;
+  const force = clamp01(power);
+  const covered = trafficActive() ? 0.6 : 1;
+  play(pick('flyby', 2), position, { gain: (0.75 + 0.55 * force) * covered, rate: (0.86 + force * 0.24) * vary(0.09), ref: 60, max: 900, lag: 0.12, offset: 0.16, priority: 2, echo: 0.22, limit: 3 });
+  duck('own', 0.55, 0, 0.55, 0.45);
+}
+
+const MISSILE_PITCH = { heat: 1, radar: 0.88, swarm: 1.3, breaker: 0.7, hyper: 1.16, emp: 0.96, singularity: 0.64 };
+
+export function playMissile(position = null, type = 'heat') {
+  if (!live()) return;
+  const pitch = (MISSILE_PITCH[type] || 1) * vary(0.06);
+  const weight = type === 'breaker' || type === 'singularity' ? 1.2 : 1;
+  play('rocket', position, { gain: (position ? 1.5 : 0.95) * weight, rate: pitch, ref: 75, max: 3400, priority: 2, bus: position ? 'world' : 'gun', echo: 0.3, limit: 4 });
+  if (type === 'swarm') for (let k = 1; k < 4; k++) play('whoosh', position, { gain: position ? 0.9 : 0.42, rate: vary(0.16), ref: 75, max: 2400, delay: k * 0.085 * vary(0.3), priority: 1, bus: position ? 'world' : 'gun' });
+  if (!position) duck('own', 0.45, 0, 0.35, 0.6);
+}
+
+export function playFlare(position = null) {
+  if (!live() || (position && camPos.distanceTo(position) > 1400)) return;
+  for (let k = 0; k < 3; k++) play('flare', position, { gain: (position ? 0.9 : 0.4) * (1 - 0.16 * k), rate: vary(0.16), ref: 50, max: 1400, delay: k * 0.085 * vary(0.35), priority: position ? 0 : 2, bus: position ? 'world' : 'gun', limit: 6 });
 }
 
 export function playCoins() {
-  if (ready('coins', 0.12)) play('coins', null, { gain: 0.24, rate: vary(0.015), priority: 2 });
+  if (gate('coins', 0.12)) play('coins', null, { gain: 0.16, rate: vary(0.015), bus: 'cockpit', priority: 2 });
 }
 
-export function playStall() {
-  if (!ready('stall', 0.42)) return;
+export function playBeep(frequency = 880, duration = 0.06, volume = 0.05) {
+  if (!live() || (seekerActive() && (frequency === 880 || frequency === 1320))) return;
+  const { ctx } = audio;
   const t = ctx.currentTime;
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.linearRampToValueAtTime(0.085, t + 0.01);
-  gain.gain.setValueAtTime(0.085, t + 0.26);
-  gain.gain.linearRampToValueAtTime(0.0001, t + 0.3);
-  const tone = ctx.createBiquadFilter();
-  tone.type = 'lowpass';
-  tone.frequency.value = 1500;
-  for (const f of [233, 311]) {
+  const level = ctx.createGain();
+  level.gain.setValueAtTime(0, t);
+  level.gain.linearRampToValueAtTime(volume * 1.7, t + 0.004);
+  level.gain.setValueAtTime(volume * 1.7, t + Math.max(0.005, duration * 0.8));
+  level.gain.linearRampToValueAtTime(0, t + duration + 0.012);
+  level.connect(audio.cockpit);
+  for (const [type, ratio] of [['triangle', 1], ['sine', 2.003]]) {
     const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.value = f;
-    osc.connect(tone);
+    osc.type = type;
+    osc.frequency.value = frequency * ratio;
+    osc.connect(level);
     osc.start(t);
-    osc.stop(t + 0.32);
+    osc.stop(t + duration + 0.03);
+    if (ratio === 1) osc.onended = () => level.disconnect();
   }
-  tone.connect(gain).connect(master);
 }
 
 export function playJammer(position = null, duration = 4) {
-  if (!ctx || held) return;
-  if (position && camPos.distanceTo(position) > 900) return;
+  if (!live() || (position && camPos.distanceTo(position) > 900)) return;
+  const { ctx } = audio;
   const t = ctx.currentTime;
   const end = t + duration;
+  const peak = position ? 0.3 : 0.085;
   const level = ctx.createGain();
-  level.gain.setValueAtTime(0.0001, t);
-  level.gain.linearRampToValueAtTime(position ? 0.3 : 0.075, t + 0.12);
-  level.gain.setValueAtTime(position ? 0.3 : 0.075, end - 0.3);
-  level.gain.linearRampToValueAtTime(0.0001, end);
+  level.gain.setValueAtTime(0, t);
+  level.gain.linearRampToValueAtTime(peak, t + 0.12);
+  level.gain.setValueAtTime(peak, end - 0.3);
+  level.gain.linearRampToValueAtTime(0, end);
   const filter = ctx.createBiquadFilter();
   filter.type = 'bandpass';
   filter.Q.value = 1.4;
@@ -326,236 +264,23 @@ export function playJammer(position = null, duration = 4) {
   filter.frequency.linearRampToValueAtTime(1300, t + 0.35);
   filter.frequency.linearRampToValueAtTime(760, end);
   const wobble = ctx.createOscillator();
-  wobble.type = 'square';
-  wobble.frequency.value = 23;
+  wobble.type = 'triangle';
+  wobble.frequency.value = 23 * vary(0.1);
   const depth = ctx.createGain();
-  depth.gain.value = 260;
+  depth.gain.value = 300;
   wobble.connect(depth).connect(filter.frequency);
   wobble.start(t);
   wobble.stop(end);
   for (const f of [110, 164.5, 331]) {
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
-    osc.frequency.value = f;
+    osc.frequency.value = f * vary(0.01);
     osc.connect(filter);
     osc.start(t);
     osc.stop(end);
   }
-  filter.connect(level).connect(output(position, 60));
-}
-
-export function playExplosion(position, size = 1) {
-  const name = `boom${Math.floor(Math.random() * 3)}`;
-  play(name, position, { gain: Math.min(2.2, 1.3 * Math.sqrt(size)), rate: vary(0.08) / Math.pow(Math.max(size, 0.3), 0.3), ref: 130, max: 9000, priority: 3, echo: 0.5 });
-}
-
-export function playHit(position) {
-  play('metal', position, { gain: 0.5, rate: vary(0.25), ref: 35, max: 900, priority: 1 });
-}
-
-export function playFlyby(position, power = 1) {
-  play('flyby', position, { gain: 0.5 + power * 0.7, rate: 0.85 + power * 0.35, ref: 50, max: 900, priority: 2 });
-}
-
-export function playThunder(position, distance) {
-  if (!ctx) return;
-  const t = ctx.currentTime + Math.min(distance / 343, 12);
-  const near = Math.max(0, 1 - distance / 2500);
-  const rumble = noise(t, 4);
-  const low = ctx.createBiquadFilter();
-  low.type = 'lowpass';
-  low.frequency.setValueAtTime(260 + near * 500, t);
-  low.frequency.exponentialRampToValueAtTime(55, t + 3.5);
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(2.5, t + 0.08 + (1 - near) * 0.4);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + 3.8);
-  rumble.connect(low).connect(gain).connect(output(position, 500));
-  if (near > 0.2) {
-    const crack = noise(t, 0.4);
-    const high = ctx.createBiquadFilter();
-    high.type = 'highpass';
-    high.frequency.value = 1200;
-    const g2 = ctx.createGain();
-    g2.gain.setValueAtTime(1.6 * near, t);
-    g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
-    crack.connect(high).connect(g2).connect(output(position, 500));
-  }
-}
-
-export function playBeep(frequency = 880, duration = 0.06, volume = 0.05) {
-  if (!ctx) return;
-  const t = ctx.currentTime;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = 'square';
-  osc.frequency.setValueAtTime(frequency, t);
-  gain.gain.setValueAtTime(volume, t);
-  gain.gain.setValueAtTime(volume, t + duration * 0.8);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-  osc.connect(gain).connect(master);
-  osc.start(t);
-  osc.stop(t + duration + 0.02);
-}
-
-const MISSILE_PITCH = { heat: 1, radar: 0.86, swarm: 1.35, breaker: 0.66 };
-
-export function playMissile(position = null, type = 'heat') {
-  const pitch = MISSILE_PITCH[type] || 1;
-  play('rocket', position, { gain: (position ? 0.9 : 0.5) * (type === 'breaker' ? 1.25 : 1), rate: pitch * vary(0.05), ref: 70, max: 3000, priority: 2 });
-}
-
-export function playShock(position) {
-  if (!ctx) return;
-  const t = ctx.currentTime;
-  const osc = ctx.createOscillator();
-  osc.type = 'sine';
-  osc.frequency.setValueAtTime(140, t);
-  osc.frequency.exponentialRampToValueAtTime(28, t + 1.4);
-  const og = ctx.createGain();
-  og.gain.setValueAtTime(1.6, t);
-  og.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
-  const out = output(position, 120);
-  osc.connect(og).connect(out);
-  osc.start(t);
-  osc.stop(t + 1.7);
-  const src = noise(t, 1.2);
-  const filter = ctx.createBiquadFilter();
-  filter.type = 'bandpass';
-  filter.frequency.setValueAtTime(3000, t);
-  filter.frequency.exponentialRampToValueAtTime(200, t + 1.0);
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.9, t);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
-  src.connect(filter).connect(g).connect(output(position, 120));
-}
-
-export function playFlare(position) {
-  if (!ctx || held || (position && camPos.distanceTo(position) > 1400)) return;
-  const t = ctx.currentTime;
-  const out = output(position, 50);
-  const pop = ctx.createOscillator();
-  pop.type = 'sine';
-  pop.frequency.setValueAtTime(260, t);
-  pop.frequency.exponentialRampToValueAtTime(70, t + 0.09);
-  const popGain = ctx.createGain();
-  popGain.gain.setValueAtTime(0.3, t);
-  popGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
-  pop.connect(popGain).connect(out);
-  pop.start(t);
-  pop.stop(t + 0.14);
-  const src = noise(t, 0.8);
-  const filter = ctx.createBiquadFilter();
-  filter.type = 'bandpass';
-  filter.Q.value = 0.8;
-  filter.frequency.setValueAtTime(2600, t);
-  filter.frequency.exponentialRampToValueAtTime(700, t + 0.7);
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(0.22, t + 0.03);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
-  src.connect(filter).connect(gain).connect(out);
-}
-
-export function playWarning(close = false) {
-  if (!ctx) return;
-  const t = ctx.currentTime;
-  const length = close ? 0.06 : 0.1;
-  const tones = close ? [1480, 1110] : [1040, 780];
-  tones.forEach((frequency, i) => {
-    const start = t + i * length;
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.value = frequency;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(close ? 0.13 : 0.09, start + 0.008);
-    gain.gain.setValueAtTime(close ? 0.13 : 0.09, start + length * 0.7);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-    osc.connect(gain).connect(master);
-    osc.start(start);
-    osc.stop(start + length + 0.02);
-  });
-}
-
-function engineLoop(out, name, gain, filterType, frequency, q = 0.7) {
-  const src = ctx.createBufferSource();
-  src.buffer = bank[name];
-  src.loop = true;
-  const filter = ctx.createBiquadFilter();
-  filter.type = filterType;
-  filter.frequency.value = frequency;
-  filter.Q.value = q;
-  const level = ctx.createGain();
-  level.gain.value = gain;
-  src.connect(filter).connect(level).connect(out);
-  src.start();
-  return { src, filter, level };
-}
-
-function createJet(out) {
-  return {
-    roar: engineLoop(out, 'roar', 0.5, 'lowpass', 420),
-    whine: engineLoop(out, 'turbine', 0.03, 'bandpass', 2600, 0.5),
-    wind: engineLoop(out, 'roar', 0.05, 'bandpass', 900, 0.4),
-    burner: engineLoop(out, 'crackle', 0, 'lowpass', 1600),
-  };
-}
-
-function createWings(out) {
-  return {
-    beat: engineLoop(out, 'wingbeat', 0.8, 'lowpass', 900, 0.5),
-    wind: engineLoop(out, 'roar', 0.05, 'bandpass', 900, 0.4),
-    motor: engineLoop(out, 'turbine', 0.012, 'bandpass', 900, 0.8),
-  };
-}
-
-function createEngine(kind) {
-  const out = ctx.createGain();
-  out.gain.value = 0;
-  out.connect(master);
-  return { kind, out, loops: kind === 'wings' ? createWings(out) : createJet(out), active: false, at: -1 };
-}
-
-function dropEngine() {
-  const t = ctx.currentTime;
-  const old = engine;
-  engine = null;
-  old.out.gain.setTargetAtTime(0, t, 0.05);
-  for (const loop of Object.values(old.loops)) loop.src.stop(t + 0.4);
-  setTimeout(() => old.out.disconnect(), 600);
-}
-
-export function updateEngine(speedRatio = 0, boost = 0, active = false, kind = 'jet') {
-  if (!ctx || (!engine && !active)) return;
-  if (engine && active && engine.kind !== kind) dropEngine();
-  if (!engine) engine = createEngine(kind);
-  const t = ctx.currentTime;
-  if (active === engine.active && t - engine.at < 0.05) return;
-  engine.active = active;
-  engine.at = t;
-  engine.out.gain.setTargetAtTime(active ? 0.5 : 0, t, active ? 0.25 : 0.08);
-  if (!active) return;
-  const speed = Math.max(0, Math.min(1.5, Number(speedRatio) || 0));
-  const push = Math.max(0, Math.min(1, Number(boost) || 0));
-  const { wind } = engine.loops;
-  if (engine.kind === 'wings') {
-    const { beat, motor } = engine.loops;
-    beat.src.playbackRate.setTargetAtTime(0.85 + speed * 0.35 + push * 0.75, t, 0.18);
-    beat.filter.frequency.setTargetAtTime(700 + speed * 500 + push * 900, t, 0.2);
-    beat.level.gain.setTargetAtTime(0.85 + push * 0.35, t, 0.2);
-    motor.src.playbackRate.setTargetAtTime(0.32 + speed * 0.1 + push * 0.12, t, 0.3);
-    wind.filter.frequency.setTargetAtTime(500 + speed * 1200, t, 0.3);
-    wind.level.gain.setTargetAtTime(0.03 + speed * speed * 0.14, t, 0.3);
-    return;
-  }
-  const { roar, whine, burner } = engine.loops;
-  roar.src.playbackRate.setTargetAtTime(0.7 + speed * 0.4 + push * 0.15, t, 0.25);
-  roar.filter.frequency.setTargetAtTime(260 + speed * 420 + push * 700, t, 0.2);
-  roar.level.gain.setTargetAtTime(0.35 + speed * 0.2 + push * 0.25, t, 0.2);
-  whine.src.playbackRate.setTargetAtTime(0.7 + speed * 0.55 + push * 0.12, t, 0.45);
-  whine.filter.frequency.setTargetAtTime(1900 + speed * 1900, t, 0.4);
-  wind.filter.frequency.setTargetAtTime(600 + speed * 1500, t, 0.3);
-  wind.level.gain.setTargetAtTime(speed * speed * 0.16, t, 0.3);
-  burner.level.gain.setTargetAtTime(push * push * 0.55, t, 0.12);
+  wobble.onended = () => level.disconnect();
+  filter.connect(level);
+  if (position) level.connect(place(position, 60)).connect(audio.world);
+  else level.connect(audio.cockpit);
 }

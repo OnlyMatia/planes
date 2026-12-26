@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { CLOUD } from './cloudParams.js';
 import { cloudDensity } from './cloudField.js';
+import { env } from './environment.js';
 import { game } from './game.js';
 import { createBoltGeometry } from './lightningBolt.js';
 import { playThunder } from './sfx.js';
@@ -42,11 +43,12 @@ export default function Lightning() {
     const t = s.time;
 
     let cell = false;
+    if (env.storm < 0.25) s.next = Math.max(s.next, t + 1 + Math.random() * 2);
     if (t > s.next) {
-      s.next = t + 3.5 + Math.random() * 7;
+      s.next = t + (2.2 + Math.random() * 6.5) / (0.4 + 0.6 * env.storm);
       for (let i = 0; i < 10 && !cell; i++) {
         const angle = Math.random() * Math.PI * 2;
-        const distance = 1500 + Math.random() * 6000;
+        const distance = 1200 + Math.random() * 6500;
         const x = camera.position.x + Math.cos(angle) * distance;
         const z = camera.position.z + Math.sin(angle) * distance;
         if (cloudDensity(x, CLOUD.bottom + 500, z) > 0.35) {
@@ -109,11 +111,11 @@ export default function Lightning() {
         strongestValue = v * st.strength * proximity;
       }
     });
-    atmosphere.flash = Math.min(flash * 0.35, 0.15);
+    atmosphere.flash = Math.min(flash * 0.35, 0.15) * (1 + 0.4 * env.night);
 
     if (light.current) {
       if (strongest >= 0) light.current.position.copy(strikes.current[strongest].center);
-      light.current.intensity = strongestValue * 2.2;
+      light.current.intensity = strongestValue * 2.6;
     }
   });
 

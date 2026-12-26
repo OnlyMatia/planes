@@ -9,7 +9,7 @@ import { arena, createEnemy, updateArena, updateEnemy } from './enemies.js';
 import Afterburner from './Afterburner.jsx';
 import EngineGlow from './EngineGlow.jsx';
 import { game } from './game.js';
-import { FFA_LINEUP, FLEET } from './modes.js';
+import { ASSAULT, FFA_LINEUP, FLEET } from './modes.js';
 import { ENEMY_PAINTS } from './paint.js';
 import { createShipLod, DETAIL_DISTANCE, LOD_DISTANCE, SHIP_LOD_URLS } from './shipLod.js';
 import { createShip, lodColors, paletteColor, scaleHitShape, SHIP_MODEL_URLS } from './shipModel.js';
@@ -31,10 +31,16 @@ function enemyBoost(i) {
 function enemyVortex(i) {
   const e = game.enemies[i];
   if (!e || !e.alive) return 0;
-  return vortexStrength({ turnRate: e.turnRate || 0, speed: e.velocity.length() });
+  return vortexStrength({ turnRate: e.turnRate || 0, speed: e.speed, boost: e.boost });
 }
 
 function roster(mode) {
+  if (mode === 'assault') {
+    return [
+      ...ASSAULT.allies.map((cls) => ({ cls, palette: 'ally', team: 0, role: 'fighter' })),
+      ...ASSAULT.defenders.map((cls) => ({ cls, palette: 'enemy', team: 1, role: 'fighter' })),
+    ];
+  }
   if (mode !== 'fleet') return FFA_LINEUP.map((cls, i) => ({ cls, palette: 'enemy', team: 100 + i, role: 'fighter' }));
   const list = [];
   FLEET.lineup.forEach((cls) => list.push({ cls, palette: 'ally', team: 0, role: 'fighter' }));
@@ -96,13 +102,13 @@ export default function Enemies({ mode = 'ffa' }) {
       const bank = banks.current[i];
       if (group) {
         group.visible = enemy.alive;
-        if (dt > 0) enemy.turnRate = THREE.MathUtils.damp(enemy.turnRate || 0, Math.min(group.quaternion.angleTo(enemy.quaternion) / dt, 4), 6, dt);
+        if (dt > 0) enemy.turnRate = THREE.MathUtils.damp(enemy.turnRate || 0, enemy.role === 'heavy' ? 0 : Math.max(0, enemy.pull) * 1.7, 6, dt);
         group.position.copy(enemy.position);
         group.quaternion.copy(enemy.quaternion);
       }
       if (bank) {
-        if (enemy.maneuver) bank.rotation.set(enemy.pose.pitch, enemy.pose.yaw, enemy.roll + enemy.pose.roll, 'YXZ');
-        else bank.rotation.set(0, 0, enemy.roll);
+        if (enemy.maneuver) bank.rotation.set(enemy.pose.pitch, enemy.pose.yaw, enemy.pose.roll, 'YXZ');
+        else bank.rotation.set(0, 0, enemy.role === 'heavy' ? enemy.roll : 0);
       }
       if (enemy.alive) {
         const ship = ships[i];

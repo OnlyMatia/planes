@@ -1,6 +1,6 @@
 import { Effect, Pass } from 'postprocessing';
 import * as THREE from 'three';
-import { SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './sky.js';
+import { env } from './environment.js';
 
 const NEAR_LIMIT = 40;
 
@@ -115,6 +115,7 @@ export class MotionBlurPass extends Pass {
 const meterFragment = `
 uniform sampler2D inputBuffer;
 uniform sampler2D previous;
+uniform float base;
 uniform vec3 sunUv;
 uniform float blend;
 uniform float reset;
@@ -130,7 +131,7 @@ void main() {
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       vec2 d = uv - 0.5;
       float w = exp(-dot(d, d) * 5.0);
-      sum += log(max(l, 1e-3)) * w;
+      sum += log(max(l, 1e-4)) * w;
       weight += w;
     }
   }
@@ -144,7 +145,7 @@ void main() {
       sun += texture2D(inputBuffer, uv).a * edge.x * edge.y * 0.125;
     }
   }
-  float target = clamp(pow(METER_KEY / max(average, 1e-3), 0.25), 0.82, 1.2);
+  float target = clamp(pow(METER_KEY / max(average * base, 1e-3), 0.25), 0.82, 1.2);
   vec4 old = texture2D(previous, vec2(0.5));
   gl_FragColor = vec4(mix(old.r, target, max(blend, reset)), mix(old.g, sun, max(clamp(blend * 5.0, 0.0, 1.0), reset)), average, 1.0);
 }`;
@@ -175,6 +176,7 @@ export class MeterPass extends Pass {
       uniforms: {
         inputBuffer: { value: null },
         previous: { value: null },
+        base: { value: 1 },
         sunUv: { value: this.sunUv },
         blend: { value: 0 },
         reset: { value: 1 },
@@ -190,6 +192,8 @@ export class MeterPass extends Pass {
     u.inputBuffer.value = inputBuffer.texture;
     u.previous.value = previous.texture;
     u.blend.value = 1 - Math.exp(-deltaTime * 1.4);
+    u.base.value = env.exposure;
+    this.effect.uniforms.get('base').value = env.exposure;
     u.reset.value = this.fresh ? 1 : 0;
     this.fresh = false;
     renderer.setRenderTarget(next);
@@ -205,6 +209,7 @@ export class MeterPass extends Pass {
 
 const exposureFragment = `
 uniform sampler2D meter;
+uniform float base;
 uniform vec3 sunUv;
 uniform vec3 sunDir;
 uniform vec3 sunColor;
@@ -224,7 +229,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
     float veil = pow(mu, 700.0) * 0.12 + pow(mu, 40.0) * 0.006;
     color += sunColor * m.g * (veil + streak * 0.05);
   }
-  outputColor = vec4(color * m.r, inputColor.a);
+  outputColor = vec4(color * m.r * base, inputColor.a);
 }`;
 
 export class ExposureEffect extends Effect {
@@ -232,9 +237,10 @@ export class ExposureEffect extends Effect {
     super('ExposureEffect', exposureFragment, {
       uniforms: new Map([
         ['meter', new THREE.Uniform(null)],
+        ['base', new THREE.Uniform(1)],
         ['sunUv', new THREE.Uniform(new THREE.Vector3())],
-        ['sunDir', new THREE.Uniform(SUN_DIR.clone())],
-        ['sunColor', new THREE.Uniform(SUN_COLOR.clone().multiplyScalar(SUN_INTENSITY))],
+        ['sunDir', new THREE.Uniform(env.lightDir)],
+        ['sunColor', new THREE.Uniform(env.cloudLight)],
         ['projInv', new THREE.Uniform(new THREE.Matrix4())],
         ['camWorld', new THREE.Uniform(new THREE.Matrix4())],
       ]),

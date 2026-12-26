@@ -13,6 +13,12 @@ export const CLOUD = {
 
 export const cloudState = { time: 0, data: null, size: 0, texture: null };
 
+export const cloudUniforms = {
+  noiseTex: { value: null },
+  cloudTime: { value: 0 },
+  coverage: { value: CLOUD.coverage },
+};
+
 export function glslFloat(n) {
   return Number.isInteger(n) ? n.toFixed(1) : String(n);
 }

@@ -20,8 +20,9 @@ export const game = {
   onResult: null,
   onAward: null,
   onReady: null,
+  onMap: null,
   ready: false,
-  input: { firing: false, missile: false, flare: false, aux: false, zoom: false, maneuver: false, look: { dx: 0, dy: 0 } },
+  input: { firing: false, missile: false, flare: false, aux: false, zoom: false, maneuver: false, bomb: false, map: false, look: { dx: 0, dy: 0 } },
   flareReadyAt: 0,
   missileReadyAt: 0,
   playerClass: 'f35',
@@ -43,6 +44,10 @@ export const game = {
     maneuver: null,
     stalled: false,
     jamUntil: 0,
+    empUntil: 0,
+    barrier: 0,
+    barrierAt: -10,
+    gLoad: 1,
     position: new THREE.Vector3(),
     quaternion: new THREE.Quaternion(),
     forward: new THREE.Vector3(0, 0, 1),
@@ -62,6 +67,11 @@ export const game = {
   enemies: [],
   turrets: [],
   capitals: [],
+  objectives: [],
+  mission: null,
+  waypoint: null,
+  tracked: null,
+  mapOpen: false,
   hud: {},
 };
 
@@ -81,7 +91,14 @@ export function resetGame(mode) {
   game.streak = 0;
   game.input.maneuver = false;
   game.input.zoom = false;
+  game.input.bomb = false;
+  game.input.map = false;
   game.flareReadyAt = 0;
+  game.objectives = [];
+  game.mission = null;
+  game.waypoint = null;
+  game.tracked = null;
+  game.mapOpen = false;
   const p = game.player;
   p.alive = true;
   p.dead = false;
@@ -91,6 +108,10 @@ export function resetGame(mode) {
   p.throttle = 0.5;
   p.zoom = 0;
   p.incoming = null;
+  p.empUntil = 0;
+  p.barrier = 0;
+  p.barrierAt = -10;
+  p.gLoad = 1;
   p.velocity.set(0, 0, 0);
 }
 
@@ -124,7 +145,11 @@ export function destroyEnemy(enemy, killer) {
   enemy.alive = false;
   enemy.health = 0;
   enemy.respawnAt = game.time + RESPAWN_DELAY;
-  if (killer === -1) {
+  const friend = enemy.team === game.player.team;
+  if (killer === -1 && friend) {
+    game.streak = 0;
+    game.awards.push({ text: `Friendly fire: that ${enemy.cls.name} was on your side`, coins: 0, at: game.time });
+  } else if (killer === -1) {
     game.kills += 1;
     game.streak += 1;
     const heavy = enemy.role === 'heavy';
@@ -162,7 +187,7 @@ export function damageTurret(turret, amount, attacker, point) {
   if (turret.health <= 0) {
     turret.alive = false;
     turret.respawnAt = game.time + TURRET_RESPAWN;
-    if (attacker === -1) award('Turret destroyed', REWARDS.turret);
+    if (attacker === -1) award(turret.name ? `${turret.name} destroyed` : 'Turret destroyed', turret.reward || REWARDS.turret);
     spawnExplosion(turret.position, 1.6);
     playExplosion(turret.position, 1.4);
     return;
@@ -171,7 +196,23 @@ export function damageTurret(turret, amount, attacker, point) {
   playHit(point || turret.position);
 }
 
+export function isDisabled(body) {
+  return (body.empUntil || 0) > game.time;
+}
+
+function absorb(target, amount) {
+  if (!(target.barrier > 0) || !target.fit?.barrier) return amount;
+  const pool = target.barrier * target.fit.barrier;
+  const taken = Math.min(pool, amount);
+  target.barrier = (pool - taken) / target.fit.barrier;
+  target.barrierAt = game.time;
+  return amount - taken;
+}
+
 export function damageTarget(target, amount, attacker, point) {
+  if ((target.phaseUntil || 0) > game.time) return;
+  amount = absorb(target, amount);
+  if (amount <= 0) return;
   if (target.kind === 'player') hitPlayer(amount * 0.85);
   else if (target.kind === 'turret') damageTurret(target, amount, attacker, point);
   else damageEnemy(target, amount / target.armor, attacker, point);

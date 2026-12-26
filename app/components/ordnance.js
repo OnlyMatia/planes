@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { hasAux, takeAux } from './arsenal.js';
+import { hasAux, isPhased, takeAux } from './arsenal.js';
 import { markPlayerHit, segmentHitsSphere } from './bolts.js';
 import { spawnExplosion } from './explosions.js';
+import { clearFields, startTierAux, tierAuxUseful, updateFields } from './fields.js';
 import { emitSmoke } from './flares.js';
 import { damageTarget, game } from './game.js';
+import { crater } from './groundHits.js';
 import { insideCapital } from './hull.js';
 import { playExplosion, playJammer, playMineArm, playMineBlast, playRocket } from './sfx.js';
 import { terrainHeight } from './terrain.js';
@@ -201,7 +203,8 @@ export function useAux(body) {
   if (!count) return false;
   if (id === 'rockets') fireRockets(body, count);
   else if (id === 'mines') dropMine(body);
-  else startJammer(body);
+  else if (id === 'jammer') startJammer(body);
+  else startTierAux(body);
   return true;
 }
 
@@ -224,7 +227,8 @@ export function auxUseful(body) {
   if (!hasAux(body)) return false;
   const id = body.fit.aux.id;
   if (id === 'mines') return chaserBehind(body);
-  if (id !== 'rockets') return false;
+  if (id === 'jammer') return false;
+  if (id !== 'rockets') return tierAuxUseful(body);
   const target = body.target;
   if (!target || !target.alive || target.dead) return false;
   rel.subVectors(target.position, body.position);
@@ -246,16 +250,19 @@ function rocketStrike(r, target) {
 }
 
 function rocketTouches(r, target) {
-  return segmentHitsSphere(r.previous, r.position, target.position, target.hitRadius * 0.6 + ROCKET_PROXIMITY);
+  return segmentHitsSphere(r.previous, r.position, target.position, target.hitRadius * 0.6 + (target.team === r.team ? 0 : ROCKET_PROXIMITY));
 }
 
 function rocketImpact(r) {
   const p = game.player;
-  if (!p.dead && p.team !== r.team && p.id !== r.owner && rocketTouches(r, p)) return rocketStrike(r, p);
-  for (const e of game.enemies) if (e.alive && e.team !== r.team && e.id !== r.owner && rocketTouches(r, e)) return rocketStrike(r, e);
-  for (const tu of game.turrets) if (tu.alive && tu.team !== r.team && rocketTouches(r, tu)) return rocketStrike(r, tu);
+  if (!p.dead && p.id !== r.owner && !isPhased(p) && rocketTouches(r, p)) return rocketStrike(r, p);
+  for (const e of game.enemies) if (e.alive && e.id !== r.owner && rocketTouches(r, e)) return rocketStrike(r, e);
+  for (const tu of game.turrets) if (tu.alive && (tu.team !== r.team || r.owner === -1) && rocketTouches(r, tu)) return rocketStrike(r, tu);
   if (r.life <= 0 || (game.capitals.length && insideCapital(r.position, 0))) return explodeRocket(r);
-  if (game.mode !== 'fleet' && r.position.y < terrainHeight(r.position.x, r.position.z)) explodeRocket(r);
+  if (game.mode !== 'fleet' && r.position.y < terrainHeight(r.position.x, r.position.z)) {
+    crater(r.position, 5.5, 1.9);
+    explodeRocket(r);
+  }
 }
 
 function updateRocket(r, dt) {
@@ -279,13 +286,14 @@ function explodeMine(m) {
   m.target = null;
   const apply = (target) => {
     const d = target.position.distanceTo(m.position);
-    if (d > m.radius) return;
+    if (d > m.radius || isPhased(target)) return;
     damageTarget(target, m.damage * (0.3 + 1.2 * (1 - d / m.radius)), m.owner, target.position);
     if (m.owner === -1) markPlayerHit(target);
   };
   const p = game.player;
-  if (!p.dead && p.team !== m.team && p.id !== m.owner) apply(p);
-  for (const e of game.enemies) if (e.alive && e.team !== m.team && e.id !== m.owner) apply(e);
+  if (!p.dead && p.id !== m.owner) apply(p);
+  for (const e of game.enemies) if (e.alive && e.id !== m.owner) apply(e);
+  crater(m.position, 9, 3);
   for (const tu of game.turrets) if (tu.alive && tu.team !== m.team) apply(tu);
   spawnExplosion(m.position, 1.5);
   spawnBlast('mine', m.position, m.radius * 0.8, 0.38);
@@ -360,6 +368,7 @@ function updateJammers() {
 
 export function updateOrdnance(dt) {
   if (dt <= 0) return;
+  updateFields(dt);
   for (const r of rockets) if (r.active) updateRocket(r, dt);
   for (const m of mines) if (m.active) updateMine(m, dt);
   if (jamPulse.size) updateJammers();
@@ -374,6 +383,7 @@ export function updateOrdnance(dt) {
 }
 
 export function clearOrdnance() {
+  clearFields();
   for (const r of rockets) r.active = false;
   for (const m of mines) {
     m.active = false;

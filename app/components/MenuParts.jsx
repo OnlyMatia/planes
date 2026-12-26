@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import CoinBalance from './CoinBalance.jsx';
 import { focusOnHover, useMenuNav } from './menuNav.js';
 
@@ -13,6 +13,8 @@ export const THEME = {
   colorScheme: 'dark',
   fontFamily: "Bahnschrift, 'DIN Alternate', 'Roboto Condensed', 'Liberation Sans Narrow', 'Arial Narrow', sans-serif",
 };
+export const menuPanel = { width: 480 };
+
 const WING = 'polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%)';
 const HINT = 'Arrow keys to move, Enter to choose, Esc to go back';
 
@@ -20,7 +22,19 @@ const shade = (amount) => `color-mix(in srgb, var(--haze) ${amount}%, transparen
 
 export function MenuShell({ view, title, coins = false, width = '30rem', footer = HINT, children }) {
   const root = useRef(null);
+  const column = useRef(null);
   useMenuNav(root, view);
+  useEffect(() => {
+    const el = column.current;
+    if (!el) return;
+    const measure = () => {
+      menuPanel.width = el.getBoundingClientRect().width;
+    };
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, []);
   return (
     <div ref={root} style={{ ...THEME, '--col': `min(100vw, ${width})` }} className="absolute inset-0 z-10 overflow-hidden text-(--ink) select-none [@media(min-width:1600px)_and_(min-height:900px)]:[zoom:1.25]">
       <div
@@ -29,7 +43,7 @@ export function MenuShell({ view, title, coins = false, width = '30rem', footer 
           background: `linear-gradient(90deg, ${shade(97)} 0, ${shade(95)} calc(var(--col) * 0.6), ${shade(84)} var(--col), ${shade(34)} calc(var(--col) + 7rem), transparent calc(var(--col) + 15rem))`,
         }}
       />
-      <div className="absolute inset-y-0 left-0 flex w-(--col) flex-col justify-center px-6 py-6 sm:pl-10 lg:pl-14">
+      <div ref={column} className="absolute inset-y-0 left-0 flex w-(--col) flex-col justify-center px-6 py-6 sm:pl-10 lg:pl-14">
         {(title || coins) && (
           <header className="mb-4 flex shrink-0 items-center justify-between gap-6">
             {title && <h2 className="text-4xl leading-none font-bold">{title}</h2>}
@@ -101,6 +115,55 @@ export function Pips({ value, total, label }) {
         <span key={i} className={`h-3 min-w-1.5 flex-1 -skew-x-[24deg] ${i < value ? 'bg-(--mark)' : 'bg-(--ink)/20'}`} />
       ))}
     </span>
+  );
+}
+
+export function LevelPicker({ name, level, bought, max = 15, onPick, onFocus }) {
+  const pip = (value) => {
+    const on = value <= level && value > 0;
+    const mine = value <= bought;
+    const gate = value > 0 && value % 5 === 0;
+    const tone = on ? 'bg-(--mark)' : value === 0 ? (level === 0 ? 'bg-(--mark)' : 'bg-(--ink)/45') : mine ? 'bg-(--ink)/45' : 'bg-(--ink)/15';
+    return (
+      <button
+        key={value}
+        type="button"
+        tabIndex={-1}
+        aria-hidden="true"
+        title={mine ? `Equip level ${value}` : `Level ${value} is not bought`}
+        disabled={!mine}
+        onClick={() => onPick(value)}
+        className={`h-5 py-1 ${value ? 'flex-1' : 'mr-1 w-2 shrink-0'} ${mine ? 'cursor-pointer hover:opacity-75' : 'cursor-default'}`}
+      >
+        <span className={`block h-3 -skew-x-[24deg] ${tone} ${gate ? 'ring-1 ring-(--ink)/70' : ''}`} />
+      </button>
+    );
+  };
+  return (
+    <div className="relative">
+      <input
+        type="range"
+        min={0}
+        max={max}
+        step={1}
+        value={level}
+        data-nav
+        data-level={name}
+        aria-label={`${name}, equipped level`}
+        aria-valuetext={`Level ${level} equipped, ${bought} of ${max} bought`}
+        onFocus={onFocus}
+        onChange={(e) => onPick(Math.min(bought, Number(e.target.value)))}
+        className="peer pointer-events-none absolute inset-0 h-full w-full opacity-0"
+      />
+      <div className="flex gap-[3px] outline-offset-1 outline-(--mark) peer-focus:outline-2">
+        {pip(0)}
+        {[1, 2, 3, 4, 5].map(pip)}
+        <span className="w-1.5 shrink-0" />
+        {[6, 7, 8, 9, 10].map(pip)}
+        <span className="w-1.5 shrink-0" />
+        {[11, 12, 13, 14, 15].map(pip)}
+      </div>
+    </div>
   );
 }
 

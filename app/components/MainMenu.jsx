@@ -9,13 +9,14 @@ import { useMenuBack } from './menuNav.js';
 import { ConfirmPanel, MenuShell, NavItem, Warning } from './MenuParts.jsx';
 import ModePanel from './ModePanel.jsx';
 import { MODES } from './modes.js';
+import { settleJet } from './profile.js';
 import PaintPanel from './PaintPanel.jsx';
 import SettingsPanel from './SettingsPanel.jsx';
 import UpgradePanel from './UpgradePanel.jsx';
 
 const PARENT = { paint: 'garage', loadout: 'garage', upgrades: 'garage' };
 const WIDTH = {
-  garage: 'clamp(28rem, 64vw, 37rem)',
+  garage: '47rem',
   paint: 'clamp(28rem, 64vw, 38rem)',
   loadout: '49rem',
   upgrades: '46rem',
@@ -25,7 +26,7 @@ const WIDTH = {
 };
 const GARAGE = ['garage', 'paint', 'loadout', 'upgrades'];
 
-export default function MainMenu({ mode, onMode, shipClass, onShip, onPlay, onExit, warning, backRef, initialView = 'root', onPreviewPaint, onGarageView }) {
+export default function MainMenu({ mode, onMode, shipClass, onPlay, onExit, warning, backRef, initialView = 'root', onPreviewPaint, onGarageView }) {
   const [view, setView] = useState(initialView);
   const [visited, setVisited] = useState({});
   const panelBack = useRef(null);
@@ -49,8 +50,15 @@ export default function MainMenu({ mode, onMode, shipClass, onShip, onPlay, onEx
   });
   useEffect(() => {
     reportGarage.current?.(inGarage);
+    if (!inGarage) settleJet();
   }, [inGarage]);
-  useEffect(() => () => reportGarage.current?.(false), []);
+  useEffect(
+    () => () => {
+      reportGarage.current?.(false);
+      settleJet();
+    },
+    [],
+  );
 
   const jetName = SHIP_CLASSES[shipClass].name;
   const titles = {
@@ -92,7 +100,7 @@ export default function MainMenu({ mode, onMode, shipClass, onShip, onPlay, onEx
           </nav>
         </>
       )}
-      {view === 'garage' && <HangarPanel selected={shipClass} onSelect={onShip} onOpen={open} last={visited.garage} onBack={back} />}
+      {view === 'garage' && <HangarPanel onOpen={open} last={visited.garage} onBack={back} />}
       {view === 'paint' && <PaintPanel classId={shipClass} onPreviewPaint={onPreviewPaint} onBack={back} backRef={panelBack} />}
       {view === 'loadout' && <LoadoutPanel classId={shipClass} onBack={back} />}
       {view === 'upgrades' && <UpgradePanel classId={shipClass} onBack={back} />}

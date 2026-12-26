@@ -1,8 +1,7 @@
 'use client';
 
-import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { fireBolt, playerBolts } from './bolts.js';
 import Afterburner from './Afterburner.jsx';
@@ -11,22 +10,29 @@ import { vortexStrength } from './vortices.js';
 import WingVortices from './WingVortices.jsx';
 import { ownCapital } from './capitals.js';
 import { cloudDensity, cloudTransmittance } from './cloudField.js';
-import { game, killPlayer } from './game.js';
+import { damageTarget, game, isDisabled, killPlayer } from './game.js';
 import { insideCapital } from './hull.js';
 import { CLOUD } from './cloudParams.js';
-import { terrainHeight, terrainState } from './terrain.js';
+import { obstacleTopAt, terrainHeight, terrainState, treeTopAt } from './terrain.js';
 import { FLEET } from './modes.js';
-import { initAudio, playLaser, updateEngine, updateListener } from './sfx.js';
+import { crashCrater } from './groundHits.js';
+import { env } from './environment.js';
+import { missiles } from './missiles.js';
+import { engineCharacter, initAudio, playLaser, senseTerrain, updateAmbience, updateEngine, updateListener, updatePilot, updateTraffic } from './sfx.js';
 import { classFor } from './classes.js';
 import { consumeGun, resetArsenal, updateArsenal } from './arsenal.js';
+import { assaultSpawn } from './base.js';
 import { shakePursuers } from './enemies.js';
 import { computeFit } from './loadout.js';
+import LightTrail from './LightTrail.jsx';
+import { MANEUVERS } from './maneuvers.js';
 import { getProfile } from './profile.js';
-import { createShip, setEngineIntensity, SHIP_MODEL_URLS } from './shipModel.js';
-import { SUN_DIR } from './sky.js';
+import { setEngineIntensity } from './shipModel.js';
+import { START_DIR } from './sky.js';
 import { createFlight, resetFlight, stepFlight } from './flight.js';
 import { settings } from './settings.js';
 import { useProfile } from './useProfile.js';
+import { usePlayerShip, useShipScene } from './useShip.js';
 
 const START = new THREE.Vector3(0, 60, 0);
 const CAMERA_OFFSET = new THREE.Vector3(0, 3.0, -15);
@@ -54,7 +60,7 @@ const spawnQuat = new THREE.Quaternion();
 const spawnMatrix = new THREE.Matrix4();
 const homeQuat = new THREE.Quaternion();
 const ORIGIN = new THREE.Vector3();
-const controls = { yaw: 0, pitch: 0, roll: 0, push: false, brake: false, boost: false, maneuver: false, zoom: 0 };
+const controls = { yaw: 0, pitch: 0, roll: 0, push: false, brake: false, boost: false, maneuver: false, zoom: 0, clearance: Infinity };
 const motion = { time: 0, dt: 0, throttle: 0, boost: 0, bank: 0, pitch: 0 };
 const GRAVITY_ON = { gravity: true };
 const GRAVITY_OFF = { gravity: false };
@@ -78,7 +84,14 @@ function pathClear(pos, sx, sz) {
   return false;
 }
 
+let sorties = 0;
+
 function spawnPoint(mode, current) {
+  if (mode === 'assault') {
+    if (!terrainState.active) return false;
+    sorties = current ? sorties + 1 : 0;
+    return assaultSpawn(sorties, spawnPos, spawnQuat);
+  }
   if (mode === 'fleet') {
     const home = ownCapital(game.player.team);
     if (!home) return false;
@@ -92,7 +105,7 @@ function spawnPoint(mode, current) {
       const sx = base.x + (Math.random() - 0.5) * 3000;
       const sz = base.z + (Math.random() - 0.5) * 3000;
       const ground = terrainHeight(sx, sz);
-      spawnPos.set(sx, Math.max(ground + 700, 1600 + Math.random() * 500), sz);
+      spawnPos.set(sx, Math.max(ground + 480, 1050 + Math.random() * 450), sz);
       if (spawnPos.y > CLOUD.bottom - 150 && i < 30) continue;
       if (i < 36 && !pathClear(spawnPos, sx, sz)) continue;
       if (i >= 36) {
@@ -119,21 +132,22 @@ function equip(cls, spec) {
   return fit;
 }
 
-export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = null }) {
+export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = null, previewTrail = null }) {
   const group = useRef(null);
   const keys = useRef({});
-  const cls = classFor(classId);
-  const gltf = useGLTF(SHIP_MODEL_URLS[cls.id] || SHIP_MODEL_URLS.f35, false, true);
+  const model = useShipScene(classId);
+  const cls = classFor(model.id);
   const jet = useProfile().jets[cls.id];
   const savedPaint = jet.paint;
   const paint = previewPaint || savedPaint;
   const first = useRef(paint);
   first.current = paint;
-  const ship = useMemo(() => createShip(cls.id, 'player', { shadows: true, source: gltf.scene, paint: first.current }), [cls.id, gltf.scene]);
+  const ship = usePlayerShip(cls.id, model.scene, first);
+  const stage = ship.stages.engine;
   const flight = useRef(null);
   if (!flight.current) {
-    const start = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.08, Math.atan2(SUN_DIR.x, SUN_DIR.z) - 0.35, 0, 'YXZ'));
-    flight.current = { ...createFlight(start), ready: false, gun: 0 };
+    const start = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.08, Math.atan2(START_DIR.x, START_DIR.z) - 0.35, 0, 'YXZ'));
+    flight.current = { ...createFlight(start), ready: false, gun: 0, branchAt: 0 };
   }
 
   useEffect(() => {
@@ -147,12 +161,14 @@ export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = nul
 
   useEffect(() => {
     const down = (e) => {
+      if (e.code === 'KeyM' && !e.repeat && document.pointerLockElement) game.input.map = true;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code) && !game.paused) e.preventDefault();
       if (!e.repeat && !game.paused) {
         if (e.code === 'KeyQ') game.input.missile = true;
         if (e.code === 'KeyE') game.input.aux = true;
         if (e.code === 'KeyF') game.input.flare = true;
         if (e.code === 'Space') game.input.maneuver = true;
+        if (e.code === 'KeyB') game.input.bomb = true;
       }
       keys.current[e.code] = true;
     };
@@ -182,8 +198,8 @@ export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = nul
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
-    window.addEventListener('pointerdown', press);
-    window.addEventListener('pointerup', release);
+    window.addEventListener('mousedown', press);
+    window.addEventListener('mouseup', release);
     window.addEventListener('mousemove', move);
     window.addEventListener('blur', blur);
     window.addEventListener('contextmenu', menu);
@@ -191,8 +207,8 @@ export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = nul
       window.removeEventListener('contextmenu', menu);
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
-      window.removeEventListener('pointerdown', press);
-      window.removeEventListener('pointerup', release);
+      window.removeEventListener('mousedown', press);
+      window.removeEventListener('mouseup', release);
       window.removeEventListener('mousemove', move);
       window.removeEventListener('blur', blur);
     };
@@ -227,6 +243,9 @@ export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = nul
       player.energy = 1;
       player.maneuver = null;
       player.stalled = false;
+      player.gLoad = 1;
+      player.empUntil = 0;
+      player.barrier = player.fit.barrier ? 1 : 0;
       player.spawnedAt = t;
       input.look.dx = 0;
       input.look.dy = 0;
@@ -253,7 +272,10 @@ export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = nul
       input.aux = false;
       input.flare = false;
       input.maneuver = false;
+      input.bomb = false;
       updateEngine(0, 0, false);
+      updatePilot({ gLoad: 1, hull: 0 });
+      updateTraffic(game.enemies, dt, missiles);
       return;
     }
 
@@ -275,6 +297,7 @@ export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = nul
     controls.boost = !!(k.ShiftLeft || k.ShiftRight) && !input.zoom;
     controls.maneuver = !!input.maneuver;
     controls.zoom = player.zoom;
+    controls.clearance = mode === 'fleet' ? Infinity : g.position.y - terrainHeight(g.position.x, g.position.z);
     input.maneuver = false;
 
     if (mode === 'fleet' && !FLEET.bounds.containsPoint(g.position)) {
@@ -285,16 +308,31 @@ export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = nul
 
     if (dt > 0) {
       const move = stepFlight(f, player, cls, fit, controls, dt, t, mode === 'fleet' ? GRAVITY_OFF : GRAVITY_ON);
-      if (move && move !== 'break') shakePursuers(player, 0.85);
-      else if (move) shakePursuers(player, 0.35);
+      if (move) shakePursuers(player, MANEUVERS[move].free ? (MANEUVERS[move].ghost ? 0.8 : 0.35) : 0.85);
       updateArsenal(player, dt);
     }
-    updateEngine(f.speed / fit.boost, player.boost, !game.paused, cls.flapping ? 'wings' : 'jet');
+    const voice = engineCharacter(cls);
+    voice.stage = fit.stages?.engine || 0;
+    updateEngine(f.speed / fit.boost, player.boost, !game.paused, voice.kind, voice);
+    if (dt > 0) {
+      updatePilot({ gLoad: player.gLoad, hull: player.shield, emp: isDisabled(player) });
+      const land = mode === 'fleet' ? null : senseTerrain(terrainHeight, g.position);
+      updateAmbience({
+        rain: land ? env.rain * (1 - Math.min(1, Math.max(0, (g.position.y - 2500) / 700))) : 0,
+        wind: land ? env.storm : 0,
+        altitude: land ? land.altitude : 5000,
+        canyon: land ? land.canyon : 0,
+        night: land ? env.night : 0,
+        speed: f.speed / fit.boost,
+      });
+    }
+    updateTraffic(game.enemies, dt, missiles);
     setEngineIntensity('player', 0.25 + player.throttle * 0.3 + player.boost * 1.3);
 
     forward.copy(Z_AXIS).applyQuaternion(f.quat);
     aimForward.copy(Z_AXIS).applyQuaternion(f.aim);
     g.position.addScaledVector(f.velocity, dt);
+    if (player.push) g.position.addScaledVector(player.push, dt);
     g.quaternion.copy(f.visual);
     if (ship.animate) {
       motion.time = t;
@@ -308,8 +346,24 @@ export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = nul
 
     player.position.copy(g.position);
     if (mode !== 'fleet' && dt > 0 && g.position.y < terrainHeight(g.position.x, g.position.z) + 1.5) {
+      crashCrater(g.position, player.velocity, cls.hitRadius / 7);
       killPlayer();
       return;
+    }
+    if (mode !== 'fleet' && dt > 0) {
+      const solid = obstacleTopAt(g.position.x, g.position.z);
+      if (solid > 0 && g.position.y < terrainHeight(g.position.x, g.position.z) + solid) {
+        killPlayer();
+        return;
+      }
+    }
+    if (mode !== 'fleet' && dt > 0 && t > f.branchAt) {
+      const canopy = treeTopAt(g.position.x, g.position.z);
+      if (canopy > 0 && g.position.y < terrainHeight(g.position.x, g.position.z) + canopy) {
+        f.branchAt = t + 0.2;
+        damageTarget(player, 0.12, null, g.position);
+        if (player.dead) return;
+      }
     }
     if (mode === 'fleet' && dt > 0 && insideCapital(g.position, 3)) {
       killPlayer();
@@ -325,7 +379,7 @@ export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = nul
     player.velocity.copy(f.velocity);
     if (t - player.lastHit > 5) player.shield = Math.min(1, player.shield + dt * 0.03);
 
-    const steady = !player.maneuver || player.maneuver === 'break';
+    const steady = !player.maneuver || !!MANEUVERS[player.maneuver].shoot;
     if (input.firing && !game.paused && steady && consumeGun(player)) {
       const muzzles = ship.spec.muzzles;
       f.gun = (f.gun + 1) % muzzles.length;
@@ -353,8 +407,9 @@ export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = nul
     if (player.zoom > 0.01) lookTarget.lerp(aimPoint.copy(g.position).addScaledVector(aimForward, CONVERGE_DISTANCE), player.zoom);
     if (k.KeyC) lookTarget.copy(g.position).multiplyScalar(2).sub(camera.position).addScaledVector(camera.up, 4 * cls.cameraScale);
     camera.lookAt(lookTarget);
-    camera.rotateZ(-f.roll * 0.08 * (1 - player.zoom));
-    const buffet = player.stalled ? 0.35 : player.maneuver && player.maneuver !== 'break' ? 0.22 : player.boost * 0.08;
+    f.lean = THREE.MathUtils.damp(f.lean || 0, THREE.MathUtils.clamp(f.roll, -1.5, 1.5), 3.5, dt);
+    camera.rotateZ(-f.lean * 0.17 * (1 - 0.85 * player.zoom));
+    const buffet = player.stalled ? 0.35 : player.maneuver && !MANEUVERS[player.maneuver].free ? 0.22 : player.boost * 0.08 + Math.max(0, player.gLoad - 6.5) * 0.035;
     const shake = (Math.max(0, 1 - (t - player.lastHit) / 0.3) + buffet) * (1 - 0.85 * player.zoom);
     if (shake > 0 && dt > 0) {
       camera.position.x += (Math.random() - 0.5) * shake * 0.6;
@@ -374,9 +429,10 @@ export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = nul
     <group ref={group}>
       <primitive object={ship.root} />
       {ship.spec.engines.map((o, i) => (
-        <EngineGlow key={`${cls.id}-${i}`} color="#7fd4ff" intensity={0.8} size={1.6} offset={o} boost />
+        <EngineGlow key={`${cls.id}-${stage}-${i}`} stage={stage} classId={cls.id} color="#7fd4ff" intensity={0.8} size={1.6} offset={o} boost />
       ))}
-      {!cls.flapping && <Afterburner engines={ship.spec.engines} classId={cls.id} boost={() => (game.player.dead ? 0 : game.player.boost)} light />}
+      {ship.spec.engines.length > 0 && <Afterburner key={`burner-${cls.id}-${stage}`} stage={stage} engines={ship.spec.engines} classId={cls.id} boost={() => (game.player.dead ? 0 : game.player.boost)} light />}
+      <LightTrail wingtips={ship.spec.wingtips} trail={previewTrail || jet.trail} />
       {mode !== 'fleet' && !cls.flapping && (
         <WingVortices
           object={ship.root}

@@ -1,24 +1,51 @@
 'use client';
 
 import { useFrame } from '@react-three/fiber';
+import { useEffect } from 'react';
 import * as THREE from 'three';
 import { feedback, isJamming } from './arsenal.js';
 import { game } from './game.js';
 import { AWARD_LINES, PIP_SLOTS } from './Hud.jsx';
+import { resetHorizon, syncHorizon } from './hudHorizon.js';
+import { MANEUVERS } from './maneuvers.js';
+import {
+  createProjection,
+  fade,
+  fill,
+  FRIEND,
+  groundWarning,
+  HOSTILE,
+  inset,
+  kids,
+  metres,
+  move,
+  number,
+  paint,
+  project,
+  show,
+  syncBody,
+  syncClutter,
+  syncGuides,
+  syncMission,
+  syncObjectives,
+  syncPower,
+  syncSky,
+  text,
+  tickHud,
+  turn,
+} from './mapHud.js';
+import { recordTrails } from './mapTrails.js';
 import { lock, playerHit } from './missiles.js';
 import { MAX_AI } from './modes.js';
-import { playCoins, playStall, playWarning } from './sfx.js';
+import { drawRadar } from './radarDraw.js';
+import { playCoins, playPullUp, playStall, playWarning, updateSeeker } from './sfx.js';
 import { tactics } from './tactics.js';
 
 const ARROW_LIMIT = 6;
 const ARROW_RANGE = 3000;
 const LEAD_RANGE = 1600;
-const LABEL_ROOM = 96;
 const AWARD_TIME = 2.5;
-const HOSTILE = 'rgb(248,80,66)';
-const FRIEND = 'rgb(56,189,248)';
 const POSTURE_WORDS = { attack: 'Attack', balanced: 'Balanced', defense: 'Defense' };
-const MANEUVERS = { cobra: 'Cobra', kulbit: 'Kulbit', hover: 'Hover', airbrake: 'Air brake', break: 'Break turn', spin: '' };
 const NO_GUN = 750;
 
 const v = new THREE.Vector3();
@@ -40,33 +67,12 @@ function interceptTime(target, shooter, speed) {
   return Number.isFinite(t) ? t : Math.sqrt(c) / speed;
 }
 
-const createProjection = () => ({ onScreen: false, x: 0, y: 0, sx: 0, sy: 0 });
-const shared = createProjection();
 const cross = { x: 0, y: 0 };
 const slotViews = Array.from({ length: MAX_AI }, createProjection);
 const slotDistance = new Float32Array(MAX_AI);
 const nearestArrows = new Float32Array(ARROW_LIMIT);
 const arrowPlaces = new Float32Array(MAX_AI * 2);
 let arrowCount = 0;
-
-function project(point, camera, size, out = shared) {
-  v.copy(point).project(camera);
-  const behind = v.z > 1;
-  let x = behind ? -v.x : v.x;
-  let y = behind ? -v.y : v.y;
-  const onScreen = !behind && Math.abs(x) < 0.95 && Math.abs(y) < 0.92;
-  if (!onScreen) {
-    const m = Math.max(Math.abs(x) / 0.92, y > 0 ? y / 0.84 : -y / 0.56, 0.0001);
-    x /= m;
-    y /= m;
-  }
-  out.onScreen = onScreen;
-  out.x = x;
-  out.y = y;
-  out.sx = (x * 0.5 + 0.5) * size.width;
-  out.sy = (-y * 0.5 + 0.5) * size.height;
-  return out;
-}
 
 function arrowCutoff() {
   const p = game.player;
@@ -95,71 +101,6 @@ function claimLabel(x, y) {
   arrowPlaces[arrowCount * 2 + 1] = y;
   arrowCount += 1;
   return true;
-}
-
-function inset(x, width) {
-  return THREE.MathUtils.clamp(x, LABEL_ROOM, Math.max(LABEL_ROOM, width - LABEL_ROOM));
-}
-
-function text(el, value) {
-  if (el.hudText === value) return;
-  el.hudText = value;
-  el.textContent = value;
-}
-
-function number(el, value) {
-  if (el.hudNumber === value) return;
-  el.hudNumber = value;
-  el.textContent = value.toLocaleString('en-US');
-}
-
-function metres(el, prefix, distance) {
-  const d = distance > 1000 ? Math.round(distance / 50) * 50 : Math.round(distance / 10) * 10;
-  if (el.hudNumber === d && el.hudText === prefix) return;
-  el.hudNumber = d;
-  el.hudText = prefix;
-  el.textContent = `${prefix}${d.toLocaleString('en-US')} m`;
-}
-
-function fade(el, value) {
-  const k = Math.round(value * 50) / 50;
-  if (el.hudFade === k) return;
-  el.hudFade = k;
-  el.style.opacity = k;
-}
-
-function show(el, visible) {
-  fade(el, visible ? 1 : 0);
-}
-
-function move(el, x, y) {
-  const px = Math.round(x * 2) / 2;
-  const py = Math.round(y * 2) / 2;
-  if (el.hudX === px && el.hudY === py) return;
-  el.hudX = px;
-  el.hudY = py;
-  el.style.transform = `translate(${px}px, ${py}px)`;
-}
-
-function turn(el, angle) {
-  const a = Math.round(angle * 50) / 50;
-  if (el.hudTurn === a) return;
-  el.hudTurn = a;
-  el.style.transform = `translate(-50%, -50%) rotate(${a}rad)`;
-}
-
-function fill(el, value, axis = 'X') {
-  const k = Math.round(THREE.MathUtils.clamp(value, 0, 1) * 200) / 200;
-  if (el.hudFill === k) return;
-  el.hudFill = k;
-  el.style.transform = `scale${axis}(${k})`;
-}
-
-function paint(el, property, value) {
-  const key = property === 'color' ? 'hudColor' : 'hudBack';
-  if (el[key] === value) return;
-  el[key] = value;
-  el.style[property] = value;
 }
 
 const alarm = { phase: 0, time: 0, soundAt: 0 };
@@ -228,11 +169,17 @@ function syncState(hud) {
   const p = game.player;
   const spin = !p.dead && p.maneuver === 'spin';
   const stalled = !p.dead && (spin || p.stalled);
-  const label = p.dead || spin ? '' : MANEUVERS[p.maneuver] || '';
+  const label = p.dead || spin ? '' : MANEUVERS[p.maneuver]?.name || '';
   if (label) text(hud.state, label);
   show(hud.state, !!label);
+  const danger = groundWarning();
   if (!stalled) {
-    show(hud.alert, false);
+    if (danger) {
+      if (!game.paused) playPullUp(danger);
+      text(hud.alertTitle, 'TERRAIN');
+      text(hud.alertHint, 'pull up');
+      fade(hud.alert, (game.time * (2.5 + danger * 4)) % 1 < 0.68 ? 1 : 0.6);
+    } else show(hud.alert, false);
     return;
   }
   text(hud.alertTitle, spin ? 'SPIN' : 'STALL');
@@ -274,6 +221,25 @@ function syncStore(hud, id, slot, label, stock, max, progress, waiting, active) 
   }
 }
 
+const labels = { rounds: -1, plain: '', charge: -1, percent: '' };
+
+function plain(rounds) {
+  if (labels.rounds !== rounds) {
+    labels.rounds = rounds;
+    labels.plain = Math.floor(rounds).toLocaleString('en-US');
+  }
+  return labels.plain;
+}
+
+function percent(charge) {
+  const value = Math.round(charge * 100);
+  if (labels.charge !== value) {
+    labels.charge = value;
+    labels.percent = `${value}%`;
+  }
+  return labels.percent;
+}
+
 function syncWeapons(hud) {
   const p = game.player;
   const a = p.ammo;
@@ -282,16 +248,21 @@ function syncWeapons(hud) {
   const t = game.time;
   const denied = t - feedback.gun;
   text(hud.gunName, fit.gun.name);
-  number(hud.rounds, a.rounds);
-  paint(hud.rounds, 'color', a.rounds < fit.gun.rounds * 0.15 ? HOSTILE : 'rgb(255,255,255)');
+  const energy = fit.gun.energy === true;
+  const charge = energy ? THREE.MathUtils.clamp(a.charge ?? a.rounds / Math.max(1, fit.gun.rounds), 0, 1) : 1;
+  const empty = a.charge === undefined ? a.rounds < (energy ? fit.gun.drain || 1 : 1) : charge < 0.01;
+  if (energy) text(hud.rounds, percent(charge));
+  else text(hud.rounds, plain(a.rounds));
+  paint(hud.rounds, 'color', (energy ? charge : a.rounds / fit.gun.rounds) < 0.15 ? HOSTILE : energy ? 'rgb(140,232,255)' : 'rgb(255,255,255)');
   paint(hud.gunRow, 'background', denied >= 0 && denied < 0.35 && (denied * 11) % 1 < 0.6 ? 'rgba(248,80,66,0.65)' : 'transparent');
   fill(hud.heat, a.heat);
   const level = a.overheated ? 2 : a.heat > 0.65 ? 1 : 0;
   paint(hud.heat, 'background', heatColors[level]);
-  text(hud.heatText, a.overheated ? 'Overheated' : a.rounds < 1 ? 'Empty' : 'Gun heat');
-  paint(hud.heatText, 'color', a.overheated || a.rounds < 1 ? HOSTILE : 'rgba(255,255,255,0.85)');
+  text(hud.heatText, a.overheated ? 'Overheated' : empty ? (energy ? 'Recharging' : 'Empty') : energy ? 'Heat' : 'Gun heat');
+  paint(hud.heatText, 'color', a.overheated || empty ? HOSTILE : 'rgba(255,255,255,0.85)');
   syncStore(hud, 'missile', 'missile', fit.missile.name, a.missiles, fit.missile.count, a.missileReload, t < a.missileReadyAt, false);
-  syncStore(hud, 'aux', 'aux', isJamming(p) ? 'Jamming' : fit.aux.name, a.aux, fit.aux.count, a.auxReload, t < a.auxReadyAt && !isJamming(p), fit.aux.id === 'tank');
+  const working = isJamming(p) ? 'Jamming' : p.phaseUntil > t ? 'Phased out' : a.shieldUntil > t ? 'Shield up' : null;
+  syncStore(hud, 'aux', 'aux', working || fit.aux.name, a.aux, fit.aux.count, a.auxReload, t < a.auxReadyAt && !working, fit.aux.id === 'tank');
   syncStore(hud, 'flare', 'flares', 'Flares', a.flares, fit.flares.count, a.flareReload, t < a.flareReadyAt, false);
 }
 
@@ -361,7 +332,9 @@ function syncLock(hud, camera, size) {
     hud.lockFrame.setAttribute('transform', `scale(${scale})`);
   }
   const left = Math.ceil((1 - lock.progress) * lock.time);
-  metres(hud.lockText, lock.locked ? 'LOCKED · ' : `Locking ${left} s · `, target.position.distanceTo(p.position));
+  const cluttered = syncClutter(hud);
+  if (cluttered && !lock.locked) text(hud.lockText, 'Ground clutter');
+  else metres(hud.lockText, lock.locked ? (cluttered ? 'LOCKED, weak · ' : 'LOCKED · ') : `Locking ${left} s · `, target.position.distanceTo(p.position));
 }
 
 function syncAim(hud, camera, size) {
@@ -421,7 +394,11 @@ function syncShips(hud, camera, size, fleet) {
   for (let i = 0; i < MAX_AI; i++) {
     const el = hud.slots[i];
     const leadEl = hud.leads[i];
-    const [arrow, bar, label, ally] = el.children;
+    const parts = kids(el);
+    const arrow = parts[0];
+    const bar = parts[1];
+    const label = parts[2];
+    const ally = parts[3];
     const e = i < n ? game.enemies[i] : null;
     if (!e || !e.alive || p.dead) {
       show(arrow, false);
@@ -456,7 +433,7 @@ function syncShips(hud, camera, size, fleet) {
         paint(label, 'color', color);
       }
     } else {
-      const showArrow = heavy || (isHostile && distance <= (fleet ? 2500 : cutoff) && distance < ARROW_RANGE);
+      const showArrow = e.id !== game.tracked && (heavy || (isHostile && distance <= (fleet ? 2500 : cutoff) && distance < ARROW_RANGE));
       show(arrow, showArrow);
       show(bar, false);
       show(ally, false);
@@ -491,23 +468,27 @@ function syncShips(hud, camera, size, fleet) {
 
 function syncTurrets(hud, camera, size) {
   const p = game.player;
+  const marked = game.objectives.length > 0;
   const boltSpeed = (p.fit ? p.fit.gun.speed : NO_GUN) + p.velocity.length();
-  for (let i = 0; i < hud.turretBars.length; i++) {
+  const count = Math.max(hud.turretBars.length, game.turrets.length);
+  for (let i = 0; i < count; i++) {
     const el = hud.turretBars[i];
     const tu = game.turrets[i];
     if (!tu || !tu.alive || p.dead) {
-      show(el, false);
+      if (el) show(el, false);
       continue;
     }
     const distance = tu.position.distanceTo(p.position);
     const proj = distance < 2600 ? project(tu.position, camera, size) : null;
     const visible = !!proj && proj.onScreen;
-    show(el, visible);
+    if (el) show(el, visible && !marked);
     if (!visible) continue;
-    move(el, proj.sx, proj.sy - 20);
-    const inner = el.firstChild.firstChild;
-    fill(inner, tu.health);
-    paint(inner, 'background', tu.team !== p.team ? 'rgb(251,146,60)' : FRIEND);
+    if (el && !marked) {
+      move(el, proj.sx, proj.sy - 20);
+      const inner = el.firstChild.firstChild;
+      fill(inner, tu.health);
+      paint(inner, 'background', tu.team !== p.team ? 'rgb(251,146,60)' : FRIEND);
+    }
     if (tu.team !== p.team && distance < LEAD_RANGE && distance < boltSpeed * 1.6) considerLead(tu, distance, proj.sx, proj.sy);
   }
 }
@@ -566,30 +547,53 @@ function syncRespawn(hud) {
   hud.respawn.textContent = `Destroyed · back in ${left} s`;
 }
 
+export function syncHud(camera, size, now) {
+  const hud = game.hud;
+  if (!hud.crosshair) return;
+  const fleet = game.mode === 'fleet';
+  tickHud(now);
+  recordTrails();
+  gunLead.on = false;
+  const off = syncPower(hud);
+  syncAim(hud, camera, size);
+  if (!off) syncHorizon(hud, camera, size);
+  else if (hud.horizon) fade(hud.horizon, 0);
+  if (!off) {
+    syncShips(hud, camera, size, fleet);
+    syncTurrets(hud, camera, size);
+    syncReactors(hud, camera, size, fleet);
+    syncObjectives(hud, camera, size);
+    syncGuides(hud, camera, size);
+    syncSight(hud);
+    syncLock(hud, camera, size);
+  }
+  syncMission(hud, camera, size);
+  syncThreat(hud, camera, size);
+  syncHitMark(hud);
+  syncFlight(hud);
+  syncBody(hud);
+  syncState(hud);
+  syncWeapons(hud);
+  syncAwards(hud);
+  syncRespawn(hud);
+  syncSky(hud);
+  if (fleet) syncFleet(hud);
+  number(hud.kills, game.kills);
+  number(hud.coins, Math.round(game.earned || 0));
+  const age = game.time - game.player.lastHit;
+  fade(hud.flash, age >= 0 ? Math.max(0, 1 - age / 0.4) : 0);
+  if (hud.radar) drawRadar(hud.radar, now);
+}
+
 export default function HudSync() {
-  useFrame(({ camera, size }) => {
-    const hud = game.hud;
-    if (hud.crosshair) {
-      const fleet = game.mode === 'fleet';
-      gunLead.on = false;
-      syncAim(hud, camera, size);
-      syncShips(hud, camera, size, fleet);
-      syncTurrets(hud, camera, size);
-      syncReactors(hud, camera, size, fleet);
-      syncSight(hud);
-      syncLock(hud, camera, size);
-      syncThreat(hud, camera, size);
-      syncHitMark(hud);
-      syncFlight(hud);
-      syncState(hud);
-      syncWeapons(hud);
-      syncAwards(hud);
-      syncRespawn(hud);
-      if (fleet) syncFleet(hud);
-      number(hud.kills, game.kills);
-      number(hud.coins, Math.round(game.earned || 0));
-      const age = game.time - game.player.lastHit;
-      fade(hud.flash, age >= 0 ? Math.max(0, 1 - age / 0.4) : 0);
+  useEffect(resetHorizon, []);
+
+  useFrame(({ camera, size }, delta) => {
+    if (!game.paused && delta > 0) updateSeeker(lock.progress, lock.locked);
+    if (!game.mapOpen) syncHud(camera, size, performance.now());
+    if (game.input.map) {
+      game.input.map = false;
+      if (!game.paused && !game.result && game.onMap) game.onMap();
     }
 
     if (game.result && game.time >= game.resultAt && game.onResult) {

@@ -37,6 +37,8 @@ const SHIP_MATERIALS = {
   dark: { color: '#1c1f24', roughness: 0.5, metalness: 0.6 },
   seam: { color: '#15181c', roughness: 0.8, metalness: 0.2 },
   accent: { color: '#b4532e', roughness: 0.5, metalness: 0.2 },
+  plate: { color: '#7b828a', roughness: 0.45, metalness: 0.6 },
+  glow: { emissive: '#7cc4ff', strength: 6 },
   metal: { color: '#5c5f66', roughness: 0.28, metalness: 0.95 },
   glass: { color: '#0e1c26', roughness: 0.05, metalness: 0.3 },
   engine: { emissive: '#8fd8ff', strength: 6 },
@@ -53,16 +55,28 @@ async function writeGlb(object, file) {
 }
 
 const SHIP_BUILDERS = { ...JET_BUILDERS, bomber: buildBomber };
-const layout = { ships: {}, capitals: {} };
+const layout = { ships: {}, capitals: {}, stages: {} };
+const isBase = (group) => group === 'core' || group.endsWith('0');
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
 
 for (const [id, build] of Object.entries(SHIP_BUILDERS)) {
   if (only && only !== id) continue;
   const kit = build();
-  const { root: model, tris } = kit.build(exportMaterials(SHIP_MATERIALS), id);
+  const staged = !!JET_BUILDERS[id];
+  const { root: model, tris, counts } = kit.build(exportMaterials(SHIP_MATERIALS), id, staged ? isBase : null);
   const bytes = await writeGlb(model, `${id}.glb`);
-  if (LOD_BUILDERS[id]) await writeGlb(LOD_BUILDERS[id]().build(exportMaterials(SHIP_MATERIALS), id).root, `${id}-lod.glb`);
-  layout.ships[id] = kit.layout();
+  if (LOD_BUILDERS[id]) await writeGlb(LOD_BUILDERS[id]().build(exportMaterials(SHIP_MATERIALS), id, isBase).root, `${id}-lod.glb`);
+  layout.ships[id] = kit.layout({}, staged ? isBase : undefined);
+  if (staged) {
+    const parts = kit.build(exportMaterials(SHIP_MATERIALS), `${id}-parts`, (group) => !isBase(group));
+    if (parts.tris) {
+      const size = await writeGlb(parts.root, `${id}-parts.glb`);
+      console.log(id, 'parts tris', Math.round(parts.tris), 'kb', Math.round(size / 1024));
+    }
+    const all = { ...counts, ...parts.counts };
+    console.log(Object.entries(all).map(([group, n]) => `${group} ${Math.round(n)}`).join(', '));
+    layout.stages[id] = kit.pieces();
+  }
   console.log(id, 'tris', Math.round(tris), 'kb', Math.round(bytes / 1024), 'hitBoxes', layout.ships[id].hit.length, 'muzzles', layout.ships[id].muzzles.length, 'engines', layout.ships[id].engines.length);
 }
 
@@ -107,11 +121,11 @@ for (const [id, build] of Object.entries(CAPITAL_BUILDERS)) {
 }
 
 const layoutFile = path.join(root, 'scripts', 'models', 'layout.json');
-const previous = fs.existsSync(layoutFile) ? JSON.parse(fs.readFileSync(layoutFile, 'utf8')) : { ships: {}, capitals: {} };
+const previous = fs.existsSync(layoutFile) ? JSON.parse(fs.readFileSync(layoutFile, 'utf8')) : { ships: {}, capitals: {}, stages: {} };
 const known = Object.fromEntries(Object.entries({ ...previous.ships, ...layout.ships }).filter(([id]) => SHIP_BUILDERS[id]));
-const merged = { ships: known, capitals: { ...previous.capitals, ...layout.capitals } };
+const merged = { ships: known, capitals: { ...previous.capitals, ...layout.capitals }, stages: { ...previous.stages, ...layout.stages } };
 fs.writeFileSync(layoutFile, JSON.stringify(merged));
 fs.writeFileSync(
   path.join(root, 'app', 'components', 'modelLayout.js'),
-  `export const SHIP_LAYOUT = ${JSON.stringify(merged.ships)};\n\nexport const CAPITAL_LAYOUT = ${JSON.stringify(merged.capitals)};\n`,
+  `import { SHIP_LAYOUT_X, STAGE_LAYOUT_X } from './modelLayoutX.js';\n\nexport const SHIP_LAYOUT = { ...${JSON.stringify(merged.ships)}, ...SHIP_LAYOUT_X };\n\nexport const CAPITAL_LAYOUT = ${JSON.stringify(merged.capitals)};\n\nexport const STAGE_LAYOUT = { ...${JSON.stringify(merged.stages)}, ...STAGE_LAYOUT_X };\n`,
 );

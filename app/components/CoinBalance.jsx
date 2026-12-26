@@ -6,6 +6,24 @@ export function formatNumber(value) {
   return Math.round(value).toLocaleString('en-US');
 }
 
+const UNITS = [
+  [1e12, 'T'],
+  [1e9, 'B'],
+  [1e6, 'M'],
+  [1e3, 'K'],
+];
+
+export function formatMoney(value) {
+  const n = Math.round(value);
+  if (n < 100000) return formatNumber(n);
+  let [size, unit] = UNITS.find(([s]) => n >= s);
+  if (n / size >= 999.5 && unit !== 'T') [size, unit] = UNITS[UNITS.findIndex(([s]) => s === size) - 1];
+  const scaled = n / size;
+  const digits = scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2;
+  const text = scaled.toFixed(digits);
+  return `${digits ? text.replace(/\.?0+$/, '') : Number(text).toLocaleString('en-US')}${unit}`;
+}
+
 export function CoinIcon({ className = 'size-[0.95em]' }) {
   return (
     <svg viewBox="0 0 20 20" aria-hidden="true" className={`shrink-0 self-center ${className}`}>
@@ -20,7 +38,7 @@ export function Coins({ amount, className = '' }) {
   return (
     <span className={`inline-flex items-baseline gap-1.5 whitespace-nowrap tabular-nums ${className}`}>
       <CoinIcon />
-      {formatNumber(amount)}
+      {formatMoney(amount)}
       <span className="sr-only"> coins</span>
     </span>
   );

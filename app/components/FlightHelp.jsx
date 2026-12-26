@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react';
 import { useControls } from './ControlsPanel.jsx';
 import { THEME } from './MenuParts.jsx';
 
-export default function FlightHelp({ playing, shipClass }) {
+export default function FlightHelp({ playing, shipClass, mode }) {
   const [gone, setGone] = useState(false);
-  const { brief } = useControls(shipClass);
+  const { brief } = useControls(shipClass, mode);
 
   useEffect(() => {
     if (!playing || gone) return;

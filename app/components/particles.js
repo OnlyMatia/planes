@@ -1,6 +1,7 @@
 import { Pass } from 'postprocessing';
 import * as THREE from 'three';
-import { AMBIENT_BOTTOM, AMBIENT_TOP, skyGLSL, skyUniforms, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './sky.js';
+import { env } from './environment.js';
+import { skyGLSL, skyUniforms } from './sky.js';
 import { SPACE_SUN_COLOR, SPACE_SUN_DIR } from './spaceSky.js';
 
 export const PUFF = 0;
@@ -31,14 +32,14 @@ export const particleUniforms = {
 
 export function setParticleLighting(space) {
   const u = particleUniforms;
-  u.lightDir.value.copy(space ? SPACE_SUN_DIR : SUN_DIR);
-  u.lightColor.value.copy(space ? SPACE_SUN_COLOR : SUN_COLOR).multiplyScalar(space ? 3 : SUN_INTENSITY);
+  u.lightDir.value.copy(space ? SPACE_SUN_DIR : env.lightDir);
+  u.lightColor.value.copy(space ? SPACE_SUN_COLOR : env.lightColor).multiplyScalar(space ? 3 : env.lightIntensity);
   if (space) {
     u.ambientUp.value.setRGB(0.1, 0.11, 0.15);
     u.ambientDown.value.setRGB(0.05, 0.05, 0.07);
   } else {
-    u.ambientUp.value.copy(AMBIENT_TOP).multiplyScalar(2.2);
-    u.ambientDown.value.copy(AMBIENT_BOTTOM).multiplyScalar(2.2);
+    u.ambientUp.value.copy(env.ambientSky).multiplyScalar(2.2);
+    u.ambientDown.value.copy(env.ambientGround).multiplyScalar(2.2);
   }
 }
 
@@ -377,6 +378,7 @@ export class ParticlePass extends Pass {
     u.camPos.value.setFromMatrixPosition(camera.matrixWorld);
     u.hasClouds.value = this.cloudPass ? 1 : 0;
     if (this.cloudPass) {
+      setParticleLighting(false);
       u.cloudColorTex.value = this.cloudPass.colorTexture;
       u.cloudInfoTex.value = this.cloudPass.infoTexture;
     }

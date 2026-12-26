@@ -1,7 +1,8 @@
 import { Pass } from 'postprocessing';
 import * as THREE from 'three';
-import { CLOUD, cloudDensityGLSL, cloudState, glslFloat } from './cloudParams.js';
-import { AMBIENT_BOTTOM, AMBIENT_TOP, skyGLSL, skyUniforms } from './sky.js';
+import { CLOUD, cloudDensityGLSL, cloudState, cloudUniforms, glslFloat } from './cloudParams.js';
+import { env } from './environment.js';
+import { skyGLSL, skyUniforms } from './sky.js';
 import { atmosphere, flashes } from './storm.js';
 
 const vertexShader = `
@@ -32,8 +33,7 @@ float sceneDistance(sampler2D depthTex, vec2 uv) {
 const marchFragment = `
 uniform sampler2D depthBuffer;
 uniform vec3 camPos;
-uniform vec3 ambTop;
-uniform vec3 ambBottom;
+uniform vec3 cloudLight;
 uniform float extinction;
 uniform float sunScale;
 uniform float ambientScale;
@@ -84,7 +84,7 @@ float sunOpticalDepth(vec3 p) {
   float stepLen = 32.0;
   vec3 pos = p;
   for (int i = 0; i < 5; i++) {
-    pos += sunDir * stepLen;
+    pos += scatterSun * stepLen;
     od += cloudDensity(pos, false) * stepLen;
     stepLen *= 2.1;
   }
@@ -117,7 +117,7 @@ void main() {
     t1 = -1.0;
   }
 
-  float cosTheta = dot(rd, sunDir);
+  float cosTheta = dot(rd, scatterSun);
   float ph = phase(cosTheta);
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + frame * 0.61803399);
 
@@ -137,8 +137,8 @@ void main() {
       float sc = d * extinction;
       float tau = sunOpticalDepth(p);
       float powder = 1.0 - exp(-d * 4.0);
-      vec3 sunLight = sunColor * sunScale * (ph * exp(-tau) + 0.11 * exp(-tau * 0.2) + 0.04 * exp(-tau * 0.06)) * mix(0.55, 1.0, powder);
-      vec3 amb = mix(ambBottom, ambTop, 0.35 + 0.65 * hN) * ambientScale + vec3(0.3, 0.34, 0.48) * skyFlash * (0.35 + 0.65 * hN);
+      vec3 sunLight = cloudLight * sunScale * (ph * exp(-tau) + 0.11 * exp(-tau * 0.2) + 0.04 * exp(-tau * 0.06)) * mix(0.55, 1.0, powder);
+      vec3 amb = mix(ambGround, ambSky, 0.35 + 0.65 * hN) * ambientScale * mix(1.0, 0.3 + 0.8 * hN, rainAmount) + vec3(0.3, 0.34, 0.48) * skyFlash * (0.35 + 0.65 * hN);
       vec3 S = (sunLight + amb + flashLight(p)) * sc;
       float Tr = exp(-sc * dt);
       float absorbed = T * (1.0 - Tr);
@@ -217,19 +217,24 @@ void main() {
   float smoothWeight = 0.0;
   float dSum = 0.0;
   float dWeight = 0.0;
+  float taps = 0.0;
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
       ivec2 q = clamp(pixel + ivec2(x, y), ivec2(0), limit);
       vec4 c = texelFetch(currentColor, q, 0);
       vec2 info = texelFetch(currentInfo, q, 0).rg;
       float d = info.r;
-      float s = (x == 0 ? 1.0 : 0.6) * (y == 0 ? 1.0 : 0.6) * exp(-abs(info.g - scene) / max(min(info.g, scene), 1.0) * 6.0);
+      float same = exp(-abs(info.g - scene) / max(min(info.g, scene), 1.0) * 6.0);
+      float s = (x == 0 ? 1.0 : 0.6) * (y == 0 ? 1.0 : 0.6) * same;
       smoothSum += c * s;
       smoothWeight += s;
-      m1 += c;
-      m2 += c * c;
-      lo = min(lo, c);
-      hi = max(hi, c);
+      if (same > 0.02) {
+        m1 += c;
+        m2 += c * c;
+        lo = min(lo, c);
+        hi = max(hi, c);
+        taps += 1.0;
+      }
       float w = d > 0.0 ? 1.001 - c.a : 0.0;
       dSum += d * w;
       dWeight += w;
@@ -253,8 +258,8 @@ void main() {
       vec2 info = closer(closer(infoA, infoB, scene), closer(infoC, infoD, scene), scene);
       bool hidden = nearest < 60.0 || info.x < min(dist, scene) * 0.7;
       if (!hidden) {
-        vec4 mean = m1 / 9.0;
-        vec4 sigma = sqrt(max(m2 / 9.0 - mean * mean, 0.0)) * 1.35;
+        vec4 mean = m1 / taps;
+        vec4 sigma = sqrt(max(m2 / taps - mean * mean, 0.0)) * 1.35;
         vec4 history = clamp(sampleHistory(prevUv), max(mean - sigma, lo * 0.9), min(mean + sigma, hi * 1.1));
         float mismatch = abs(log2(scene / max(info.x, 1.0)));
         age = min(info.y, 16.0);
@@ -378,16 +383,13 @@ export class CloudPass extends Pass {
       uniforms: {
         ...skyUniforms(),
         depthBuffer: { value: null },
-        noiseTex: { value: noiseTexture },
+        ...cloudUniforms,
+        cloudLight: { value: env.cloudLight },
         projInv: { value: new THREE.Matrix4() },
         camWorld: { value: new THREE.Matrix4() },
         camPos: { value: new THREE.Vector3() },
-        cloudTime: { value: 0 },
-        ambTop: { value: AMBIENT_TOP.clone() },
-        ambBottom: { value: AMBIENT_BOTTOM.clone() },
         sunScale: { value: 1 },
         ambientScale: { value: 1.6 },
-        coverage: { value: CLOUD.coverage },
         extinction: { value: CLOUD.extinction },
         frame: { value: 0 },
         subPixel: { value: new THREE.Vector2() },
@@ -433,6 +435,8 @@ export class CloudPass extends Pass {
     });
 
     this.fullscreenMaterial = this.marchMaterial;
+    cloudUniforms.noiseTex.value = noiseTexture;
+    cloudUniforms.cloudTime.value = 0;
   }
 
   setDepthTexture(depthTexture) {
@@ -489,6 +493,8 @@ export class CloudPass extends Pass {
     mu.camWorld.value.copy(camera.matrixWorld);
     mu.camPos.value.setFromMatrixPosition(camera.matrixWorld);
     mu.cloudTime.value += deltaTime;
+    mu.coverage.value = env.coverage;
+    mu.extinction.value = CLOUD.extinction * (1 + 0.45 * env.rain);
     mu.skyFlash.value = atmosphere.flash;
     cu.skyFlash.value = atmosphere.flash;
     cloudState.time = mu.cloudTime.value;

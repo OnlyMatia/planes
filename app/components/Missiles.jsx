@@ -50,27 +50,88 @@ function bodyGeometry() {
     paint(new THREE.BoxGeometry(0.6, 0.02, 0.22).translate(0, 0, 0.4), FIN),
     paint(new THREE.BoxGeometry(0.02, 0.6, 0.22).translate(0, 0, 0.4), FIN),
   ];
-  const merged = mergeGeometries(parts);
-  for (const g of parts) g.dispose();
+  return join(parts);
+}
+
+const DARK = new THREE.Color('#1a1d22');
+const CERAMIC = new THREE.Color('#d9d4c7');
+const COPPER = new THREE.Color('#a5663a');
+
+function join(parts) {
+  const flat = parts.map((g) => {
+    if (!g.index) return g;
+    const n = g.toNonIndexed();
+    g.dispose();
+    return n;
+  });
+  const merged = mergeGeometries(flat);
+  for (const g of flat) g.dispose();
   return merged;
 }
 
+function hyperGeometry() {
+  const wedge = new THREE.CylinderGeometry(0.5, 0.5, 1, 4, 1).rotateY(Math.PI / 4).rotateX(Math.PI / 2);
+  const p = wedge.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const front = p.getZ(i) > 0;
+    p.setXYZ(i, p.getX(i) * (front ? 0.06 : 0.72), p.getY(i) * (front ? 0.05 : 0.36), p.getZ(i) * 3.3 + 0.2);
+  }
+  wedge.computeVertexNormals();
+  const parts = [
+    paint(wedge, CERAMIC),
+    paint(new THREE.CylinderGeometry(0.15, 0.17, 0.7, 14).rotateX(Math.PI / 2).translate(0, -0.03, -1.45), DARK),
+    paint(new THREE.BoxGeometry(0.16, 0.05, 1.5).translate(0, -0.1, -0.5), DARK),
+  ];
+  for (const f of [1, -1]) parts.push(paint(new THREE.BoxGeometry(0.03, 0.42, 0.62).rotateX(-0.5).rotateZ(0.35 * f).translate(-0.24 * f, 0.14, -1.3), SEEKER));
+  return join(parts);
+}
+
+function empGeometry() {
+  const parts = [
+    paint(new THREE.CylinderGeometry(0.15, 0.15, 1.9, 14).rotateX(Math.PI / 2).translate(0, 0, -0.1), SKIN),
+    paint(new THREE.SphereGeometry(0.2, 16, 10).scale(1, 1, 1.5).translate(0, 0, 0.98), DARK),
+    paint(new THREE.BoxGeometry(0.9, 0.025, 0.36).translate(0, 0, -0.84), FIN),
+    paint(new THREE.BoxGeometry(0.025, 0.9, 0.36).translate(0, 0, -0.84), FIN),
+  ];
+  for (let i = 0; i < 4; i++) parts.push(paint(new THREE.TorusGeometry(0.19, 0.035, 8, 20).translate(0, 0, 0.62 - i * 0.2), COPPER));
+  return join(parts);
+}
+
+function singularityGeometry() {
+  const parts = [
+    paint(new THREE.CylinderGeometry(0.17, 0.2, 1.3, 14).rotateX(Math.PI / 2).translate(0, 0, -0.55), DARK),
+    paint(new THREE.SphereGeometry(0.24, 18, 12).translate(0, 0, 0.55), SEEKER),
+  ];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const claw = new THREE.TorusGeometry(0.36, 0.035, 6, 14, Math.PI * 0.95).rotateZ(-Math.PI * 0.475).rotateY(-Math.PI / 2).rotateZ(a).translate(0, 0, 0.5);
+    parts.push(paint(claw, SKIN));
+    parts.push(paint(new THREE.BoxGeometry(0.42, 0.03, 0.42).translate(0.3, 0, -0.95).rotateZ(a), FIN));
+  }
+  parts.push(paint(new THREE.TorusGeometry(0.34, 0.03, 8, 24).translate(0, 0, 0.12), COPPER));
+  return join(parts);
+}
+
+const BODIES = ['heat', 'hyper', 'emp', 'singularity'];
+const BUILD = { heat: bodyGeometry, hyper: hyperGeometry, emp: empGeometry, singularity: singularityGeometry };
+const counts = [0, 0, 0, 0];
+
 export default function Missiles() {
-  const bodies = useRef(null);
+  const bodies = useRef([]);
   const flames = useRef(null);
-  const body = useMemo(bodyGeometry, []);
+  const shapes = useMemo(() => BODIES.map((id) => BUILD[id]()), []);
   const flame = useMemo(() => new THREE.ConeGeometry(0.12, 1, 10, 4, true).rotateX(-Math.PI / 2).translate(0, 0, -0.5), []);
   const bodyMaterial = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.45 }), []);
   const flameMaterial = useMemo(() => new THREE.ShaderMaterial({ vertexShader: flameVertex, fragmentShader: flameFragment, side: THREE.DoubleSide }), []);
 
   useEffect(
     () => () => {
-      body.dispose();
+      for (const g of shapes) g.dispose();
       flame.dispose();
       bodyMaterial.dispose();
       flameMaterial.dispose();
     },
-    [body, flame, bodyMaterial, flameMaterial],
+    [shapes, flame, bodyMaterial, flameMaterial],
   );
 
   useFrame((_, delta) => {
@@ -82,32 +143,48 @@ export default function Missiles() {
     }
     updateMissiles(dt);
 
-    if (!bodies.current || !flames.current) return;
+    if (!bodies.current[0] || !flames.current) return;
     let count = 0;
+    counts.fill(0);
     let burning = 0;
     for (const m of missiles) {
       if (!m.active) continue;
       const k = m.seeker.scale;
       missileQuaternion(m, quat);
       matrix.compose(m.position, quat, scale.setScalar(k));
-      bodies.current.setMatrixAt(count, matrix);
+      const kind = Math.max(0, BODIES.indexOf(m.type));
+      bodies.current[kind].setMatrixAt(counts[kind], matrix);
+      counts[kind] += 1;
       count += 1;
       if (!m.burning) continue;
-      const length = (1.9 + 0.35 * Math.sin(game.time * 71 + count * 2.1)) * k;
+      const length = (1.9 + 0.35 * Math.sin(game.time * 71 + count * 2.1)) * k * (m.type === 'hyper' ? 3 : 1);
       nozzle.set(0, 0, -1.18 * k).applyQuaternion(quat).add(m.position);
       matrix.compose(nozzle, quat, scale.set(k, k, length));
       flames.current.setMatrixAt(burning, matrix);
       burning += 1;
     }
-    bodies.current.count = count;
+    for (let i = 0; i < BODIES.length; i++) {
+      const mesh = bodies.current[i];
+      mesh.count = counts[i];
+      mesh.visible = counts[i] > 0;
+      if (counts[i]) mesh.instanceMatrix.needsUpdate = true;
+    }
     flames.current.count = burning;
-    if (count) bodies.current.instanceMatrix.needsUpdate = true;
     if (burning) flames.current.instanceMatrix.needsUpdate = true;
   });
 
   return (
     <>
-      <instancedMesh ref={bodies} args={[body, bodyMaterial, MISSILE_SLOTS]} frustumCulled={false} />
+      {shapes.map((shape, i) => (
+        <instancedMesh
+          key={BODIES[i]}
+          ref={(el) => {
+            bodies.current[i] = el;
+          }}
+          args={[shape, bodyMaterial, MISSILE_SLOTS]}
+          frustumCulled={false}
+        />
+      ))}
       <instancedMesh ref={flames} args={[flame, flameMaterial, MISSILE_SLOTS]} frustumCulled={false} />
     </>
   );

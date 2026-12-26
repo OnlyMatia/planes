@@ -1,10 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { DEFAULT_PAINT, PATTERNS } from './loadout.js';
+import { defaultJet, PATTERNS } from './loadout.js';
 import { focusOnHover, focusStart, useMenuBack } from './menuNav.js';
 import { BackItem, ConfirmPanel, NavItem, Notice } from './MenuParts.jsx';
-import { setPaint } from './profile.js';
+import { setPaint, setTrail, TRAIL_COLORS } from './profile.js';
 import { useProfile } from './useProfile.js';
 
 const PALETTE = [
@@ -118,22 +118,80 @@ function ColorRow({ label, value, onChange }) {
   );
 }
 
+const TRAILS = [
+  ['off', 'Off'],
+  ['orange', 'Orange'],
+  ['blue', 'Blue'],
+  ['custom', 'Custom'],
+];
+
+function TrailRow({ value, onChange }) {
+  const pick = (id) => onChange({ ...value, id });
+  return (
+    <div className="mt-3">
+      <p className="mb-1.5 text-lg leading-tight font-bold">Light trail</p>
+      <div role="radiogroup" aria-label="Light trail" className="flex gap-2">
+        {TRAILS.map(([id, name]) => {
+          const active = id === value.id;
+          const color = id === 'custom' ? value.color : TRAIL_COLORS[id];
+          return (
+            <span key={id} className="relative flex-1">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={active}
+                data-nav
+                data-trail={id}
+                tabIndex={active ? 0 : -1}
+                onMouseMove={focusOnHover}
+                onClick={() => pick(id)}
+                className={`flex w-full cursor-pointer items-center gap-2 border-2 px-2 py-1 text-left text-base outline-offset-2 outline-(--mark) focus:outline-3 ${active ? 'border-(--ink) bg-(--ink) text-(--haze)' : 'border-(--ink)/30'}`}
+              >
+                <span className="h-1.5 w-7 shrink-0 -skew-x-[24deg]" style={color ? { background: color } : { border: '1px solid currentColor' }} />
+                {name}
+              </button>
+              {id === 'custom' && active && (
+                <input
+                  type="color"
+                  aria-label="Light trail, custom color"
+                  data-nav
+                  value={value.color}
+                  onChange={(e) => onChange({ id: 'custom', color: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
+                    e.preventDefault();
+                    e.currentTarget.showPicker?.();
+                  }}
+                  className="absolute top-1/2 right-1 h-6 w-8 -translate-y-1/2 cursor-pointer border-0 bg-transparent p-0 outline-(--mark) focus:outline-3"
+                />
+              )}
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function PaintPanel({ classId, onPreviewPaint, onBack, backRef }) {
-  const saved = useProfile().jets[classId].paint;
+  const { paint: saved, trail: savedTrail } = useProfile().jets[classId];
   const [draft, setDraft] = useState(saved);
+  const [trail, setDraftTrail] = useState(savedTrail);
   const [asking, setAsking] = useState(false);
   const [message, setMessage] = useState('');
+  const factory = defaultJet(classId).paint;
   const root = useRef(null);
   const preview = useRef(onPreviewPaint);
-  const dirty = !same(draft, saved);
+  const trailChanged = trail.id !== savedTrail.id || (trail.id === 'custom' && trail.color !== savedTrail.color);
+  const dirty = !same(draft, saved) || trailChanged;
 
   useEffect(() => {
     preview.current = onPreviewPaint;
   });
   useEffect(() => {
-    preview.current?.(classId, dirty ? draft : null);
-  }, [classId, dirty, draft]);
-  useEffect(() => () => preview.current?.(classId, null), [classId]);
+    preview.current?.(classId, dirty ? draft : null, dirty ? trail : null);
+  }, [classId, dirty, draft, trail]);
+  useEffect(() => () => preview.current?.(classId, null, null), [classId]);
   useEffect(() => {
     focusStart(root.current);
   }, [asking]);
@@ -142,9 +200,13 @@ export default function PaintPanel({ classId, onPreviewPaint, onBack, backRef })
     setDraft((d) => ({ ...d, ...patch }));
     setMessage('');
   };
+  const keep = () => {
+    setPaint(classId, draft);
+    setTrail(classId, trail);
+  };
   const save = () => {
     if (!dirty) return;
-    setPaint(classId, draft);
+    keep();
     setMessage('Paint saved.');
   };
   const leave = () => {
@@ -169,7 +231,7 @@ export default function PaintPanel({ classId, onPreviewPaint, onBack, backRef })
           cancel="Discard"
           focusConfirm
           onConfirm={() => {
-            setPaint(classId, draft);
+            keep();
             onBack();
           }}
           onCancel={onBack}
@@ -204,11 +266,18 @@ export default function PaintPanel({ classId, onPreviewPaint, onBack, backRef })
       </div>
       <ColorRow label="Primary color" value={draft.primary} onChange={(primary) => change({ primary })} />
       <ColorRow label="Secondary color" value={draft.secondary} onChange={(secondary) => change({ secondary })} />
-      <div className="mt-4">
+      <TrailRow
+        value={trail}
+        onChange={(next) => {
+          setDraftTrail(next);
+          setMessage('');
+        }}
+      />
+      <div className="mt-3">
         <NavItem primary disabled={!dirty} onClick={save}>
           Save paint
         </NavItem>
-        <NavItem disabled={same(draft, DEFAULT_PAINT[classId])} onClick={() => change(DEFAULT_PAINT[classId])}>
+        <NavItem disabled={same(draft, factory)} onClick={() => change(factory)}>
           Reset to factory colors
         </NavItem>
         <NavItem onClick={leave}>Back</NavItem>

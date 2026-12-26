@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { SHIP_CLASSES } from './classes.js';
 import { game } from './game.js';
+import { menuPanel } from './MenuParts.jsx';
 
 const offset = new THREE.Vector3();
 const right = new THREE.Vector3();
@@ -15,6 +16,8 @@ const GARAGE_FILL = 1.15;
 export function MenuCamera({ active, shipClass, garage = false }) {
   const time = useRef(0);
   const blend = useRef(garage ? 1 : 0);
+  const wide = useRef(480);
+  const size0 = useRef(0);
   const still = useRef(false);
 
   useEffect(() => {
@@ -33,10 +36,13 @@ export function MenuCamera({ active, shipClass, garage = false }) {
     const aspect = size.width / size.height;
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const scale = size.width >= 1600 && size.height >= 900 ? 1.25 : 1;
-    const panel = size.width > 640 ? Math.min(600 * scale, size.width * 0.64) / size.width : 0;
+    wide.current = still.current ? menuPanel.width : THREE.MathUtils.damp(wide.current, menuPanel.width, 4, dt);
+    const panel = size.width > 640 ? Math.min(Math.max(wide.current, 520 * scale), size.width * 0.66) / size.width : 0;
+    const reach = Math.max(cls.hitRadius, (p.hit ? p.hit.radius : 0) * 1.22);
+    size0.current = still.current || !size0.current ? reach : THREE.MathUtils.damp(size0.current, reach, 4, dt);
     const side = size.width > 640 ? THREE.MathUtils.clamp((470 * scale) / size.width, 0.42, 0.55) : 0;
     const room = Math.min((1 - panel) * aspect, 0.95);
-    const distance = THREE.MathUtils.lerp(17 * cls.cameraScale, (cls.hitRadius * GARAGE_FILL) / (tan * room), k);
+    const distance = THREE.MathUtils.lerp(17 * cls.cameraScale, (size0.current * GARAGE_FILL) / (tan * room), k);
     const angle = THREE.MathUtils.lerp(0.75 + Math.sin(t * 0.12) * 0.35, 0.75 + (still.current ? 0 : t * GARAGE_SPIN), k);
     const lift = THREE.MathUtils.lerp(0.2 + Math.sin(t * 0.09) * 0.06, 0.5 + Math.sin(t * 0.23) * 0.22, k);
     offset.set(Math.sin(angle) * Math.cos(lift), Math.sin(lift), Math.cos(angle) * Math.cos(lift)).multiplyScalar(distance);

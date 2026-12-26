@@ -4,18 +4,19 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { cloudDensity, cloudTransmittance } from './cloudField.js';
+import { env } from './environment.js';
 import { game } from './game.js';
 import { QUALITY } from './settings.js';
-import { SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './sky.js';
 import { SPACE_SUN_COLOR, SPACE_SUN_DIR } from './spaceSky.js';
 import { atmosphere } from './storm.js';
+import { terrainLightAt } from './terrainShadow.js';
 
 const end = new THREE.Vector3();
 
 export default function SunLight({ mode = 'ffa', quality = 'high' }) {
   const shadowSize = QUALITY[quality].shadow;
   const space = mode === 'fleet';
-  const dirVec = space ? SPACE_SUN_DIR : SUN_DIR;
+  const dirVec = space ? SPACE_SUN_DIR : env.lightDir;
   const scene = useThree((s) => s.scene);
   const light = useRef(null);
   const hemi = useRef(null);
@@ -42,8 +43,8 @@ export default function SunLight({ mode = 'ffa', quality = 'high' }) {
 
     if (game.time >= s.next) {
       s.next = game.time + 0.15;
-      end.copy(p).addScaledVector(SUN_DIR, 1800);
-      s.sun = cloudTransmittance(p, end);
+      end.copy(p).addScaledVector(env.lightDir, 2600);
+      s.sun = cloudTransmittance(p, end) * (space ? 1 : terrainLightAt(p));
       s.inside = cloudDensity(p.x, p.y, p.z);
     }
     const dt = Math.min(delta, 0.05);
@@ -55,9 +56,10 @@ export default function SunLight({ mode = 'ffa', quality = 'high' }) {
       return;
     }
     const flash = atmosphere.flash;
-    l.intensity = damp(l.intensity, SUN_INTENSITY * (0.06 + 0.94 * s.sun) * (1 - 0.6 * s.inside), 3, dt);
+    l.intensity = damp(l.intensity, env.lightIntensity * (0.05 + 0.95 * s.sun) * (1 - 0.6 * s.inside), 4, dt);
+    l.color.copy(env.lightColor);
     h.intensity = flash * 2;
-    scene.environmentIntensity = (0.75 + 0.25 * s.sun) * (1 - 0.3 * s.inside) + flash;
+    scene.environmentIntensity = (0.75 + 0.25 * s.sun) * (1 - 0.3 * s.inside) * (1 + 0.5 * env.night) + flash;
   });
 
   return (
@@ -66,8 +68,8 @@ export default function SunLight({ mode = 'ffa', quality = 'high' }) {
       <directionalLight
         ref={light}
         castShadow
-        intensity={space ? 3 : SUN_INTENSITY}
-        color={space ? SPACE_SUN_COLOR : SUN_COLOR}
+        intensity={space ? 3 : 0}
+        color={space ? SPACE_SUN_COLOR : '#ffffff'}
         key={shadowSize}
         shadow-mapSize={[shadowSize, shadowSize]}
         shadow-bias={-0.0004}

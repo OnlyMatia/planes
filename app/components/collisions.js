@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { base, hitsBase } from './base.js';
 import { destroyEnemy, game, killPlayer } from './game.js';
 import { playFlyby } from './sfx.js';
 
@@ -67,7 +68,14 @@ export function updateCollisions(dt) {
   const p = game.player;
   const list = game.enemies;
   const ready = settled(p, !p.dead);
-  for (const e of list) e.solid = settled(e, e.alive);
+  if (base.ready && game.mode !== 'fleet') {
+    if (!p.dead && hitsBase(p.position, 2.5)) {
+      killPlayer();
+      return;
+    }
+    for (const e of list) if (e.alive && !e.takeoff && hitsBase(e.position, 1)) destroyEnemy(e, null);
+  }
+  for (const e of list) e.solid = settled(e, e.alive && !e.takeoff);
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
     if (!a.alive || !a.solid) continue;

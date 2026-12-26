@@ -8,12 +8,17 @@ import { useMenuBack } from './menuNav.js';
 import { ConfirmPanel, MenuShell, NavItem, Warning } from './MenuParts.jsx';
 import SettingsPanel from './SettingsPanel.jsx';
 
+const GOALS = {
+  fleet: 'Get your bombers to the enemy ship three times.',
+  assault: 'Destroy the defenses, then bomb the command bunker.',
+};
 const WIDTH = { settings: '38rem', controls: '50rem' };
 
-export default function PauseMenu({ shipClass, onResume, onRestart, onMainMenu, onExit, warning, backRef }) {
+export default function PauseMenu({ mode, shipClass, onResume, onRestart, onMainMenu, onExit, warning, backRef }) {
   const [view, setView] = useState('root');
   const [origin, setOrigin] = useState('resume');
   const [earned] = useState(() => game.earned || 0);
+  const [goal] = useState(() => (game.mission && game.mission.text) || GOALS[mode] || null);
 
   const open = (id) => {
     setOrigin(id);
@@ -48,6 +53,7 @@ export default function PauseMenu({ shipClass, onResume, onRestart, onMainMenu, 
             Earned this battle
             <Coins amount={earned} className="font-bold" />
           </p>
+          {goal && <p className="-mt-2 mb-4 max-w-sm text-lg leading-snug">{goal}</p>}
           <Warning>{warning}</Warning>
           <nav aria-label="Pause menu">
             <NavItem primary autoFocus={origin === 'resume'} onClick={onResume}>
@@ -62,7 +68,7 @@ export default function PauseMenu({ shipClass, onResume, onRestart, onMainMenu, 
         </>
       )}
       {view === 'settings' && <SettingsPanel onBack={back} />}
-      {view === 'controls' && <ControlsPanel shipClass={shipClass} onBack={back} />}
+      {view === 'controls' && <ControlsPanel shipClass={shipClass} mode={mode} onBack={back} />}
       {confirms[view] && <ConfirmPanel text="This battle will end. You keep the coins you earned." onCancel={back} {...confirms[view]} />}
     </MenuShell>
   );

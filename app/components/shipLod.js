@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { modelUrls, stageGroup } from './shipModel.js';
 
-export const SHIP_LOD_URLS = Object.fromEntries(['f35', 'f22', 'su35', 'f15e', 'orni', 'bomber'].map((id) => [id, `/models/${id}-lod.glb`]));
+export const SHIP_LOD_URLS = modelUrls('-lod');
+
+export const SHIP_PARTS_LOD_URLS = modelUrls('-parts-lod', false);
 
 export const LOD_DISTANCE = 260;
 export const DETAIL_DISTANCE = 900;
@@ -26,12 +29,18 @@ function floatAttribute(source) {
   return new THREE.BufferAttribute(out, 3);
 }
 
-function buildShape(scene) {
-  scene.updateMatrixWorld(true);
+function groupOf(object) {
+  for (let node = object; node; node = node.parent) if (node.name && node.name.startsWith('part-')) return node.name.slice(5);
+  return null;
+}
+
+function buildShape(scenes, allowed) {
   const parts = [];
   const ranges = [];
-  scene.traverse((child) => {
+  const add = (child) => {
     if (!child.isMesh) return;
+    const group = allowed ? groupOf(child) : null;
+    if (group && !allowed.has(group)) return;
     const src = child.geometry;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', floatAttribute(src.attributes.position));
@@ -40,7 +49,11 @@ function buildShape(scene) {
     g.applyMatrix4(child.matrixWorld);
     ranges.push([child.material.name, src.attributes.position.count]);
     parts.push(g);
-  });
+  };
+  for (const scene of scenes) {
+    scene.updateMatrixWorld(true);
+    scene.traverse(add);
+  }
   const geometry = mergeGeometries(parts, false);
   parts.forEach((g) => g.dispose());
   geometry.computeBoundingSphere();
@@ -71,12 +84,19 @@ function paintShape({ geometry, ranges }, colors) {
   return g;
 }
 
-export function createShipLod(classId, palette, scene, colors) {
-  const key = `${classId}-${palette}`;
+function lodGroups(classId, stages) {
+  const picked = ['core', 'gun0', 'missile0', stageGroup(classId, 'wings', stages.wings), stageGroup(classId, 'engine', stages.engine)];
+  return new Set(picked.filter(Boolean));
+}
+
+export function createShipLod(classId, palette, scene, colors, { stages = null, parts = null } = {}) {
+  const evolved = !!parts && !!stages && (stages.wings > 0 || stages.engine > 0);
+  const form = evolved ? `${classId}-${stages.wings}${stages.engine}` : classId;
+  const key = `${form}-${palette}`;
   let geometry = cache.get(key);
   if (!geometry) {
-    if (!shapes.has(classId)) shapes.set(classId, buildShape(scene));
-    geometry = paintShape(shapes.get(classId), colors);
+    if (!shapes.has(form)) shapes.set(form, evolved ? buildShape([scene, parts], lodGroups(classId, stages)) : buildShape([scene], null));
+    geometry = paintShape(shapes.get(form), colors);
     cache.set(key, geometry);
     if (cache.size > MAX_PAINTED) cache.delete(cache.keys().next().value);
   }
@@ -85,4 +105,14 @@ export function createShipLod(classId, palette, scene, colors) {
   mesh.receiveShadow = false;
   mesh.visible = false;
   return mesh;
+}
+
+export function lodShape(classId) {
+  const shape = shapes.get(classId);
+  return shape ? shape.geometry : null;
+}
+
+export function ensureLodShape(classId, scene) {
+  if (!shapes.has(classId)) shapes.set(classId, buildShape([scene], null));
+  return shapes.get(classId).geometry;
 }

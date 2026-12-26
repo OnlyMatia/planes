@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { SHIP_CLASSES } from './classes.js';
+import { energyColor } from './stages.js';
 
 export const ENGINE_RADII = {
   f35: [0.37],
@@ -9,11 +11,39 @@ export const ENGINE_RADII = {
   bomber: [0.5, 0.5],
 };
 
+const STAGE_RADII = {
+  f35: [null, [0.42], [0.42], [0.47, 0.17, 0.17]],
+  f22: [null, [0.3, 0.3], [0.32, 0.32], [0.36, 0.36]],
+  su35: [null, [0.42, 0.42], [0.42, 0.42], [0.46, 0.46]],
+  f15e: [null, [0.41, 0.41], [0.4, 0.4], [0.42, 0.175, 0.42, 0.175]],
+  orni: [null, [0.17, 0.17], [0.2, 0.2], [0.26, 0.26]],
+};
+
+const FLAMES = [
+  { ion: 0, reach: 1, idle: 0, core: [5.5, 7.5, 10], diamond: [26, 23.4, 18.7] },
+  { ion: 0.12, reach: 1.15, idle: 0.05, core: [6.5, 8.5, 12], diamond: [26, 24, 21] },
+  { ion: 0.7, reach: 1.25, idle: 0.3, core: [5, 9, 15], diamond: [9, 17, 28], flame: [0.32, 0.75, 2.6] },
+  { ion: 1, reach: 1.5, idle: 0.5, core: [8, 9, 12], diamond: [10, 10, 14] },
+];
+
+export function flameFor(stage = 0, classId = null, color = '#ff7a2e') {
+  const f = FLAMES[Math.min(3, Math.max(0, stage || 0))];
+  const out = { ion: f.ion, reach: f.reach, idle: f.idle, core: new THREE.Color(...f.core), diamond: new THREE.Color(...f.diamond), flame: f.flame ? new THREE.Color(...f.flame) : new THREE.Color(color).multiplyScalar(1.6) };
+  if (stage < 3) return out;
+  const e = energyColor(classId);
+  const tint = new THREE.Color(e[0], e[1], e[2]);
+  out.flame.copy(tint).multiplyScalar(3.4).addScalar(0.05);
+  out.core.setRGB(6, 6, 6).add(tint.clone().multiplyScalar(9));
+  out.diamond.setRGB(6, 6, 6).add(tint.clone().multiplyScalar(22));
+  return out;
+}
+
 export const NOZZLE_OFFSET = 0.23;
 
-export function engineRadii(engines, classId, radii, scale = 1) {
+export function engineRadii(engines, classId, radii, scale = 1, stage = 0) {
   if (!engines.length) return [0];
-  const table = radii || (classId && ENGINE_RADII[classId]) || null;
+  const own = classId ? SHIP_CLASSES[classId]?.engineRadii : null;
+  const table = radii || (classId && ((stage && STAGE_RADII[classId]?.[stage]) || ENGINE_RADII[classId])) || (own && (own[stage] || own[0])) || null;
   return engines.map((_, i) => (table && table[i] != null ? table[i] : 0.4) * scale);
 }
 
@@ -42,6 +72,7 @@ uniform float flame;
 uniform float diamonds;
 uniform float time;
 uniform float seed;
+uniform float ion;
 uniform vec3 coreColor;
 uniform vec3 flameColor;
 uniform vec3 diamondColor;
@@ -83,6 +114,9 @@ vec3 emission(vec3 p, float L) {
     dia += smoothstep(1.0, 0.1, d) * pow(0.8, fk);
   }
   dia *= 1.0 - smoothstep(0.7, 0.95, u);
+  float beat = 0.72 + 0.55 * pow(0.5 + 0.5 * sin(s * 3.1 / R - time * 38.0), 3.0);
+  fl = mix(fl, exp(-r * r / (R * R * mix(0.72, 0.4, u) * 0.62)) * smoothstep(0.0, 0.03, u) * pow(max(0.0, 1.0 - u), 1.3) * beat, ion);
+  dia *= 1.0 - 0.72 * ion;
   return coreColor * c * core + flameColor * fl * flame + diamondColor * dia * diamonds;
 }
 
@@ -129,7 +163,7 @@ void main() {
   gl_FragColor = vec4(acc, 1.0);
 }`;
 
-export function createPlumeMaterial(radius, seed, color) {
+export function createPlumeMaterial(radius, seed, color, look = flameFor(0, null, color)) {
   return new THREE.ShaderMaterial({
     vertexShader,
     fragmentShader,
@@ -141,9 +175,10 @@ export function createPlumeMaterial(radius, seed, color) {
       diamonds: { value: 0 },
       time: { value: 0 },
       seed: { value: seed },
-      coreColor: { value: new THREE.Color(0.55, 0.75, 1.0).multiplyScalar(10) },
-      flameColor: { value: new THREE.Color(color).multiplyScalar(1.6) },
-      diamondColor: { value: new THREE.Color(1.0, 0.9, 0.72).multiplyScalar(26) },
+      ion: { value: look.ion },
+      coreColor: { value: look.core },
+      flameColor: { value: look.flame },
+      diamondColor: { value: look.diamond },
     },
     side: THREE.BackSide,
     transparent: true,

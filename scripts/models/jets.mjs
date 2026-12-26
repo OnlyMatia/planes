@@ -1,443 +1,11 @@
-import { box, cylinder, Kit, lathe, liftSurface, roundedBox, signedVolume, sphere, superLoft, T, THREE, torus } from './kit.mjs';
-
-const PI = Math.PI;
-const M = 0.7;
-const UV = 0.21;
-let coarse = false;
-
-function monotone(xs, ys) {
-  const n = xs.length;
-  const d = [];
-  const m = [];
-  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
-  for (let i = 0; i < n; i++) {
-    if (i === 0) m.push(d[0]);
-    else if (i === n - 1) m.push(d[n - 2]);
-    else if (d[i - 1] * d[i] <= 0) m.push(0);
-    else {
-      const h0 = xs[i] - xs[i - 1];
-      const h1 = xs[i + 1] - xs[i];
-      const w1 = 2 * h1 + h0;
-      const w2 = h1 + 2 * h0;
-      m.push((w1 + w2) / (w1 / d[i - 1] + w2 / d[i]));
-    }
-  }
-  return (x) => {
-    let i = 0;
-    while (i < n - 2 && x > xs[i + 1]) i++;
-    const h = xs[i + 1] - xs[i];
-    const t = Math.min(1, Math.max(0, (x - xs[i]) / h));
-    const t2 = t * t;
-    const t3 = t2 * t;
-    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i] + (3 * t2 - 2 * t3) * ys[i + 1] + (t3 - t2) * h * m[i + 1];
-  };
-}
-
-function centripetal(p0, p1, p2, p3, t) {
-  const gap = (a, b) => Math.max(1e-4, Math.sqrt(Math.hypot(a[0] - b[0], a[1] - b[1])));
-  const t1 = gap(p0, p1);
-  const t2 = t1 + gap(p1, p2);
-  const t3 = t2 + gap(p2, p3);
-  const u = t1 + (t2 - t1) * t;
-  const mix = (a, b, ta, tb) => a.map((v, i) => (v * (tb - u) + b[i] * (u - ta)) / (tb - ta));
-  const a1 = mix(p0, p1, 0, t1);
-  const a2 = mix(p1, p2, t1, t2);
-  const a3 = mix(p2, p3, t2, t3);
-  return mix(mix(a1, a2, 0, t2), mix(a2, a3, t1, t3), t1, t2);
-}
-
-const reflect = (a, b) => a.map((v, i) => 2 * v - b[i]);
-const mirrorX = (p) => [-p[0], ...p.slice(1)];
-
-function outline(points, corners, per, closed) {
-  const n = points.length;
-  const out = [];
-  const last = closed ? n : n - 1;
-  for (let i = 0; i < last; i++) {
-    const a = points[i];
-    const b = points[(i + 1) % n];
-    let before;
-    let after;
-    if (corners.has(i)) before = reflect(a, b);
-    else if (closed) before = points[(i - 1 + n) % n];
-    else before = i === 0 ? mirrorX(points[1]) : points[i - 1];
-    if (corners.has((i + 1) % n)) after = reflect(b, a);
-    else if (closed) after = points[(i + 2) % n];
-    else after = i + 1 === n - 1 ? mirrorX(points[n - 2]) : points[i + 2];
-    for (let k = 0; k < per; k++) out.push(centripetal(before, a, b, after, k / per));
-  }
-  if (!closed) out.push(points[n - 1]);
-  return out;
-}
-
-function skin(rings, { caps = [true, true], inward = false, uvScale = UV, wrap = true } = {}) {
-  const positions = [];
-  const uvs = [];
-  const indices = [];
-  const n = rings[0].length;
-  const cols = wrap ? n + 1 : n;
-  let along = 0;
-  rings.forEach((ring, i) => {
-    if (i) {
-      let sum = 0;
-      for (let j = 0; j < n; j++) sum += Math.hypot(ring[j][0] - rings[i - 1][j][0], ring[j][1] - rings[i - 1][j][1], ring[j][2] - rings[i - 1][j][2]);
-      along += sum / n;
-    }
-    let arc = 0;
-    for (let j = 0; j < cols; j++) {
-      const p = ring[j % n];
-      if (j) {
-        const q = ring[j - 1];
-        arc += Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
-      }
-      positions.push(p[0], p[1], p[2]);
-      uvs.push(arc * uvScale, along * uvScale);
-    }
-  });
-  for (let i = 0; i < rings.length - 1; i++) {
-    for (let j = 0; j < cols - 1; j++) {
-      const a = i * cols + j;
-      const b = a + cols;
-      indices.push(a, b, a + 1, b, b + 1, a + 1);
-    }
-  }
-  const side = indices.length;
-  const cap = (index, flip) => {
-    const ring = rings[index];
-    const c = [0, 0, 0];
-    for (const p of ring) for (let k = 0; k < 3; k++) c[k] += p[k] / n;
-    const center = positions.length / 3;
-    positions.push(...c);
-    uvs.push(0, 0);
-    const base = index * cols;
-    for (let j = 0; j < cols - 1; j++) {
-      if (flip) indices.push(base + j, center, base + j + 1);
-      else indices.push(base + j, base + j + 1, center);
-    }
-  };
-  cap(0, false);
-  const afterStart = indices.length;
-  cap(rings.length - 1, true);
-  let g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  g.setIndex(indices);
-  let flip = signedVolume(g.toNonIndexed()) < 0;
-  if (inward) flip = !flip;
-  let kept = indices.slice(0, side);
-  if (caps[0]) kept = kept.concat(indices.slice(side, afterStart));
-  if (caps[1]) kept = kept.concat(indices.slice(afterStart));
-  if (flip) for (let i = 0; i < kept.length; i += 3) [kept[i + 1], kept[i + 2]] = [kept[i + 2], kept[i + 1]];
-  g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  g.setIndex(kept);
-  return g;
-}
-
-function shapeRings(keys, { corners = [], per = 4, step = 0.35, closed = false, center = 0 } = {}) {
-  const cs = new Set(corners);
-  const ss = keys.map((k) => k.s);
-  const count = keys[0].p.length;
-  const curves = [];
-  for (let i = 0; i < count; i++) {
-    curves.push([0, 1, 2].map((axis) => monotone(ss, keys.map((k) => k.p[i][axis] ?? 0))));
-  }
-  const stations = [];
-  for (let i = 0; i < ss.length - 1; i++) {
-    const parts = Math.max(1, Math.round((ss[i + 1] - ss[i]) / step));
-    for (let j = 0; j < parts; j++) stations.push(ss[i] + ((ss[i + 1] - ss[i]) * j) / parts);
-  }
-  stations.push(ss[ss.length - 1]);
-  return stations.map((s) => {
-    const control = curves.map((c) => [c[0](s), c[1](s), c[2](s)]);
-    const line = outline(control, cs, per, closed);
-    const half = line.map(([x, y, ds]) => [x, y, center - s - ds]);
-    if (closed) return half;
-    const other = half.slice(1, -1).reverse().map(([x, y, z]) => [-x, y, z]);
-    return half.concat(other);
-  });
-}
-
-function ductRings(lip, { depth = 2.2, shrink = 0.05, shift = [0, 0], taper = 0.8 } = {}) {
-  const c = [0, 0, 0];
-  for (const p of lip) for (let k = 0; k < 3; k++) c[k] += p[k] / lip.length;
-  const back = Math.min(...lip.map((p) => p[2])) - depth;
-  const at = (f, t, dz) => lip.map((p) => [c[0] + shift[0] * t + (p[0] - c[0]) * f, c[1] + shift[1] * t + (p[1] - c[1]) * f, p[2] + (back - p[2]) * t + dz]);
-  return { rim: [lip, at(1 - shrink, 0, -0.02), at(1 - shrink * 1.3, 0.1, 0)], inner: [at(1 - shrink * 1.3, 0.1, 0), at(1 - shrink * 1.6, 0.45, 0), at(taper, 1, 0)] };
-}
-
-function quiet(fn) {
-  const keep = Kit.debug;
-  Kit.debug = false;
-  const out = fn();
-  Kit.debug = keep;
-  return out;
-}
-
-function intake(k, lip, options) {
-  const { rim, inner } = ductRings(lip, options);
-  quiet(() => {
-    k.add('hull', skin(rim, { inward: true, caps: [false, false] }), undefined, { uv: 'keep', hit: false });
-    k.add('dark', skin(inner, { inward: true, caps: [false, true] }), undefined, { uv: 'keep', hit: false });
-  });
-}
-
-const rayPoint = new THREE.Vector3();
-const e1 = new THREE.Vector3();
-const e2 = new THREE.Vector3();
-const pv = new THREE.Vector3();
-const tv = new THREE.Vector3();
-const qv = new THREE.Vector3();
-
-function cast(targets, origin, dir) {
-  let best = Infinity;
-  let hit = null;
-  for (const g of targets) {
-    const p = g.attributes.position.array;
-    if (!g.boundingBox) g.computeBoundingBox();
-    for (let i = 0; i < p.length; i += 9) {
-      e1.set(p[i + 3] - p[i], p[i + 4] - p[i + 1], p[i + 5] - p[i + 2]);
-      e2.set(p[i + 6] - p[i], p[i + 7] - p[i + 1], p[i + 8] - p[i + 2]);
-      pv.crossVectors(dir, e2);
-      const det = e1.dot(pv);
-      if (det < 1e-12) continue;
-      tv.set(origin.x - p[i], origin.y - p[i + 1], origin.z - p[i + 2]);
-      const u = tv.dot(pv) / det;
-      if (u < -1e-5 || u > 1 + 1e-5) continue;
-      qv.crossVectors(tv, e1);
-      const v = dir.dot(qv) / det;
-      if (v < -1e-5 || u + v > 1 + 1e-5) continue;
-      const t = e2.dot(qv) / det;
-      if (t > 0 && t < best) {
-        best = t;
-        const w = 1 - u - v;
-        const nrm = g.attributes.normal.array;
-        hit = {
-          point: rayPoint.copy(dir).multiplyScalar(t).add(origin).clone(),
-          normal: new THREE.Vector3(
-            nrm[i] * w + nrm[i + 3] * u + nrm[i + 6] * v,
-            nrm[i + 1] * w + nrm[i + 4] * u + nrm[i + 7] * v,
-            nrm[i + 2] * w + nrm[i + 5] * u + nrm[i + 8] * v,
-          ).normalize(),
-        };
-      }
-    }
-  }
-  return hit;
-}
-
-function strip(k, targets, rays, { width = 0.03, lift = 0.006, material = 'seam' } = {}) {
-  const frame = k.frame;
-  const spin = new THREE.Matrix3().setFromMatrix4(frame);
-  const hits = rays.map(([o, d]) => cast(targets, new THREE.Vector3(...o).applyMatrix4(frame), new THREE.Vector3(...d).applyMatrix3(spin).normalize()));
-  const w = (width * M) / 2;
-  const pos = [];
-  const run = [];
-  const flush = () => {
-    if (run.length > 1) {
-      const pairs = run.map((h, i) => {
-        const a = run[Math.max(0, i - 1)].point;
-        const b = run[Math.min(run.length - 1, i + 1)].point;
-        const side = new THREE.Vector3().subVectors(b, a).cross(h.normal).normalize().multiplyScalar(w);
-        const c = h.point.clone().addScaledVector(h.normal, lift * M);
-        return [c.clone().add(side), c.clone().sub(side)];
-      });
-      for (let i = 0; i < pairs.length - 1; i++) {
-        const [a, b] = pairs[i];
-        const [c, d] = pairs[i + 1];
-        for (const v of [a, c, b, b, c, d]) pos.push(v.x, v.y, v.z);
-      }
-    }
-    run.length = 0;
-  };
-  for (const h of hits) {
-    if (h) run.push(h);
-    else flush();
-  }
-  flush();
-  if (!pos.length) return;
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  quiet(() => k.add(material, g, frame.clone().invert(), { hit: false, crease: 60 }));
-}
-
-function resample(points, step) {
-  const out = [points[0]];
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i];
-    const b = points[i + 1];
-    const n = Math.max(1, Math.ceil(Math.hypot(...a.map((v, j) => b[j] - v)) / step));
-    for (let j = 1; j <= n; j++) out.push(a.map((v, m) => v + ((b[m] - v) * j) / n));
-  }
-  return out;
-}
-
-function makeJet(length, options = {}) {
-  const k = new Kit({ uvScale: UV / M, crease: 32, sliceLength: 1.5, pad: 0.35, minHit: 0.6, ...options.kit });
-  const center = length * (options.balance ?? 0.52);
-  const Z = (s) => center - s;
-  const top = (targets, line, opts = {}) => strip(k, targets, resample(line, opts.step ?? 0.4).map(([x, s]) => [[x, 6, Z(s)], [0, -1, 0]]), opts);
-  const bottom = (targets, line, opts = {}) => strip(k, targets, resample(line, opts.step ?? 0.4).map(([x, s]) => [[x, -6, Z(s)], [0, 1, 0]]), opts);
-  const both = (targets, line, opts) => {
-    top(targets, line, opts);
-    bottom(targets, line, opts);
-  };
-  const flank = (targets, line, opts = {}) => strip(k, targets, resample(line, opts.step ?? 0.4).map(([y, s]) => [[8, y, Z(s)], [-1, 0, 0]]), opts);
-  const inner = (targets, line, opts = {}) => strip(k, targets, resample(line, opts.step ?? 0.4).map(([y, s]) => [[-8, y, Z(s)], [1, 0, 0]]), opts);
-  const hoop = (targets, s, y, a0, a1, opts = {}) => {
-    const n = opts.count ?? 24;
-    const rays = [];
-    for (let i = 0; i <= n; i++) {
-      const a = a0 + ((a1 - a0) * i) / n;
-      const d = [Math.cos(a), Math.sin(a)];
-      rays.push([[d[0] * 5, y + d[1] * 5, Z(s) + (opts.lean ? opts.lean(a) : 0)], [-d[0], -d[1], 0]]);
-    }
-    strip(k, targets, rays, opts);
-  };
-  const body = (material, keys, opts = {}) => {
-    const rings = shapeRings(keys, { center, ...opts });
-    const g = k.add(material, skin(rings, { caps: opts.caps }), undefined, { uv: 'keep', slices: opts.slices ?? null, hit: opts.hit ?? true, crease: opts.crease ?? null });
-    return { g, rings };
-  };
-  const wing = (stations, opts = {}) =>
-    k.add('hull', liftSurface(stations.map((st) => ({ ...st, z: Z(st.s), chord: st.end - st.s })), { points: opts.points ?? 13, vertical: !!opts.vertical, uvScale: UV, camber: opts.camber ?? 0 }), undefined, { uv: 'keep', slices: opts.slices ?? null, hit: opts.hit ?? true, crease: 30 });
-  const mark = (name, x, y, s, dz = 0) => k.marker(name, [x, y, Z(s) + dz / M]);
-  return { k, center, Z, top, bottom, both, flank, inner, hoop, body, wing, mark };
-}
-
-function petalNozzle(k, { x, y, z, radius, length, petals = 15, exit = 0.86, throat = 0.7, serrate = 0, groove = 0.03, material = 'metal', rot = 0 }) {
-  const seg = petals * 4;
-  const wave = (j) => {
-    const f = (j % 4) / 4;
-    return 1 - Math.abs(f * 2 - 1);
-  };
-  const ring = (r, dz, cut, tooth) =>
-    Array.from({ length: seg }, (_, j) => {
-      const a = rot + (j / seg) * PI * 2;
-      const rr = r * (1 - cut * (j % 4 === 0 ? 1 : 0));
-      return [x + Math.cos(a) * rr, y + Math.sin(a) * rr, z - dz - tooth * wave(j)];
-    });
-  quiet(() => k.add(
-    material,
-    skin(
-      [
-        ring(radius * 0.94, -0.12, 0, 0),
-        ring(radius, 0, 0, 0),
-        ring(radius * 1.0, length * 0.12, groove, 0),
-        ring(radius * (0.45 + exit * 0.55), length * 0.55, groove, 0),
-        ring(radius * exit, length * 0.97, groove, serrate),
-        ring(radius * (exit - 0.045), length, 0, serrate),
-        ring(radius * (exit - 0.08), length * 0.96, 0, serrate),
-      ],
-      { caps: [true, false] },
-    ),
-    undefined,
-    { uv: 'keep', hit: false, crease: 16 },
-  ));
-  quiet(() =>
-    k.add(
-      'dark',
-      skin(
-        [
-          ring(radius * (exit - 0.08), length * 0.96, 0, serrate),
-          ring(radius * (exit * 0.6 + throat * 0.4 - 0.04), length * 0.6, 0.025, 0),
-          ring(radius * throat, length * 0.25, 0.02, 0),
-          ring(radius * throat * 1.02, -length * 0.25, 0, 0),
-        ],
-        { caps: [false, false], inward: true },
-      ),
-      undefined,
-      { uv: 'keep', hit: false, crease: 24 },
-    ),
-  );
-  k.add('engine', cylinder(radius * throat, radius * throat, 0.02, 32), T([x, y, z + length * 0.2]), { hit: false });
-  k.add('dark', torus(radius * throat * 0.55, 0.03, 6, 28), T([x, y, z + length * 0.12]), { hit: false });
-  k.add('dark', lathe([[0, 0], [radius * 0.2, radius * 0.1], [radius * 0.22, radius * 0.3], [0, radius * 0.75]], 18), T([x, y, z + length * 0.16], [PI, 0, 0]), { hit: false });
-  k.marker('engine', [x, y, z - length - serrate - 0.25 / M]);
-}
-
-function crew(k, x, y, z, scale = 1) {
-  if (coarse) return;
-  k.within(T([x, y, z], [0, 0, 0], scale), () => {
-    k.add('dark', roundedBox(0.46, 0.74, 0.16, 0.05), T([0, 0.3, -0.34], [-0.28, 0, 0]), { hit: false });
-    k.add('secondary', roundedBox(0.32, 0.18, 0.18, 0.05), T([0, 0.66, -0.42], [-0.2, 0, 0]), { hit: false });
-    k.add('secondary', roundedBox(0.44, 0.34, 0.24, 0.09), T([0, 0.2, -0.12], [-0.2, 0, 0]), { hit: false });
-    k.add('secondary', sphere(0.15, 14, 10), T([0, 0.52, -0.14], [0, 0, 0], [1, 1.05, 1.12]), { hit: false });
-    k.add('dark', sphere(0.12, 12, 8), T([0, 0.5, -0.05], [0, 0, 0], [1, 0.85, 0.95]), { hit: false });
-  });
-}
-
-function lamp(k, material, pos, r = 0.05) {
-  k.add(material, sphere(r, 10, 6), T(pos, [0, 0, 0], [0.7, 0.7, 1.6]), { hit: false });
-}
-
-function chined(w, t, b, sh = 0.45, cy = 0) {
-  return [
-    [0, t],
-    [w * 0.36, t - (t - cy) * 0.1],
-    [w * sh * 1.35, t - (t - cy) * 0.42],
-    [w * 0.86, cy + (t - cy) * 0.2],
-    [w, cy],
-    [w * 0.9, cy + (b - cy) * 0.3],
-    [w * 0.7, cy + (b - cy) * 0.75],
-    [w * 0.42, b + (cy - b) * 0.015],
-    [0, b],
-  ];
-}
-
-function oval(w, t, b, { cy = null, e = 2, eb = null } = {}) {
-  const c = cy ?? (t + b) / 2;
-  return Array.from({ length: 9 }, (_, i) => {
-    const a = PI / 2 - (i / 8) * PI;
-    const s = Math.sin(a);
-    const x = Math.cos(a);
-    const p = 2 / (s < 0 ? eb ?? e : e);
-    return [i === 0 || i === 8 ? 0 : w * Math.pow(Math.max(x, 0), p), c + Math.sign(s) * Math.pow(Math.abs(s), p) * (s > 0 ? t - c : c - b)];
-  });
-}
-
-function boxy(x0, x1, y0, y1, r, rake = null) {
-  const at = (x, y) => (rake ? [x, y, rake(x, y)] : [x, y]);
-  const mx = (x0 + x1) / 2;
-  const my = (y0 + y1) / 2;
-  return [
-    at(x0 + r, y1), at(mx, y1), at(x1 - r, y1),
-    at(x1, y1 - r), at(x1, my), at(x1, y0 + r),
-    at(x1 - r, y0), at(mx, y0), at(x0 + r, y0),
-    at(x0, y0 + r), at(x0, my), at(x0, y1 - r),
-  ];
-}
-
-function round(cx, cy, r, ry = r) {
-  return Array.from({ length: 12 }, (_, i) => {
-    const a = PI / 2 + PI / 6 - (i * PI) / 6;
-    return [cx + Math.cos(a) * r, cy + Math.sin(a) * ry];
-  });
-}
-
-function cabin(k, center, hullKeys, glassKeys, height = 0.03) {
-  const roof = monotone(hullKeys.map((q) => q.s), hullKeys.map((q) => q.p[0][1]));
-  const keys = glassKeys.slice(1, -1).map((q) => {
-    const w = Math.max(...q.p.map((v) => v[0])) * 0.86;
-    const h = roof(q.s) + height;
-    return { s: q.s, p: [[0, h], [w * 0.6, h], [w, h - 0.02], [w, h - 0.3], [0, h - 0.3]] };
-  });
-  k.add('dark', skin(shapeRings(keys, { corners: [2, 3], per: 1, step: 0.8, center })), undefined, { hit: false });
-}
-
-function pylon(k, x, y, z, height, length) {
-  k.add('secondary', superLoft([
-    { z: z + length * 0.55, w: 0.01, h: height / 2, y: y - height / 2 },
-    { z: z + length * 0.35, w: 0.06, h: height / 2, y: y - height / 2 },
-    { z: z - length * 0.3, w: 0.06, h: height / 2, y: y - height / 2 },
-    { z: z - length * 0.5, w: 0.01, h: height * 0.45, y: y - height * 0.45 },
-  ].map((q) => ({ ...q, x, e: 6 })), { segments: 16 }), undefined, { hit: false });
-}
+import { box, cylinder, lathe, liftSurface, roundedBox, sphere, superLoft, T, THREE, torus } from './kit.mjs';
+import { boxy, cabin, chined, crew, intake, isCoarse, lamp, M, makeJet, oval, petalNozzle, PI, plume, pylon, Rig, round, setCoarse, shapeRings, skin, strip, tube, UV } from './shape.mjs';
+import { evolveF15E, evolveF22, evolveF35, evolveShrike, evolveSu35 } from './stages.mjs';
 
 export function buildF35() {
   const jet = makeJet(15.7, { balance: 0.55 });
   const { k, center, Z, top, bottom, both, flank, inner, hoop, body, wing, mark } = jet;
+  const refs = { jet };
   k.push(T([0, 0, 0], [0, 0, 0], M));
 
   const P = chined;
@@ -495,7 +63,7 @@ export function buildF35() {
   });
 
   mark('drop', 0, -1.35, 8.2);
-  mark('muzzle', 1.12, 0.62, 5.95);
+  k.on('gun0', () => mark('muzzle', 1.12, 0.62, 5.95));
   lamp(k, 'strobe', [0, 1.1, Z(7.6)], 0.05);
 
   const bay = [[0.12, 6.7], [0.42, 6.35], [0.72, 6.7], [0.84, 7.4], [0.84, 9.9], [0.66, 10.35], [0.4, 10.0], [0.12, 10.35]];
@@ -521,9 +89,11 @@ export function buildF35() {
       ],
       { corners: [0, 2, 6], per: 4, step: 0.4, closed: true, caps: [false, true], slices: 6 },
     );
+    refs.nac ||= nac;
     intake(k, nac.rings[0], { depth: 2.2, shrink: 0.07, shift: [-0.35, 0.1], taper: 0.7 });
     k.add('hull', sphere(1, 28, 18), T([0.92, -0.2, Z(5.95)], [0, 0.04, -0.1], [0.2, 0.4, 1.0]), { hit: false });
 
+    k.group = 'wings0';
     const w = wing(
       [
         { x: 1.55, y: 0.02, s: 6.95, end: 12.15, t: 0.055 },
@@ -544,9 +114,9 @@ export function buildF35() {
     top([w], [[2.4, 9.0], [2.75, 9.35], [3.1, 9.2], [3.5, 9.9], [2.9, 10.3], [2.4, 10.1], [2.4, 9.0]], { width: 0.022 });
     lamp(k, side === 1 ? 'navLeft' : 'navRight', [5.28, 0.02, Z(9.85)], 0.055);
     mark('wingtip', 5.33, -0.03, 11.1);
-    mark('pylon', 2.55, -0.16, 9.6);
-    mark('pylon', 3.75, -0.14, 10.1);
-    mark('pylon', 0.5, -1.12, 8.6);
+    k.on('missile0', () => mark('pylon', 2.55, -0.16, 9.6));
+    k.on('missile0', () => mark('pylon', 3.75, -0.14, 10.1));
+    k.on('missile0', () => mark('pylon', 0.5, -1.12, 8.6));
 
     const stab = wing(
       [
@@ -572,6 +142,7 @@ export function buildF35() {
       }
     });
 
+    k.group = 'gun0';
     if (side === 1) {
       k.add('hull', superLoft([
         { z: Z(5.75), w: 0.03, h: 0.03, y: 0.66 },
@@ -582,6 +153,7 @@ export function buildF35() {
       ].map((q) => ({ ...q, x: 1.08, e: 2 })), { segments: 22, uvScale: UV }), undefined, { uv: 'keep', hit: false });
       k.add('dark', cylinder(0.045, 0.045, 0.2, 14), T([1.1, 0.64, Z(5.95)]), { hit: false });
     }
+    k.group = 'core';
     bottom([hull.g, nac.g], [...bay, bay[0]]);
     bottom([hull.g, nac.g], [[0.95, 7.1], [1.25, 6.85], [1.4, 7.4], [1.4, 9.4], [1.15, 9.8], [0.95, 9.5], [0.95, 7.1]]);
     flank([nac.g], [[-0.45, 7.3], [-0.45, 9.6]]);
@@ -592,7 +164,9 @@ export function buildF35() {
     k.add('dark', box(0.04, 0.1, 0.3), T([0.6, -0.28, Z(2.1)], [0, 0.22, 0.4]), { hit: false });
   });
 
+  k.group = 'engine0';
   petalNozzle(k, { x: 0, y: -0.035, z: Z(13.72), radius: 0.66, length: 0.98, petals: 15, exit: 0.8, serrate: 0.17 });
+  evolveF35({ ...refs, hull });
   k.pop();
   return k;
 }
@@ -600,6 +174,7 @@ export function buildF35() {
 export function buildF22() {
   const jet = makeJet(18.92, { balance: 0.54 });
   const { k, center, Z, top, bottom, both, flank, inner, hoop, body, wing, mark } = jet;
+  const refs = { jet };
   k.push(T([0, 0, 0], [0, 0, 0], M));
   const P = chined;
 
@@ -649,7 +224,7 @@ export function buildF22() {
   k.add('dark', roundedBox(0.7, 0.2, 0.8, 0.08), T([0, 0.56, Z(4.35)], [0.14, 0, 0]), { hit: false });
 
   mark('drop', 0, -1.35, 9.6);
-  mark('muzzle', -1.42, 0.62, 7.4);
+  k.on('gun0', () => mark('muzzle', -1.42, 0.62, 7.4));
   lamp(k, 'strobe', [0, 0.85, Z(9)], 0.05);
 
   bottom([hull.g], [[0, 7.0], [0, 12.2]], { width: 0.028 });
@@ -658,6 +233,7 @@ export function buildF22() {
   top([hull.g], [[-0.22, 8.9], [0, 8.65], [0.22, 8.9], [0.26, 10.2], [0, 10.45], [-0.26, 10.2], [-0.22, 8.9]]);
 
   k.mirror((side) => {
+    k.group = 'core';
     const nac = body(
       'hull',
       [
@@ -670,6 +246,7 @@ export function buildF22() {
       ],
       { corners: [0, 2, 4, 6], per: 4, step: 0.45, closed: true, caps: [false, true], slices: 7 },
     );
+    refs.nac ||= nac;
     intake(k, nac.rings[0], { depth: 2.4, shrink: 0.06, shift: [-0.4, 0.1], taper: 0.7 });
     body(
       'hull',
@@ -682,6 +259,7 @@ export function buildF22() {
       { per: 2, step: 0.6, closed: true, slices: 2 },
     );
 
+    k.group = 'wings0';
     const w = wing(
       [
         { x: 1.7, y: 0.03, s: 7.33, end: 13.95, t: 0.052 },
@@ -705,9 +283,9 @@ export function buildF22() {
     top([w], [[2.7, 10.4], [3.1, 10.75], [3.45, 10.55], [3.95, 11.4], [3.3, 11.9], [2.7, 11.7], [2.7, 10.4]], { width: 0.022 });
     lamp(k, side === 1 ? 'navLeft' : 'navRight', [6.72, -0.08, Z(12.3)], 0.055);
     mark('wingtip', 6.78, -0.12, 13.1);
-    mark('pylon', 3.4, -0.17, 11.2);
-    mark('pylon', 4.7, -0.19, 11.9);
-    mark('pylon', 0.5, -1.1, 9.4);
+    k.on('missile0', () => mark('pylon', 3.4, -0.17, 11.2));
+    k.on('missile0', () => mark('pylon', 4.7, -0.19, 11.9));
+    k.on('missile0', () => mark('pylon', 0.5, -1.1, 9.4));
 
     const stab = wing(
       [
@@ -735,15 +313,17 @@ export function buildF22() {
       }
     });
 
+    k.group = 'core';
     bottom([hull.g, nac.g], [[0.1, 7.3], [0.38, 6.95], [0.72, 7.3], [0.88, 8.0], [0.88, 11.0], [0.7, 11.5], [0.4, 11.1], [0.1, 11.5]]);
     flank([nac.g], [[-0.2, 7.9], [-0.14, 8.2], [-0.2, 8.5], [-0.2, 10.6], [-0.14, 10.9], [-0.2, 11.2], [-0.72, 11.0], [-0.72, 8.1], [-0.2, 7.9]], { width: 0.026 });
     top([hull.g, nac.g], [[0.75, 9.3], [1.2, 9.65], [2.0, 9.3]]);
     top([hull.g, nac.g], [[0.75, 12.1], [1.2, 12.45], [1.95, 12.1]]);
     flank([hull.g], [[0.1, 2.6], [0.22, 3.0], [0.22, 4.0], [0.1, 4.4]]);
     flank([hull.g], [[-0.2, 2.6], [-0.32, 3.1], [-0.32, 4.9], [-0.2, 5.3]]);
-    if (side === -1) k.add('dark', roundedBox(0.12, 0.05, 0.6, 0.02), T([1.42, 0.55, Z(7.8)], [0.05, 0, -0.42]), { hit: false });
+    if (side === -1) k.on('gun0', () => k.add('dark', roundedBox(0.12, 0.05, 0.6, 0.02), T([1.42, 0.55, Z(7.8)], [0.05, 0, -0.42]), { hit: false }));
     for (let i = 0; i < 5; i++) k.add('dark', box(0.6, 0.02, 0.05), T([1.42, 0.575, Z(8.5 + i * 0.13)], [0, 0, -0.4]), { hit: false });
 
+    k.group = 'engine0';
     const cx = 0.76;
     const half = 0.58;
     const flap = (sign) => {
@@ -781,6 +361,9 @@ export function buildF22() {
     k.add('engine', box(half * 1.6, 0.34, 0.04), T([cx, -0.03, Z(15.2)]), { hit: false });
     mark('engine', cx, -0.03, 16.95, -0.25);
   });
+  k.group = 'core';
+  k.group = 'core';
+  evolveF22({ ...refs, hull });
   k.pop();
   return k;
 }
@@ -788,6 +371,7 @@ export function buildF22() {
 export function buildSu35() {
   const jet = makeJet(21.9, { balance: 0.53, kit: { sliceLength: 1.7 } });
   const { k, center, Z, top, bottom, both, flank, inner, hoop, body, wing, mark } = jet;
+  const refs = { jet };
   k.push(T([0, 0, 0], [0, 0, 0], M));
 
   const hullKeys = [
@@ -872,9 +456,9 @@ export function buildSu35() {
   k.add('dark', torus(0.13, 0.018, 6, 24), T([-0.24, 0.47, Z(3.76)]), { hit: false });
 
   mark('drop', 0, -1.2, 11.5);
-  mark('muzzle', -1.2, 0.2, 6.7);
-  mark('pylon', 0, -0.6, 11.2);
-  mark('pylon', 0, -0.46, 14.0);
+  k.on('gun0', () => mark('muzzle', -1.2, 0.2, 6.7));
+  k.on('missile0', () => mark('pylon', 0, -0.6, 11.2));
+  k.on('missile0', () => mark('pylon', 0, -0.46, 14.0));
   lamp(k, 'strobe', [0, 1.08, Z(9)], 0.05);
 
   hoop([hull.g], 2.7, -0.5, 0, PI * 2, { count: 36, width: 0.04 });
@@ -899,8 +483,9 @@ export function buildSu35() {
       ],
       { per: 3, step: 0.45, closed: true, caps: [false, true], slices: 7 },
     );
+    refs.nac ||= nac;
     intake(k, nac.rings[0], { depth: 2.4, shrink: 0.08, shift: [0, 0.15], taper: 0.85 });
-    petalNozzle(k, { x: 1.46, y: -0.38, z: Z(18.35), radius: 0.62, length: 1.55, petals: 16, exit: 0.88, throat: 0.72 });
+    k.on('engine0', () => petalNozzle(k, { x: 1.46, y: -0.38, z: Z(18.35), radius: 0.62, length: 1.55, petals: 16, exit: 0.88, throat: 0.72 }));
     for (let i = 0; i < 4; i++) k.add('dark', box(0.03, 0.07, 0.5), T([2.09, -0.62 - i * 0.16, Z(10.9)]), { hit: false });
 
     const boom = body(
@@ -915,6 +500,7 @@ export function buildSu35() {
       { per: 2, step: 0.6, closed: true, slices: 3 },
     );
 
+    k.group = 'wings0';
     const w = wing(
       [
         { x: 2.1, y: 0.06, s: 10.05, end: 15.72, t: 0.05 },
@@ -938,11 +524,11 @@ export function buildSu35() {
     k.add('dark', box(0.05, 0.05, 2.2), T([7.49, -0.08, Z(15.7)]), { hit: false });
     lamp(k, side === 1 ? 'navLeft' : 'navRight', [7.36, 0.01, Z(14.9)], 0.055);
     mark('wingtip', 7.45, -0.08, 17.1);
-    pylon(k, 3.5, -0.02, Z(12.9), 0.32, 2.4);
-    pylon(k, 5.0, -0.08, Z(14.0), 0.3, 2.1);
-    mark('pylon', 3.5, -0.36, 12.9);
-    mark('pylon', 5.0, -0.4, 14.0);
-    mark('pylon', 1.46, -1.68, 11.8);
+    k.on('missile0', () => pylon(k, 3.5, -0.02, Z(12.9), 0.32, 2.4));
+    k.on('missile0', () => pylon(k, 5.0, -0.08, Z(14.0), 0.3, 2.1));
+    k.on('missile0', () => mark('pylon', 3.5, -0.36, 12.9));
+    k.on('missile0', () => mark('pylon', 5.0, -0.4, 14.0));
+    k.on('missile0', () => mark('pylon', 1.46, -1.68, 11.8));
 
     const stab = wing(
       [
@@ -968,6 +554,7 @@ export function buildSu35() {
       }
     });
 
+    k.group = 'core';
     bottom([hull.g, deck.g, nac.g], [[1.0, 11.4], [1.95, 11.4]]);
     bottom([hull.g, deck.g, nac.g], [[1.0, 13.6], [1.95, 13.6], [1.95, 16.4], [1.0, 16.4]]);
     flank([nac.g], [[-0.5, 12.2], [-0.5, 16.8]]);
@@ -975,6 +562,8 @@ export function buildSu35() {
     flank([hull.g], [[0.0, 3.2], [0.0, 4.8], [-0.55, 5.0], [-0.55, 3.4], [0.0, 3.2]]);
     top([deck.g, hull.g], [[1.4, 8.9], [1.7, 10.4], [1.7, 13.4]]);
   });
+  k.group = 'core';
+  evolveSu35({ ...refs, hull, deck });
   k.pop();
   return k;
 }
@@ -982,6 +571,7 @@ export function buildSu35() {
 export function buildF15E() {
   const jet = makeJet(19.43, { balance: 0.54, kit: { sliceLength: 1.6 } });
   const { k, center, Z, top, bottom, both, flank, inner, hoop, body, wing, mark } = jet;
+  const refs = { jet };
   k.push(T([0, 0, 0], [0, 0, 0], M));
 
   const hullKeys = [
@@ -1054,10 +644,10 @@ export function buildF15E() {
   top([hull.g], [[-0.42, 8.8], [0.42, 8.8], [0.42, 11.6], [0, 12.1], [-0.42, 11.6], [-0.42, 8.8]]);
 
   mark('drop', 0, -1.2, 10.4);
-  mark('muzzle', -2.02, 0.56, 7.55);
-  mark('pylon', 0, -1.0, 10.2);
+  k.on('gun0', () => mark('muzzle', -2.02, 0.56, 7.55));
+  k.on('missile0', () => mark('pylon', 0, -1.0, 10.2));
   lamp(k, 'strobe', [0, 0.87, Z(12.4)], 0.05);
-  pylon(k, 0, -0.9, Z(10.2), 0.2, 2.6);
+  k.on('missile0', () => pylon(k, 0, -0.9, Z(10.2), 0.2, 2.6));
 
   hoop([hull.g], 2.05, -0.08, 0, PI * 2, { count: 36, width: 0.04 });
   hoop([hull.g], 3.05, -0.08, 0, PI * 2, { count: 36 });
@@ -1078,10 +668,11 @@ export function buildF15E() {
       ],
       { per: 2, step: 0.45, closed: true, caps: [false, true], slices: 3 },
     );
+    refs.nac ||= nac;
     intake(k, nac.rings[0], { depth: 1.7, shrink: 0.06, shift: [0, 0], taper: 0.9 });
     k.add('secondary', box(0.84, 0.05, 1.7), T([1.47, 0.36, Z(7.1)], [-0.2, 0, 0]), { hit: false });
 
-    body(
+    const cft = body(
       'hull',
       [
         { s: 7.0, p: boxy(1.88, 1.96, -0.42, 0.02, 0.03) },
@@ -1093,11 +684,13 @@ export function buildF15E() {
       ],
       { per: 2, step: 0.45, closed: true, slices: 5 },
     );
+    refs.cft ||= cft;
     for (const s of [8.6, 10.2, 11.8]) {
-      pylon(k, 2.24, -0.78, Z(s + 0.3), 0.18, 0.9);
-      k.add('dark', box(0.05, 0.05, 0.6), T([2.42, -0.36, Z(s + 0.3)]), { hit: false });
+      k.on('missile0', () => pylon(k, 2.24, -0.78, Z(s + 0.3), 0.18, 0.9));
+      k.on('missile0', () => k.add('dark', box(0.05, 0.05, 0.6), T([2.42, -0.36, Z(s + 0.3)]), { hit: false }));
     }
 
+    k.group = 'wings0';
     const w = wing(
       [
         { x: 1.55, y: 0.5, s: 7.55, end: 14.32, t: 0.058 },
@@ -1117,11 +710,12 @@ export function buildF15E() {
     top([w], [[2.6, 10.1], [3.7, 11.2], [3.7, 12.9], [2.6, 12.8], [2.6, 10.1]], { width: 0.022 });
     lamp(k, side === 1 ? 'navLeft' : 'navRight', [6.45, 0.42, Z(12.75)], 0.055);
     mark('wingtip', 6.5, 0.36, 13.25);
-    pylon(k, 3.75, 0.36, Z(11.8), 0.42, 2.8);
-    mark('pylon', 3.75, -0.08, 11.8);
-    mark('pylon', 2.24, -0.98, 9.2);
-    mark('pylon', 2.24, -0.98, 11.8);
+    k.on('missile0', () => pylon(k, 3.75, 0.36, Z(11.8), 0.42, 2.8));
+    k.on('missile0', () => mark('pylon', 3.75, -0.08, 11.8));
+    k.on('missile0', () => mark('pylon', 2.24, -0.98, 9.2));
+    k.on('missile0', () => mark('pylon', 2.24, -0.98, 11.8));
 
+    k.group = 'missile0';
     k.add('secondary', superLoft([
       { z: Z(6.95), w: 0.06, h: 0.06 },
       { z: Z(7.1), w: 0.14, h: 0.14 },
@@ -1131,6 +725,7 @@ export function buildF15E() {
     k.add('glass', sphere(0.12, 16, 10), T([1.35, -1.2, Z(6.98)]), { hit: false });
     k.add('secondary', box(0.07, 0.24, 0.8), T([1.35, -1.02, Z(7.9)]), { hit: false });
 
+    k.group = 'core';
     const boom = body(
       'hull',
       [
@@ -1141,6 +736,7 @@ export function buildF15E() {
       ],
       { per: 2, step: 0.6, closed: true, slices: 3 },
     );
+    k.group = 'wings0';
     const stab = wing(
       [
         { x: 1.95, y: 0.04, s: 14.85, end: 18.05, t: 0.042 },
@@ -1173,111 +769,17 @@ export function buildF15E() {
       ].map((q) => ({ ...q, y: 3.24, e: 2 })), { segments: 18 }), undefined, { hit: false });
     });
 
+    k.group = 'engine0';
     petalNozzle(k, { x: 0.74, y: -0.1, z: Z(16.45), radius: 0.63, length: 1.6, petals: 15, exit: 0.86, throat: 0.72, groove: 0.05 });
     k.add('secondary', torus(0.62, 0.035, 8, 40), T([0.74, -0.1, Z(16.5)]), { hit: false });
+    k.group = 'core';
     bottom([trunk.g, nac.g], [[0.35, 12.4], [0.35, 15.6], [1.2, 15.6], [1.2, 12.4]]);
     hoop([boom.g], 15.8, 0.08, -1, 1, { count: 12 });
   });
+  k.group = 'core';
+  evolveF15E({ ...refs, hull, trunk });
   k.pop();
   return k;
-}
-
-class Rig extends Kit {
-  constructor(options) {
-    super(options);
-    this.limbs = [];
-  }
-
-  limb(name, pivot, parent, draw) {
-    const kit = new Kit({ uvScale: this.uvScale, crease: 24, sliceLength: 1.4, pad: 0.55, minHit: 0.6 });
-    kit.push(T([0, 0, 0], [0, 0, 0], M));
-    draw(kit);
-    kit.pop();
-    const base = parent ? this.limbs.find((l) => l.name === parent).world : [0, 0, 0];
-    const local = pivot.map((v) => v * M);
-    const world = local.map((v, i) => v + base[i]);
-    const shift = new THREE.Vector3(...world);
-    for (const b of kit.hitBoxes) this.hitBoxes.push(b.clone().translate(shift));
-    for (const m of kit.markers) this.markers.push({ name: m.name, position: m.position.map((v, i) => +(v + world[i]).toFixed(4)) });
-    this.limbs.push({ name, kit, local, world, parent });
-  }
-
-  build(materials, name) {
-    const out = super.build(materials, name);
-    const groups = {};
-    for (const l of this.limbs) {
-      const part = l.kit.build(materials, l.name);
-      part.root.position.set(...l.local);
-      groups[l.name] = part.root;
-      (l.parent ? groups[l.parent] : out.root).add(part.root);
-      out.tris += part.tris;
-    }
-    return out;
-  }
-}
-
-function tube(points, radii, segments = 10, squash = 1) {
-  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-  const n = Math.max(6, points.length * 3);
-  const frames = curve.computeFrenetFrames(n, false);
-  const rings = [];
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const p = curve.getPoint(t);
-    const f = t * (radii.length - 1);
-    const a = Math.min(radii.length - 2, Math.floor(f));
-    const r = radii[a] + (radii[a + 1] - radii[a]) * (f - a);
-    rings.push(
-      Array.from({ length: segments }, (_, j) => {
-        const g = (j / segments) * PI * 2;
-        const v = p.clone().addScaledVector(frames.normals[i], Math.cos(g) * r).addScaledVector(frames.binormals[i], Math.sin(g) * r * squash);
-        return [v.x, v.y, v.z];
-      }),
-    );
-  }
-  return skin(rings);
-}
-
-function feather(length, width, { sweep = 0.1, cut = 0.45, droop = 0.05, thick = 0.028 } = {}) {
-  const at = [
-    [0, 0.24],
-    [0.1, 0.62],
-    [0.28, 0.94],
-    [0.55, 1],
-    [0.78, 0.94],
-    [0.92, 0.7],
-    [1, 0.3],
-  ];
-  const rings = at.map(([t, f], i) => {
-    const w = (width / 2) * f;
-    const z = -length * t;
-    const x = sweep * length * t * t;
-    const y = -droop * length * t * t;
-    const h = thick * (1 - t * 0.6);
-    const lag = i >= 5 ? cut * width * 0.5 * (i === 6 ? 1 : 0.4) : 0;
-    return [
-      [x - w, y - h * 0.4, z + lag],
-      [x - w * 0.16, y + h * 0.9, z + lag * 0.4],
-      [x + w * 0.02, y + h * 1.9, z],
-      [x + w * 0.2, y + h * 0.9, z],
-      [x + w, y - h * 0.4, z],
-      [x, y - h, z],
-    ];
-  });
-  return skin(rings, { uvScale: UV * 1.6 });
-}
-
-function flatFeather(length, width, { sweep = 0.1, droop = 0.05 } = {}) {
-  return skin([[0, 0.5], [0.6, 1], [1, 0.35]].map(([t, f]) => {
-    const w = (width / 2) * f;
-    const x = sweep * length * t * t;
-    const y = -droop * length * t * t;
-    return [[x - w, y, -length * t], [x, y + 0.05, -length * t], [x + w, y, -length * t], [x, y - 0.03, -length * t]];
-  }));
-}
-
-function plume(k, material, root, yaw, pitch, roll, length, width, options) {
-  k.add(material, coarse ? flatFeather(length, width, options) : feather(length, width, options), new THREE.Matrix4().makeTranslation(...root).multiply(new THREE.Matrix4().makeRotationY(yaw)).multiply(new THREE.Matrix4().makeRotationX(pitch)).multiply(new THREE.Matrix4().makeRotationZ(roll)), { uv: 'keep', hit: false, crease: 14 });
 }
 
 export function buildShrike() {
@@ -1291,9 +793,7 @@ export function buildShrike() {
   };
   k.push(T([0, 0, 0], [0, 0, 0], M));
 
-  const torso = body(
-    'hull',
-    [
+  const torsoKeys = [
       { s: 0.95, p: oval(0.3, 0.24, -0.34, { cy: -0.04 }) },
       { s: 1.25, p: oval(0.5, 0.5, -0.5, { cy: -0.02 }) },
       { s: 1.9, p: oval(0.7, 0.76, -0.66, { cy: 0.02, e: 2.2 }) },
@@ -1305,7 +805,10 @@ export function buildShrike() {
       { s: 8.1, p: oval(0.74, 0.94, -0.52, { cy: 0.2, e: 2.3 }) },
       { s: 9.2, p: oval(0.5, 0.62, -0.18, { e: 2.2 }) },
       { s: 9.75, p: oval(0.3, 0.44, 0.0) },
-    ],
+    ];
+  const torso = body(
+    'hull',
+    torsoKeys,
     { per: 3, step: 0.34, slices: 7 },
   );
 
@@ -1390,7 +893,7 @@ export function buildShrike() {
     k.add('dark', tube([[1.0, 1.35, Z(5.5)], [1.3, 1.42, Z(5.2)], [1.55, 1.15, Z(4.85)]], [0.06, 0.06, 0.05], 8), undefined, { hit: false });
     for (let i = 0; i < 4; i++) k.add('dark', box(0.05, 0.34, 0.07), T([1.2 - i * 0.05, 0.12, Z(5.9 + i * 0.22)], [0.4, 0, 0]), { hit: false });
 
-    for (let row = 0; row < (coarse ? 0 : 3); row++) {
+    for (let row = 0; row < (isCoarse() ? 0 : 3); row++) {
       for (let i = 0; i < 3; i++) {
         const s = 6.1 + row * 0.75;
         const a = 0.35 + i * 0.46;
@@ -1399,25 +902,33 @@ export function buildShrike() {
       }
     }
 
+    k.group = 'gun0';
     k.add('secondary', cylinder(0.06, 0.06, 1.2, 14), T([0.42, -0.72, Z(1.9)]), { hit: false });
     k.add('dark', cylinder(0.085, 0.085, 0.22, 14), T([0.42, -0.72, Z(1.32)]), { hit: false });
     k.add('secondary', roundedBox(0.24, 0.24, 0.9, 0.08), T([0.42, -0.74, Z(2.5)]), { hit: false });
     k.marker('muzzle', [0.42, -0.72, Z(1.15)]);
+    k.group = 'core';
 
     k.add('hull', sphere(1, 20, 12), T([0.62, -0.96, Z(5.6)], [0.35, 0, 0.12], [0.3, 0.42, 0.95]), {});
     k.add('metal', tube([[0.64, -1.18, Z(6.1)], [0.66, -1.42, Z(5.5)], [0.66, -1.5, Z(4.7)]], [0.12, 0.09, 0.08], 10), undefined, { hit: false });
     k.add('dark', sphere(0.14, 14, 10), T([0.66, -1.5, Z(4.65)]), { hit: false });
-    for (const f of coarse ? [0] : [-1, 0, 1]) {
+    for (const f of isCoarse() ? [0] : [-1, 0, 1]) {
       const x = 0.66 + f * 0.09;
       k.add('dark', tube([[x, -1.5, Z(4.65)], [x + f * 0.12, -1.42, Z(4.2)], [x + f * 0.2, -1.52, Z(3.8)], [x + f * 0.21, -1.76, Z(3.68)]], [0.08, 0.075, 0.055, 0.008], 8), undefined, { hit: false });
     }
     k.add('dark', tube([[0.66, -1.52, Z(4.75)], [0.66, -1.68, Z(5.0)], [0.66, -1.86, Z(4.96)]], [0.07, 0.055, 0.008], 8), undefined, { hit: false });
-    k.marker('pylon', [0.95, -1.0, Z(4.6)]);
-    k.marker('pylon', [0.3, -1.28, Z(5.2)]);
+    k.on('missile0', () => k.marker('pylon', [0.95, -1.0, Z(4.6)]));
+    k.on('missile0', () => k.marker('pylon', [0.3, -1.28, Z(5.2)]));
     if (side === 1) k.add('metal', cylinder(0.014, 0.02, 0.9, 8), T([0.3, 1.1, Z(7.9)], [-0.9, 0, 0]), { hit: false });
   });
+  k.group = 'core';
+  if (!isCoarse()) {
+    evolveShrike({ k, center, keys: torsoKeys });
+    k.group = 'core';
+  }
   k.pop();
 
+  k.group = 'wings0';
   const INNER = 3.5;
   const shoulder = [1.6, 0.92, Z(4.6)];
   const elbow = [INNER, 0.42, 0.35];
@@ -1440,7 +951,7 @@ export function buildShrike() {
           const x = 0.1 + t * (INNER - 0.15);
           plume(w, 'hull', [x, t * 0.4 - 0.05 + i * 0.006, -0.3 + t * 0.08], 0.05 - t * 0.12, -0.02, 0.09, 2.55 + 0.35 * Math.sin(t * PI) - t * 0.1, 0.66, { sweep: 0.03, droop: 0.05 });
         }
-        for (let i = 0; i < 8; i += coarse ? 2 : 1) {
+        for (let i = 0; i < 8; i += isCoarse() ? 2 : 1) {
           const t = i / 7;
           const x = 0.15 + t * (INNER - 0.25);
           plume(w, 'hull', [x, t * 0.4 + 0.06 + i * 0.006, 0.05 + t * 0.08], 0.04 - t * 0.1, -0.045, 0.09, 1.45, 0.62, { sweep: 0.03, droop: 0.04, cut: 0.2 });
@@ -1464,7 +975,7 @@ export function buildShrike() {
           const len = 2.5 + 1.35 * Math.sin(Math.min(1, t * 1.15) * PI * 0.5) - 0.35 * t * t;
           plume(w, 'hull', [x, -0.04 + i * 0.012, z], yaw, -0.01, 0.08, len, 0.62 - t * 0.12, { sweep: -0.07 * t, droop: 0.02 - t * 0.06, cut: 0.7 });
         }
-        for (let i = 0; i < 7; i += coarse ? 2 : 1) {
+        for (let i = 0; i < 7; i += isCoarse() ? 2 : 1) {
           const t = i / 6;
           const x = 0.12 + t * 2.1;
           plume(w, 'hull', [x, 0.07 + i * 0.008, -0.08 - t * t * 0.4], -0.06 - 0.8 * Math.pow(t, 1.3), -0.04, 0.08, 1.4, 0.56 - t * 0.06, { sweep: 0, droop: 0.03, cut: 0.3 });
@@ -1492,20 +1003,20 @@ export function buildShrike() {
   });
 
   const pad = (x0, x1, y0, y1, z0, z1) => {
-    for (const f of [1, -1]) k.hitBoxes.push(new THREE.Box3(new THREE.Vector3(Math.min(x0 * f, x1 * f), y0, z0), new THREE.Vector3(Math.max(x0 * f, x1 * f), y1, z1)).applyMatrix4(new THREE.Matrix4().makeScale(M, M, M)));
+    for (const f of [1, -1]) k.pushHit(new THREE.Box3(new THREE.Vector3(Math.min(x0 * f, x1 * f), y0, z0), new THREE.Vector3(Math.max(x0 * f, x1 * f), y1, z1)).applyMatrix4(new THREE.Matrix4().makeScale(M, M, M)));
   };
   pad(1.6, 3.4, 0.2, 2.0, Z(7.6), Z(3.6));
   pad(3.4, 5.4, 0.4, 2.2, Z(7.6), Z(3.6));
   pad(5.4, 7.4, 0.5, 2.3, Z(8.0), Z(4.0));
   pad(7.4, 10.4, 0.5, 2.3, Z(8.0), Z(4.8));
-  k.hitBoxes.push(new THREE.Box3(new THREE.Vector3(-1.7, -0.4, Z(length)), new THREE.Vector3(1.7, 0.9, Z(9.4))).applyMatrix4(new THREE.Matrix4().makeScale(M, M, M)));
+  k.pushHit(new THREE.Box3(new THREE.Vector3(-1.7, -0.4, Z(length)), new THREE.Vector3(1.7, 0.9, Z(9.4))).applyMatrix4(new THREE.Matrix4().makeScale(M, M, M)));
   return k;
 }
 
 export function buildShrikeLod() {
-  coarse = true;
+  setCoarse(true);
   const k = buildShrike();
-  coarse = false;
+  setCoarse(false);
   return k;
 }
 

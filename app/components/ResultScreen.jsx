@@ -3,12 +3,18 @@
 import { Coins } from './CoinBalance.jsx';
 import { MenuShell, NavItem } from './MenuParts.jsx';
 
-export default function ResultScreen({ result, kills = 0, coins = 0, onAgain, onGarage, onMainMenu }) {
+const OUTCOMES = {
+  fleet: { win: 'The enemy ship is destroyed.', lose: 'Your fleet ship was destroyed.' },
+  assault: { win: 'The enemy base is destroyed.', lose: 'The enemy base held out.' },
+  ffa: { win: 'You own the sky.', lose: 'The battle is over.' },
+};
+
+export default function ResultScreen({ mode, result, kills = 0, coins = 0, onAgain, onGarage, onMainMenu }) {
   const win = result === 'win';
   return (
     <MenuShell view="result" footer="Arrow keys to move, Enter to choose">
       <h2 className={`mb-3 text-7xl leading-none font-bold ${win ? '' : 'text-(--mark)'}`}>{win ? 'Victory' : 'Defeat'}</h2>
-      <p className="text-xl">{win ? 'The enemy ship is destroyed.' : 'Your fleet ship was destroyed.'}</p>
+      <p className="text-xl">{(OUTCOMES[mode] || OUTCOMES.ffa)[win ? 'win' : 'lose']}</p>
       <dl className="mt-5 mb-6 text-xl">
         <div className="flex items-baseline justify-between border-b border-(--ink)/15 py-1">
           <dt>Shot down</dt>

@@ -3,17 +3,17 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { createPlumeGeometry, createPlumeMaterial, engineRadii, NOZZLE_OFFSET } from './afterburner.js';
+import { createPlumeGeometry, createPlumeMaterial, engineRadii, flameFor, NOZZLE_OFFSET } from './afterburner.js';
 
-const lightColor = new THREE.Color('#ff9446');
-
-export default function Afterburner({ engines, boost, scale = 1, light = false, color = '#ff7a2e', radii = null, classId = null }) {
+export default function Afterburner({ engines, boost, scale = 1, light = false, color = '#ff7a2e', radii = null, classId = null, stage = 0 }) {
   const meshes = useRef([]);
   const lightRef = useRef(null);
   const state = useRef({ time: 0, jitter: 1, nextJitter: 0 });
   const geometry = useMemo(() => createPlumeGeometry(), []);
-  const sizes = useMemo(() => engineRadii(engines, classId, radii, scale), [engines, classId, radii, scale]);
-  const materials = useMemo(() => sizes.map((r, i) => createPlumeMaterial(r, i * 7.31 + 1.7, color)), [sizes, color]);
+  const sizes = useMemo(() => engineRadii(engines, classId, radii, scale, stage), [engines, classId, radii, scale, stage]);
+  const look = useMemo(() => flameFor(stage, classId, color), [stage, classId, color]);
+  const lightColor = useMemo(() => (stage >= 2 ? look.flame.clone().multiplyScalar(0.45) : new THREE.Color('#ff9446')), [look, stage]);
+  const materials = useMemo(() => sizes.map((r, i) => createPlumeMaterial(r, i * 7.31 + 1.7, color, look)), [sizes, color, look]);
   const positions = useMemo(() => engines.map(([x, y, z]) => [x, y, z + NOZZLE_OFFSET * scale]), [engines, scale]);
   const lightPos = useMemo(() => {
     const c = [0, 0, 0];
@@ -44,11 +44,11 @@ export default function Afterburner({ engines, boost, scale = 1, light = false, 
       s.jitter = 0.94 + Math.random() * 0.12;
     }
     const b = THREE.MathUtils.clamp(typeof boost === 'function' ? boost() : boost || 0, 0, 1);
-    const hot = b * b * (3 - 2 * b);
+    const hot = Math.max(look.idle * 0.6, b * b * (3 - 2 * b));
     const flicker = 0.9 + Math.random() * 0.1;
     materials.forEach((m, i) => {
       const r = sizes[i];
-      const length = r * (2.4 + 8.6 * hot) * s.jitter;
+      const length = r * (2.4 + 8.6 * hot) * s.jitter * look.reach;
       const mesh = meshes.current[i];
       if (mesh) {
         mesh.scale.set(r * 1.65, r * 1.65, length);

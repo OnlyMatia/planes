@@ -1,11 +1,13 @@
 const KEY = 'air-battle-settings';
 
-export const DEFAULTS = { sensitivity: 1, invertY: false, volume: 0.8, quality: 'high' };
+export const DEFAULTS = { sensitivity: 1, invertY: false, volume: 0.8, quality: 'high', sky: 'dynamic' };
+
+export const SKIES = ['dynamic', 'day', 'sunset', 'night', 'rain', 'storm'];
 
 export const QUALITY = {
-  low: { dpr: 0.8, clouds: 0.4, motionBlur: false, shadow: 512 },
-  medium: { dpr: 1, clouds: 0.5, motionBlur: true, shadow: 1024 },
-  high: { dpr: 1.5, clouds: 0.7, motionBlur: true, shadow: 2048 },
+  low: { dpr: 0.8, clouds: 0.4, motionBlur: false, shadow: 512, trees: 0.3, relief: 0 },
+  medium: { dpr: 1, clouds: 0.5, motionBlur: true, shadow: 1024, trees: 0.65, relief: 1 },
+  high: { dpr: 1.5, clouds: 0.7, motionBlur: true, shadow: 2048, trees: 1, relief: 1 },
 };
 
 export const settings = { ...DEFAULTS };
@@ -35,6 +37,7 @@ export function loadSettings() {
     if (!saved.quality) settings.quality = detectQuality();
     for (const key of Object.keys(DEFAULTS)) if (typeof saved[key] === typeof DEFAULTS[key]) settings[key] = saved[key];
     if (!QUALITY[settings.quality]) settings.quality = DEFAULTS.quality;
+    if (!SKIES.includes(settings.sky)) settings.sky = DEFAULTS.sky;
   } catch {}
   listeners.forEach((fn) => fn(settings));
   return { ...settings };

@@ -1,4 +1,6 @@
-export const SHIP_CLASSES = {
+import { EXTRA_CLASSES, EXTRA_ORDER } from './classesX.js';
+
+const CORE_CLASSES = {
   f35: {
     id: 'f35',
     name: 'F-35',
@@ -15,7 +17,11 @@ export const SHIP_CLASSES = {
     armor: 1.1,
     stealth: 0.72,
     vectoring: false,
-    maneuvers: ['break', 'hover', 'spin'],
+    price: 0,
+    group: 'fighter',
+    tier: 1,
+    moves: { evade: 'break', stop: 'hover', attack: 'pedal', special: 'spin' },
+    maneuvers: ['break', 'hover', 'pedal', 'spin'],
     hitRadius: 8,
     cameraScale: 1,
     stats: { speed: 3, agility: 3, armor: 3, stealth: 4 },
@@ -37,7 +43,11 @@ export const SHIP_CLASSES = {
     armor: 1,
     stealth: 0.62,
     vectoring: true,
-    maneuvers: ['break', 'cobra', 'kulbit', 'spin'],
+    price: 0,
+    group: 'fighter',
+    tier: 2,
+    moves: { evade: 'break', stop: 'cobra', attack: 'herbst', special: 'spin' },
+    maneuvers: ['break', 'cobra', 'herbst', 'spin'],
     hitRadius: 8,
     cameraScale: 1.05,
     stats: { speed: 5, agility: 4, armor: 2, stealth: 5 },
@@ -59,7 +69,11 @@ export const SHIP_CLASSES = {
     armor: 1.05,
     stealth: 1.1,
     vectoring: true,
-    maneuvers: ['break', 'cobra', 'kulbit', 'spin'],
+    price: 0,
+    group: 'fighter',
+    tier: 1,
+    moves: { evade: 'barrel', stop: 'cobra', attack: 'kulbit', special: 'spin' },
+    maneuvers: ['barrel', 'cobra', 'kulbit', 'spin'],
     hitRadius: 9,
     cameraScale: 1.15,
     stats: { speed: 4, agility: 5, armor: 3, stealth: 1 },
@@ -82,7 +96,11 @@ export const SHIP_CLASSES = {
     stealth: 1.15,
     vectoring: false,
     payload: 1.5,
-    maneuvers: ['break', 'airbrake', 'spin'],
+    price: 0,
+    group: 'fighter',
+    tier: 1,
+    moves: { evade: 'barrel', stop: 'airbrake', attack: 'splitS', special: 'spin' },
+    maneuvers: ['barrel', 'airbrake', 'splitS', 'spin'],
     hitRadius: 9,
     cameraScale: 1.2,
     stats: { speed: 5, agility: 2, armor: 5, stealth: 1 },
@@ -105,7 +123,11 @@ export const SHIP_CLASSES = {
     stealth: 0.9,
     vectoring: true,
     flapping: true,
-    maneuvers: ['break', 'hover', 'kulbit', 'spin'],
+    price: 0,
+    group: 'prototype',
+    tier: 1,
+    moves: { evade: 'dart', stop: 'hover', attack: 'kulbit', special: 'spin' },
+    maneuvers: ['dart', 'hover', 'kulbit', 'spin'],
     hitRadius: 7.5,
     cameraScale: 1,
     stats: { speed: 1, agility: 5, armor: 1, stealth: 3 },
@@ -113,7 +135,17 @@ export const SHIP_CLASSES = {
   },
 };
 
-export const CLASS_ORDER = ['f35', 'f22', 'su35', 'f15e', 'orni'];
+export const CORE_ORDER = ['f35', 'f22', 'su35', 'f15e', 'orni'];
+
+export const SHIP_CLASSES = { ...CORE_CLASSES, ...EXTRA_CLASSES };
+export const CLASS_ORDER = [...CORE_ORDER, ...EXTRA_ORDER.filter((id) => EXTRA_CLASSES[id])];
+
+export const GROUPS = [
+  { id: 'fighter', name: 'Fighters' },
+  { id: 'prototype', name: 'Prototypes' },
+  { id: 'rotor', name: 'Rotorcraft' },
+  { id: 'space', name: 'Space' },
+];
 export const DEFAULT_CLASS = 'f35';
 
 export const HEAVY_CLASS = {

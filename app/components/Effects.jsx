@@ -8,12 +8,12 @@ import { CameraHistory } from './cameraHistory.js';
 import { ExposureEffect, MeterPass, MotionBlurPass } from './cameraEffects.js';
 import { CloudPass } from './CloudPass.js';
 import { cloudState } from './cloudParams.js';
+import { env } from './environment.js';
 import { GradeEffect, LightShaftsEffect, SharpenEffect } from './effects.js';
 import { game } from './game.js';
 import { createCloudNoise } from './noise.js';
 import { ParticlePass } from './particles.js';
 import { onSettings, QUALITY, settings } from './settings.js';
-import { SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './sky.js';
 
 const sunPos = new THREE.Vector3();
 const forward = new THREE.Vector3();
@@ -41,8 +41,8 @@ export default function Effects({ mode = 'ffa' }) {
     const composer = new EffectComposer(gl, { frameBufferType: THREE.HalfFloatType });
     const shafts = clouds ? new LightShaftsEffect() : null;
     if (shafts) {
-      shafts.uniforms.get('sunDir').value.copy(SUN_DIR);
-      shafts.uniforms.get('sunColor').value.copy(SUN_COLOR).multiplyScalar(SUN_INTENSITY);
+      shafts.uniforms.get('sunDir').value = env.lightDir;
+      shafts.uniforms.get('sunColor').value = env.cloudLight;
     }
     const grade = new GradeEffect();
     if (!clouds) {
@@ -118,10 +118,10 @@ export default function Effects({ mode = 'ffa' }) {
     if (shafts) {
       const u = shafts.uniforms;
       camera.getWorldDirection(forward);
-      const facing = forward.dot(SUN_DIR);
-      sunPos.copy(camera.position).addScaledVector(SUN_DIR, 5000).project(camera);
+      const facing = forward.dot(env.lightDir);
+      sunPos.copy(camera.position).addScaledVector(env.lightDir, 5000).project(camera);
       u.get('sunUv').value.set(sunPos.x * 0.5 + 0.5, sunPos.y * 0.5 + 0.5);
-      u.get('strength').value = facing > 0 ? THREE.MathUtils.smoothstep(facing, 0.05, 0.45) : 0;
+      u.get('strength').value = facing > 0 ? THREE.MathUtils.smoothstep(facing, 0.05, 0.45) * (1 - 0.85 * env.rain) * (1 + 0.6 * env.dusk) : 0;
       u.get('projInv').value.copy(camera.projectionMatrixInverse);
       u.get('camWorld').value.copy(camera.matrixWorld);
       const e = passes.exposure.uniforms;

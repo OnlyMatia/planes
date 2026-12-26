@@ -1,4 +1,5 @@
 import { CLOUD, cloudState } from './cloudParams.js';
+import { env } from './environment.js';
 import { segmentBlockedByTerrain } from './terrain.js';
 
 const sample = [0, 0, 0, 0];
@@ -63,7 +64,7 @@ export function cloudDensity(x, y, z) {
   const qx = x + cloudState.time * CLOUD.windX;
   const qz = z + cloudState.time * CLOUD.windZ;
   const weather = clamp01(remap(sampleNoise(qx * CLOUD.weatherScale, 0.37, qz * CLOUD.weatherScale)[0], 0.6, 0.78, 0, 1));
-  const cov = Math.min(Math.max((CLOUD.coverage + (weather - 0.5) * 0.5) * (1 - CLOUD.topTaper * h), 0), 0.97);
+  const cov = Math.min(Math.max((env.coverage + (weather - 0.5) * 0.5) * (1 - CLOUD.topTaper * h), 0), 0.97);
   const edge = smoothstep(0, 0.07, h) * (1 - smoothstep(0.35, 1, h));
   const s = sampleNoise(qx * CLOUD.baseScale, y * CLOUD.baseScale, qz * CLOUD.baseScale);
   const wf = s[1] * 0.625 + s[2] * 0.25 + s[3] * 0.125;

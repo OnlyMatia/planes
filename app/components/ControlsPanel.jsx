@@ -2,44 +2,78 @@
 
 import { SHIP_CLASSES } from './classes.js';
 import { PARTS } from './loadout.js';
+import { MANEUVERS, movesFor } from './maneuvers.js';
 import { BackItem } from './MenuParts.jsx';
 import { useProfile } from './useProfile.js';
 
-const STOPS = { hover: 'hover', cobra: 'cobra', airbrake: 'airbrake' };
+const MOVE_HELP = {
+  break: 'a fast sideways snap',
+  barrel: 'a wide roll that is hard to hit',
+  skid: 'slide sideways without rolling',
+  dart: 'two quick darts, left and right',
+  strafe: 'dash to the side',
+  phase: 'nothing can hit you for a moment',
+  cobra: 'nose up, almost stop',
+  hover: 'brake into a hover',
+  airbrake: 'brake hard',
+  quickstop: 'stop on the spot',
+  anchor: 'stop dead',
+  kulbit: 'a tight loop on the spot',
+  herbst: 'turn around on the spot, nose high',
+  splitS: 'roll over and dive back the other way',
+  pedal: 'turn around flat',
+  dash: 'a burst of speed',
+  flip: 'turn and shoot backwards',
+  blink: 'jump ahead',
+  spin: 'spin on purpose',
+  pirouette: 'a full turn while firing',
+};
+
+function moveRow(keys, id) {
+  return id ? [[keys, `${MANEUVERS[id].name}: ${MOVE_HELP[id]}`]] : [];
+}
+
+function moveHint(keys, id) {
+  return id ? [[keys, MANEUVERS[id].name.toLowerCase()]] : [];
+}
 
 const TIPS = [
   'You turn tightest at the right speed, not at full speed.',
   'Every move costs energy.',
   'Run out of energy or speed and the jet stalls.',
   'To leave a spin, hold W and keep the mouse centered.',
+  'Missiles lose jets that hug the ground. Use the gun down there.',
 ];
 
-export function useControls(shipClass) {
+export function useControls(shipClass, mode) {
   const cls = SHIP_CLASSES[shipClass];
   const aux = PARTS.aux[useProfile().jets[shipClass]?.aux];
-  const stop = STOPS[cls.maneuvers.find((m) => STOPS[m])] || 'airbrake';
-  const utility = aux?.active ? { rockets: 'rockets', mines: 'mines', jammer: 'jammer' }[aux.id] : null;
+  const moves = movesFor(cls);
+  const utility = aux?.active ? { rockets: 'rockets', mines: 'mines', jammer: 'jammer' }[aux.id] || aux.name : null;
+  const fleet = mode === 'fleet';
   return {
     fly: [
       ['Mouse', 'Steer'],
       ['W / S', 'Throttle up / down'],
       ['Shift', 'Afterburner'],
-      ['A / D', 'Roll left / right'],
+      ['A / D', cls.rotor ? 'Slide left / right' : 'Roll left / right'],
       ['C', 'Look back'],
+      ['M', 'Map: track jets, set a waypoint'],
       ['Esc', 'Pause'],
     ],
     fight: [
       ['Left click', 'Gun'],
       ['Right click', 'Hold to zoom and steady your aim'],
       ['Q', 'Missile'],
-      ['E', `Utility: ${utility || 'rockets, mines or jammer'}`],
+      ['E', utility ? `Utility: ${utility}` : 'Utility, bought in the garage'],
       ['F', 'Flares'],
+      ['B', 'Guided bomb'],
     ],
     moves: [
-      ['Space + A / D', 'Break roll'],
-      ['Space + S', `Full stop (${stop} on the ${cls.name})`],
-      ['Space + W', cls.vectoring ? 'Kulbit, a tight loop' : `Kulbit (not on the ${cls.name})`],
-      ['Space + S + A / D', 'Spin on purpose'],
+      ...moveRow('Space + A / D', moves.evade),
+      ...moveRow('Space + S', moves.stop),
+      ...moveRow('Space + W', moves.attack),
+      ...moveRow('Space + S + A / D', moves.special),
     ],
     brief: [
       ['Mouse', 'steer'],
@@ -51,11 +85,12 @@ export function useControls(shipClass) {
       ['Q', 'missile'],
       ...(utility ? [['E', utility]] : []),
       ['F', 'flares'],
+      ...(fleet ? [] : [['B', 'bomb']]),
+      ['M', 'map'],
       ['C', 'look back'],
-      ['Space + A / D', 'break roll'],
-      ['Space + S', stop],
-      ...(cls.vectoring ? [['Space + W', 'kulbit']] : []),
-      ['Space + S + A / D', 'spin'],
+      ...moveHint('Space + A / D', moves.evade),
+      ...moveHint('Space + S', moves.stop),
+      ...moveHint('Space + W', moves.attack),
       ['Esc', 'pause'],
     ],
   };
@@ -77,8 +112,8 @@ function Group({ title, rows, keyWidth }) {
   );
 }
 
-export default function ControlsPanel({ shipClass, onBack }) {
-  const { fly, fight, moves } = useControls(shipClass);
+export default function ControlsPanel({ shipClass, mode, onBack }) {
+  const { fly, fight, moves } = useControls(shipClass, mode);
   return (
     <>
       <div className="grid gap-x-10 gap-y-5 sm:grid-cols-2">
