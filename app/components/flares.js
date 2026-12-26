@@ -1,10 +1,10 @@
 import * as THREE from 'three';
+import { hasFlares, takeFlares } from './arsenal.js';
 import { game } from './game.js';
 import { playFlare } from './sfx.js';
 
 export const FLARE_SLOTS = 160;
 export const FLARE_LIFE = 3.5;
-export const FLARE_COOLDOWN = 8;
 export const FLARES_PER_SALVO = 8;
 export const SMOKE_SLOTS = 6144;
 const SALVO_SLOTS = 28;
@@ -32,6 +32,7 @@ const salvos = Array.from({ length: SALVO_SLOTS }, () => ({ id: 0, owner: null, 
 export const smoke = {
   head: 0,
   pending: 0,
+  until: -1000,
   origin: new Float32Array(SMOKE_SLOTS * 4),
   span: new Float32Array(SMOKE_SLOTS * 4),
   drift: new Float32Array(SMOKE_SLOTS * 4),
@@ -70,6 +71,7 @@ export function emitSmoke(from, to, velocity, inherit, life, startRadius, endRad
   shape[i + 1] = endRadius * rand(0.8, 1.2);
   shape[i + 2] = opacity;
   shape[i + 3] = heat;
+  smoke.until = Math.max(smoke.until, game.time + life);
   smoke.head = (smoke.head + 1) % SMOKE_SLOTS;
   smoke.pending = Math.min(SMOKE_SLOTS, smoke.pending + 1);
 }
@@ -109,14 +111,12 @@ function launch(salvo) {
 }
 
 export function flaresReady(owner) {
-  return game.time >= ((owner.kind === 'player' ? game.flareReadyAt : owner.flareReadyAt) || 0);
+  return hasFlares(owner);
 }
 
 export function deployFlares(owner) {
-  if (!owner || !owner.alive || owner.dead || !flaresReady(owner)) return false;
+  if (!owner || !owner.alive || owner.dead || !owner.ammo || !takeFlares(owner)) return false;
   const t = game.time;
-  if (owner.kind === 'player') game.flareReadyAt = t + FLARE_COOLDOWN;
-  else owner.flareReadyAt = t + FLARE_COOLDOWN;
   let salvo = salvos[0];
   for (const s of salvos) if (s.startedAt < salvo.startedAt) salvo = s;
   salvoCounter += 1;
@@ -126,7 +126,7 @@ export function deployFlares(owner) {
   salvo.remaining = FLARES_PER_SALVO;
   salvo.nextAt = t;
   launch(salvo);
-  playFlare(owner.position);
+  playFlare(owner.kind === 'player' ? null : owner.position);
   return true;
 }
 
@@ -192,4 +192,5 @@ export function clearFlares() {
   }
   for (let i = 0; i < SMOKE_SLOTS; i++) smoke.origin[i * 4 + 3] = -1000;
   smoke.pending = SMOKE_SLOTS;
+  smoke.until = -1000;
 }

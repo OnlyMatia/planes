@@ -4,14 +4,10 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CHARGE_COOLDOWN, dropCharge } from './charges.js';
-import { SHIP_CLASSES } from './classes.js';
 import { game } from './game.js';
-import { fireMissile, lock, MISSILE_SLOTS, missiles, updateLock, updateMissiles } from './missiles.js';
+import { fireMissile, MISSILE_SLOTS, missileQuaternion, missiles, updateLock, updateMissiles } from './missiles.js';
 
-const Z = new THREE.Vector3(0, 0, 1);
-const dir = new THREE.Vector3();
-const drop = new THREE.Vector3();
+const nozzle = new THREE.Vector3();
 const scale = new THREE.Vector3();
 const quat = new THREE.Quaternion();
 const matrix = new THREE.Matrix4();
@@ -30,15 +26,29 @@ void main() {
   gl_FragColor = vec4(color * (1.0 - 0.6 * vAlong), 1.0);
 }`;
 
+const SKIN = new THREE.Color('#c9ccd0');
+const SEEKER = new THREE.Color('#22262c');
+const BAND = new THREE.Color('#b9952f');
+const FIN = new THREE.Color('#8f949b');
+
+function paint(geometry, color) {
+  const n = geometry.attributes.position.count;
+  const data = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) color.toArray(data, i * 3);
+  geometry.setAttribute('color', new THREE.BufferAttribute(data, 3));
+  return geometry;
+}
+
 function bodyGeometry() {
   const parts = [
-    new THREE.CylinderGeometry(0.15, 0.15, 2.1, 12).rotateX(Math.PI / 2),
-    new THREE.ConeGeometry(0.15, 0.55, 12).rotateX(Math.PI / 2).translate(0, 0, 1.32),
-    new THREE.CylinderGeometry(0.1, 0.13, 0.16, 12).rotateX(-Math.PI / 2).translate(0, 0, -1.12),
-    new THREE.BoxGeometry(0.95, 0.025, 0.4).translate(0, 0, -0.82),
-    new THREE.BoxGeometry(0.025, 0.95, 0.4).translate(0, 0, -0.82),
-    new THREE.BoxGeometry(0.6, 0.02, 0.22).translate(0, 0, 0.55),
-    new THREE.BoxGeometry(0.02, 0.6, 0.22).translate(0, 0, 0.55),
+    paint(new THREE.CylinderGeometry(0.15, 0.15, 2.1, 12).rotateX(Math.PI / 2), SKIN),
+    paint(new THREE.CylinderGeometry(0.154, 0.154, 0.1, 12).rotateX(Math.PI / 2).translate(0, 0, 0.62), BAND),
+    paint(new THREE.ConeGeometry(0.15, 0.55, 12).rotateX(Math.PI / 2).translate(0, 0, 1.32), SEEKER),
+    paint(new THREE.CylinderGeometry(0.1, 0.13, 0.16, 12).rotateX(-Math.PI / 2).translate(0, 0, -1.12), SEEKER),
+    paint(new THREE.BoxGeometry(0.95, 0.025, 0.4).translate(0, 0, -0.82), FIN),
+    paint(new THREE.BoxGeometry(0.025, 0.95, 0.4).translate(0, 0, -0.82), FIN),
+    paint(new THREE.BoxGeometry(0.6, 0.02, 0.22).translate(0, 0, 0.4), FIN),
+    paint(new THREE.BoxGeometry(0.02, 0.6, 0.22).translate(0, 0, 0.4), FIN),
   ];
   const merged = mergeGeometries(parts);
   for (const g of parts) g.dispose();
@@ -50,7 +60,7 @@ export default function Missiles() {
   const flames = useRef(null);
   const body = useMemo(bodyGeometry, []);
   const flame = useMemo(() => new THREE.ConeGeometry(0.12, 1, 10, 4, true).rotateX(-Math.PI / 2).translate(0, 0, -0.5), []);
-  const bodyMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#b9bcc0', metalness: 0.35, roughness: 0.45 }), []);
+  const bodyMaterial = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.45 }), []);
   const flameMaterial = useMemo(() => new THREE.ShaderMaterial({ vertexShader: flameVertex, fragmentShader: flameFragment, side: THREE.DoubleSide }), []);
 
   useEffect(
@@ -65,44 +75,34 @@ export default function Missiles() {
 
   useFrame((_, delta) => {
     const dt = game.paused ? 0 : Math.min(delta, 0.05);
-    const special = (SHIP_CLASSES[game.playerClass] || SHIP_CLASSES.fighter).special;
-    if (special === 'missile') {
-      updateLock(dt);
-    } else {
-      lock.target = null;
-      lock.progress = 0;
-      lock.locked = false;
-    }
+    updateLock(dt);
     if (game.input.missile) {
       game.input.missile = false;
-      if (!game.paused && special === 'missile') fireMissile();
-      if (!game.paused && special === 'charge' && game.time >= game.chargeReadyAt) {
-        game.chargeReadyAt = game.time + CHARGE_COOLDOWN;
-        const p = game.player;
-        drop.copy(p.drop).applyQuaternion(p.quaternion).add(p.position);
-        dropCharge(drop, p.velocity, -1);
-      }
+      if (!game.paused) fireMissile();
     }
     updateMissiles(dt);
 
     if (!bodies.current || !flames.current) return;
     let count = 0;
+    let burning = 0;
     for (const m of missiles) {
       if (!m.active) continue;
-      quat.setFromUnitVectors(Z, dir.copy(m.velocity).normalize());
-      matrix.compose(m.position, quat, scale.set(1, 1, 1));
+      const k = m.seeker.scale;
+      missileQuaternion(m, quat);
+      matrix.compose(m.position, quat, scale.setScalar(k));
       bodies.current.setMatrixAt(count, matrix);
-      const length = 1.9 + 0.35 * Math.sin(game.time * 71 + count * 2.1);
-      matrix.compose(drop.copy(m.position).addScaledVector(dir, -1.18), quat, scale.set(1, 1, length));
-      flames.current.setMatrixAt(count, matrix);
       count += 1;
+      if (!m.burning) continue;
+      const length = (1.9 + 0.35 * Math.sin(game.time * 71 + count * 2.1)) * k;
+      nozzle.set(0, 0, -1.18 * k).applyQuaternion(quat).add(m.position);
+      matrix.compose(nozzle, quat, scale.set(k, k, length));
+      flames.current.setMatrixAt(burning, matrix);
+      burning += 1;
     }
     bodies.current.count = count;
-    flames.current.count = count;
-    if (count) {
-      bodies.current.instanceMatrix.needsUpdate = true;
-      flames.current.instanceMatrix.needsUpdate = true;
-    }
+    flames.current.count = burning;
+    if (count) bodies.current.instanceMatrix.needsUpdate = true;
+    if (burning) flames.current.instanceMatrix.needsUpdate = true;
   });
 
   return (

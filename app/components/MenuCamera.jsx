@@ -9,9 +9,12 @@ import { game } from './game.js';
 const offset = new THREE.Vector3();
 const right = new THREE.Vector3();
 const target = new THREE.Vector3();
+const GARAGE_SPIN = 0.22;
+const GARAGE_FILL = 1.15;
 
-export function MenuCamera({ active, shipClass }) {
+export function MenuCamera({ active, shipClass, garage = false }) {
   const time = useRef(0);
+  const blend = useRef(garage ? 1 : 0);
   const still = useRef(false);
 
   useEffect(() => {
@@ -20,17 +23,30 @@ export function MenuCamera({ active, shipClass }) {
 
   useFrame(({ camera, size }, delta) => {
     if (!active) return;
-    if (!still.current) time.current += Math.min(delta, 0.05);
+    const dt = Math.min(delta, 0.05);
+    if (!still.current) time.current += dt;
+    blend.current = still.current ? (garage ? 1 : 0) : THREE.MathUtils.damp(blend.current, garage ? 1 : 0, 3, dt);
+    const t = time.current;
+    const k = blend.current;
     const p = game.player;
-    const distance = 17 * SHIP_CLASSES[shipClass].cameraScale;
-    const angle = 0.75 + Math.sin(time.current * 0.12) * 0.35;
-    offset.set(Math.sin(angle) * distance, distance * (0.2 + Math.sin(time.current * 0.09) * 0.06), Math.cos(angle) * distance);
+    const cls = SHIP_CLASSES[shipClass];
+    const aspect = size.width / size.height;
+    const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const scale = size.width >= 1600 && size.height >= 900 ? 1.25 : 1;
+    const panel = size.width > 640 ? Math.min(600 * scale, size.width * 0.64) / size.width : 0;
+    const side = size.width > 640 ? THREE.MathUtils.clamp((470 * scale) / size.width, 0.42, 0.55) : 0;
+    const room = Math.min((1 - panel) * aspect, 0.95);
+    const distance = THREE.MathUtils.lerp(17 * cls.cameraScale, (cls.hitRadius * GARAGE_FILL) / (tan * room), k);
+    const angle = THREE.MathUtils.lerp(0.75 + Math.sin(t * 0.12) * 0.35, 0.75 + (still.current ? 0 : t * GARAGE_SPIN), k);
+    const lift = THREE.MathUtils.lerp(0.2 + Math.sin(t * 0.09) * 0.06, 0.5 + Math.sin(t * 0.23) * 0.22, k);
+    offset.set(Math.sin(angle) * Math.cos(lift), Math.sin(lift), Math.cos(angle) * Math.cos(lift)).multiplyScalar(distance);
     camera.position.copy(p.position).add(offset.applyQuaternion(p.quaternion));
     camera.up.set(0, 1, 0);
     camera.lookAt(p.position);
-    const halfWidth = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * distance * (size.width / size.height);
+    const halfWidth = tan * distance * aspect;
     right.set(1, 0, 0).applyQuaternion(camera.quaternion);
-    target.copy(p.position).addScaledVector(right, size.width > 800 ? -halfWidth * 0.42 : 0);
+    const shift = THREE.MathUtils.lerp(side, panel, k);
+    target.copy(p.position).addScaledVector(right, -halfWidth * shift);
     camera.lookAt(target);
     camera.updateMatrixWorld();
   }, 0.5);

@@ -3,8 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { buildTurret, CAPITAL_BUILDERS } from './models/capitals.mjs';
-import { FIGHTER_BUILDERS } from './models/fighters.mjs';
-import { SPECIAL_BUILDERS } from './models/specials.mjs';
+import { buildBomber } from './models/fighters.mjs';
+import { JET_BUILDERS, LOD_BUILDERS } from './models/jets.mjs';
 import { exportMaterials, Kit, THREE } from './models/kit.mjs';
 
 globalThis.FileReader = class {
@@ -27,13 +27,15 @@ const outDir = path.join(root, process.env.MODEL_OUT || 'public/models');
 fs.mkdirSync(outDir, { recursive: true });
 Kit.debug = process.argv.includes('--debug');
 
-const FIGHTER_MATERIALS = {
+const SHIP_MATERIALS = {
+  hull: { color: '#8b9198', roughness: 0.6, metalness: 0.3 },
   fuselage: { color: '#cfcbc2', roughness: 0.55, metalness: 0.35 },
   wing: { color: '#cfcbc2', roughness: 0.55, metalness: 0.35 },
   fin: { color: '#cfcbc2', roughness: 0.55, metalness: 0.35 },
   nacelle: { color: '#6b7079', roughness: 0.5, metalness: 0.45 },
   secondary: { color: '#6b7079', roughness: 0.6, metalness: 0.5 },
   dark: { color: '#1c1f24', roughness: 0.5, metalness: 0.6 },
+  seam: { color: '#15181c', roughness: 0.8, metalness: 0.2 },
   accent: { color: '#b4532e', roughness: 0.5, metalness: 0.2 },
   metal: { color: '#5c5f66', roughness: 0.28, metalness: 0.95 },
   glass: { color: '#0e1c26', roughness: 0.05, metalness: 0.3 },
@@ -50,14 +52,16 @@ async function writeGlb(object, file) {
   return fs.statSync(path.join(outDir, file)).size;
 }
 
+const SHIP_BUILDERS = { ...JET_BUILDERS, bomber: buildBomber };
 const layout = { ships: {}, capitals: {} };
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
 
-for (const [id, build] of Object.entries({ ...FIGHTER_BUILDERS, ...SPECIAL_BUILDERS })) {
+for (const [id, build] of Object.entries(SHIP_BUILDERS)) {
   if (only && only !== id) continue;
   const kit = build();
-  const { root: model, tris } = kit.build(exportMaterials(FIGHTER_MATERIALS), id);
+  const { root: model, tris } = kit.build(exportMaterials(SHIP_MATERIALS), id);
   const bytes = await writeGlb(model, `${id}.glb`);
+  if (LOD_BUILDERS[id]) await writeGlb(LOD_BUILDERS[id]().build(exportMaterials(SHIP_MATERIALS), id).root, `${id}-lod.glb`);
   layout.ships[id] = kit.layout();
   console.log(id, 'tris', Math.round(tris), 'kb', Math.round(bytes / 1024), 'hitBoxes', layout.ships[id].hit.length, 'muzzles', layout.ships[id].muzzles.length, 'engines', layout.ships[id].engines.length);
 }
@@ -104,7 +108,8 @@ for (const [id, build] of Object.entries(CAPITAL_BUILDERS)) {
 
 const layoutFile = path.join(root, 'scripts', 'models', 'layout.json');
 const previous = fs.existsSync(layoutFile) ? JSON.parse(fs.readFileSync(layoutFile, 'utf8')) : { ships: {}, capitals: {} };
-const merged = { ships: { ...previous.ships, ...layout.ships }, capitals: { ...previous.capitals, ...layout.capitals } };
+const known = Object.fromEntries(Object.entries({ ...previous.ships, ...layout.ships }).filter(([id]) => SHIP_BUILDERS[id]));
+const merged = { ships: known, capitals: { ...previous.capitals, ...layout.capitals } };
 fs.writeFileSync(layoutFile, JSON.stringify(merged));
 fs.writeFileSync(
   path.join(root, 'app', 'components', 'modelLayout.js'),

@@ -425,6 +425,7 @@ export class Kit {
       muzzles: this.markers.filter((m) => m.name === 'muzzle').map((m) => m.position),
       engines: this.markers.filter((m) => m.name === 'engine').map((m) => m.position),
       wingtips: this.markers.filter((m) => m.name === 'wingtip').map((m) => m.position),
+      pylons: this.markers.filter((m) => m.name === 'pylon').map((m) => m.position),
       drop: (this.markers.find((m) => m.name === 'drop') || { position: [0, -1, -1] }).position,
       hit: this.hitBoxes.map((b) => [...b.min.toArray(), ...b.max.toArray()].map(round)),
       ...extra,

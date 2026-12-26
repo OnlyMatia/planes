@@ -1,14 +1,13 @@
 'use client';
 
-import { BackItem, PanelTitle } from './MenuParts.jsx';
+import { BackItem } from './MenuParts.jsx';
 import { focusOnHover } from './menuNav.js';
 import { MODE_ORDER, MODES } from './modes.js';
 
 export default function ModePanel({ mode, onMode, onBack }) {
   return (
     <>
-      <PanelTitle>Način igre</PanelTitle>
-      <div role="radiogroup" aria-label="Način igre" className="flex flex-col gap-3">
+      <div role="radiogroup" aria-label="Game mode" className="flex flex-col gap-3">
         {MODE_ORDER.map((id) => {
           const active = id === mode;
           return (
@@ -27,7 +26,7 @@ export default function ModePanel({ mode, onMode, onBack }) {
             >
               <span className="flex items-baseline justify-between text-xl font-bold">
                 {MODES[id].name}
-                {active && <span className="text-base font-normal">Odabrano</span>}
+                {active && <span className="text-base font-normal">Selected</span>}
               </span>
               <span className="mt-1 block text-base leading-snug">{MODES[id].description}</span>
             </button>

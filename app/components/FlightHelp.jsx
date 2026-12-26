@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { controlsFor } from './ControlsPanel.jsx';
+import { useControls } from './ControlsPanel.jsx';
+import { THEME } from './MenuParts.jsx';
 
 export default function FlightHelp({ playing, shipClass }) {
   const [gone, setGone] = useState(false);
+  const { brief } = useControls(shipClass);
 
   useEffect(() => {
     if (!playing || gone) return;
@@ -16,10 +18,11 @@ export default function FlightHelp({ playing, shipClass }) {
   return (
     <div
       aria-hidden={gone}
-      className={`pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap gap-x-4 gap-y-0.5 bg-linear-to-t from-black/55 to-transparent px-4 pt-8 pb-3 text-xs text-white/90 transition-opacity duration-1000 ${gone ? 'opacity-0' : ''}`}
+      style={{ fontFamily: THEME.fontFamily }}
+      className={`pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap justify-center gap-x-4 bg-linear-to-t from-black/70 to-transparent px-4 pt-6 pb-1 text-[13px] leading-4 text-white transition-opacity duration-1000 ${gone ? 'opacity-0' : ''}`}
     >
-      {controlsFor(shipClass).map(([key, , label]) => (
-        <span key={key}>
+      {brief.map(([key, label]) => (
+        <span key={key} className="whitespace-nowrap">
           <b>{key}</b> {label}
         </span>
       ))}

@@ -2,9 +2,9 @@ import { enemyCapital, ownCapital } from './capitals.js';
 import { game } from './game.js';
 
 export const POSTURES = {
-  attack: { name: 'NAPAD', split: [0.5, 0.3] },
-  balanced: { name: 'RAVNOTEŽA', split: [1 / 3, 1 / 3] },
-  defense: { name: 'OBRANA', split: [0.2, 0.3] },
+  attack: { name: 'Attack', split: [0.5, 0.3] },
+  balanced: { name: 'Balanced', split: [1 / 3, 1 / 3] },
+  defense: { name: 'Defense', split: [0.2, 0.3] },
 };
 
 export const tactics = { teams: {} };

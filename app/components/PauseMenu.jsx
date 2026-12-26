@@ -1,14 +1,19 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { Coins } from './CoinBalance.jsx';
 import ControlsPanel from './ControlsPanel.jsx';
+import { game } from './game.js';
 import { useMenuBack } from './menuNav.js';
 import { ConfirmPanel, MenuShell, NavItem, Warning } from './MenuParts.jsx';
 import SettingsPanel from './SettingsPanel.jsx';
 
-export default function PauseMenu({ mode, shipClass, onResume, onRestart, onMainMenu, onExit, warning, backRef }) {
+const WIDTH = { settings: '38rem', controls: '50rem' };
+
+export default function PauseMenu({ shipClass, onResume, onRestart, onMainMenu, onExit, warning, backRef }) {
   const [view, setView] = useState('root');
   const [origin, setOrigin] = useState('resume');
+  const [earned] = useState(() => game.earned || 0);
 
   const open = (id) => {
     setOrigin(id);
@@ -22,40 +27,43 @@ export default function PauseMenu({ mode, shipClass, onResume, onRestart, onMain
   }, [view]);
   useMenuBack(backRef, onEscape);
 
-  const lost = 'Bitka u tijeku bit će izgubljena.';
   const confirms = {
-    restart: { title: 'Pokrenuti bitku ispočetka?', confirm: 'Pokreni ponovno', onConfirm: onRestart },
-    main: { title: 'Napustiti bitku?', confirm: 'Glavni izbornik', onConfirm: onMainMenu },
-    exit: { title: 'Izaći iz igre?', confirm: 'Izađi', onConfirm: onExit },
+    restart: { title: 'Restart the battle?', confirm: 'Restart battle', onConfirm: onRestart },
+    main: { title: 'Leave the battle?', confirm: 'Main menu', onConfirm: onMainMenu },
+    exit: { title: 'Exit the game?', confirm: 'Exit game', onConfirm: onExit },
   };
+  const titles = { root: 'Paused', settings: 'Settings', controls: 'Controls' };
   const item = (id) => ({ autoFocus: origin === id, onClick: () => open(id) });
 
   return (
     <MenuShell
-      mode={mode}
       view={view}
-      wide={view === 'settings' || view === 'controls'}
-      footer={view === 'root' ? 'Strelice za kretanje, Enter za odabir, Esc za nastavak' : null}
+      title={titles[view] || confirms[view]?.title}
+      width={WIDTH[view]}
+      footer={view === 'root' ? 'Arrow keys to move, Enter to choose, Esc to resume' : undefined}
     >
       {view === 'root' && (
         <>
-          <h2 className="mb-6 text-7xl leading-none font-bold">Pauza</h2>
+          <p className="mb-4 flex items-baseline gap-2 text-lg">
+            Earned this battle
+            <Coins amount={earned} className="font-bold" />
+          </p>
           <Warning>{warning}</Warning>
-          <nav aria-label="Pauza">
+          <nav aria-label="Pause menu">
             <NavItem primary autoFocus={origin === 'resume'} onClick={onResume}>
-              Nastavi
+              Resume
             </NavItem>
-            <NavItem {...item('settings')}>Postavke</NavItem>
-            <NavItem {...item('controls')}>Upravljanje</NavItem>
-            <NavItem {...item('restart')}>Ponovno pokreni bitku</NavItem>
-            <NavItem {...item('main')}>Glavni izbornik</NavItem>
-            <NavItem {...item('exit')}>Izlaz iz igre</NavItem>
+            <NavItem {...item('settings')}>Settings</NavItem>
+            <NavItem {...item('controls')}>Controls</NavItem>
+            <NavItem {...item('restart')}>Restart battle</NavItem>
+            <NavItem {...item('main')}>Main menu</NavItem>
+            <NavItem {...item('exit')}>Exit game</NavItem>
           </nav>
         </>
       )}
       {view === 'settings' && <SettingsPanel onBack={back} />}
       {view === 'controls' && <ControlsPanel shipClass={shipClass} onBack={back} />}
-      {confirms[view] && <ConfirmPanel text={lost} onCancel={back} {...confirms[view]} />}
+      {confirms[view] && <ConfirmPanel text="This battle will end. You keep the coins you earned." onCancel={back} {...confirms[view]} />}
     </MenuShell>
   );
 }

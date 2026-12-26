@@ -6,8 +6,6 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { clearBolts } from './bolts.js';
 import { CAPITAL_MODEL_URLS, TURRET_MODEL_URLS } from './capitalModel.js';
 import Capitals from './Capitals.jsx';
-import Charges from './Charges.jsx';
-import { charges } from './charges.js';
 import Effects from './Effects.jsx';
 import Enemies from './Enemies.jsx';
 import ExitScreen from './ExitScreen.jsx';
@@ -25,6 +23,10 @@ import Lightning from './Lightning.jsx';
 import MainMenu from './MainMenu.jsx';
 import { FrozenRefresh, MenuCamera } from './MenuCamera.jsx';
 import Missiles from './Missiles.jsx';
+import { clearOrdnance } from './ordnance.js';
+import Ordnance from './Ordnance.jsx';
+import { countMatch, earn, loadProfile, selectJet } from './profile.js';
+import { useProfile } from './useProfile.js';
 import { clearMissiles, lock as missileLock, missiles } from './missiles.js';
 import PauseMenu from './PauseMenu.jsx';
 import ResultScreen from './ResultScreen.jsx';
@@ -60,7 +62,7 @@ function CameraSetup({ mode }) {
   return null;
 }
 
-function World({ mode, shipClass, quality }) {
+function World({ mode, shipClass, quality, previewPaint }) {
   const fleet = mode === 'fleet';
   return (
     <>
@@ -71,13 +73,13 @@ function World({ mode, shipClass, quality }) {
       <Suspense fallback={null}>
         {fleet && <Capitals />}
         {!fleet && <Terrain />}
-        <Ship classId={shipClass} mode={mode} />
+        <Ship classId={shipClass} mode={mode} previewPaint={previewPaint} />
         <Enemies mode={mode} />
       </Suspense>
       <Lasers />
       <Missiles />
       <Flares />
-      <Charges />
+      <Ordnance />
       <Explosions />
       <DamageSmoke />
       <HudSync />
@@ -91,7 +93,7 @@ function resetAll(mode) {
   resetGame(mode);
   clearBolts();
   for (const m of missiles) m.active = false;
-  for (const c of charges) c.active = false;
+  clearOrdnance();
   for (const x of explosions) x.active = false;
   for (const f of flashes) f.intensity = 0;
   atmosphere.flash = 0;
@@ -111,7 +113,11 @@ export default function SkyScene() {
   const [mode, setMode] = useState('ffa');
   const [matchKey, setMatchKey] = useState(0);
   const [lockFailed, setLockFailed] = useState(false);
-  const [shipClass, setShipClass] = useState('fighter');
+  const shipClass = useProfile().selected;
+  const [preview, setPreview] = useState(null);
+  const [garage, setGarage] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [menuView, setMenuView] = useState('root');
   const [result, setResult] = useState(null);
   const quality = useSetting('quality');
 
@@ -142,10 +148,15 @@ export default function SkyScene() {
     (nextMode) => {
       resetAll(nextMode);
       game.onResult = (r) => {
-        setResult({ outcome: r, kills: game.kills });
+        countMatch(r);
+        setResult({ outcome: r, kills: game.kills, coins: game.earned });
         changePhase('result');
         if (document.pointerLockElement) document.exitPointerLock();
       };
+      game.onAward = earn;
+      game.ready = false;
+      game.onReady = () => setReady(true);
+      setReady(false);
       setResult(null);
       setMatchKey((k) => k + 1);
     },
@@ -172,9 +183,15 @@ export default function SkyScene() {
 
   const mainMenu = useCallback(() => {
     setLockFailed(false);
+    setMenuView('root');
     newMatch(mode);
     changePhase('menu');
   }, [changePhase, mode, newMatch]);
+
+  const openGarage = useCallback(() => {
+    mainMenu();
+    setMenuView('garage');
+  }, [mainMenu]);
 
   const exitGame = useCallback(async () => {
     changePhase('exit');
@@ -187,7 +204,10 @@ export default function SkyScene() {
 
   useEffect(() => {
     loadSettings();
+    loadProfile();
   }, []);
+
+  const previewPaint = useCallback((classId, paint) => setPreview(paint ? { classId, paint } : null), []);
 
   useEffect(() => {
     const onChange = () => {
@@ -229,7 +249,7 @@ export default function SkyScene() {
   }, [shipClass]);
 
   useEffect(() => {
-    game.paused = phase !== 'playing';
+    game.paused = phase !== 'playing' || !ready;
     if (phase === 'playing') {
       initAudio();
       return;
@@ -237,12 +257,12 @@ export default function SkyScene() {
     game.input.firing = false;
     updateEngine(0, false, false);
     if (phase !== 'result') suspendAudio();
-  }, [phase]);
+  }, [phase, ready]);
 
   const playing = phase === 'playing';
   const frozen = phase === 'pause' || phase === 'result' || phase === 'exit';
   const maxDpr = QUALITY[quality].dpr;
-  const warning = lockFailed ? 'Preglednik nije zaključao miš. Pričekaj trenutak i pokušaj ponovno.' : null;
+  const warning = lockFailed ? 'The browser did not capture the mouse. Wait a moment and try again.' : null;
 
   return (
     <div ref={container} className={`relative h-full w-full ${playing ? 'cursor-none' : 'cursor-default'}`}>
@@ -254,21 +274,25 @@ export default function SkyScene() {
         gl={{ antialias: false, stencil: false, powerPreference: 'high-performance' }}
         camera={{ fov: 60, near: 0.5, far: 12000, position: [0, 60, -12] }}
       >
-        <World key={`${mode}-${matchKey}`} mode={mode} shipClass={shipClass} quality={quality} />
+        <World key={`${mode}-${matchKey}`} mode={mode} shipClass={shipClass} quality={quality} previewPaint={preview && preview.classId === shipClass ? preview.paint : null} />
         <PerfGovernor quality={quality} />
-        <MenuCamera active={phase === 'menu'} shipClass={shipClass} />
+        <MenuCamera active={phase === 'menu'} shipClass={shipClass} garage={garage} />
         <FrozenRefresh frozen={frozen} quality={quality} />
       </Canvas>
       <div className={playing ? '' : 'invisible opacity-0'}>
         <Hud key={`hud-${mode}-${matchKey}`} mode={mode} />
       </div>
-      <FlightHelp key={`help-${matchKey}`} playing={playing} shipClass={shipClass} />
+      <FlightHelp key={`help-${matchKey}`} playing={playing && ready} shipClass={shipClass} />
+      {playing && !ready && <p role="status" className="absolute inset-0 grid place-items-center bg-[#0b131a] text-2xl font-bold text-white">Loading</p>}
       {phase === 'menu' && (
         <MainMenu
           mode={mode}
           onMode={chooseMode}
           shipClass={shipClass}
-          onShip={setShipClass}
+          onShip={selectJet}
+          initialView={menuView}
+          onPreviewPaint={previewPaint}
+          onGarageView={setGarage}
           onPlay={lock}
           onExit={exitGame}
           warning={warning}
@@ -288,7 +312,7 @@ export default function SkyScene() {
         />
       )}
       {phase === 'result' && result && (
-        <ResultScreen mode={mode} result={result.outcome} kills={result.kills} onAgain={restart} onMainMenu={mainMenu} />
+        <ResultScreen mode={mode} result={result.outcome} kills={result.kills} coins={result.coins} onAgain={restart} onGarage={openGarage} onMainMenu={mainMenu} />
       )}
       {phase === 'exit' && <ExitScreen mode={mode} onReturn={mainMenu} />}
     </div>

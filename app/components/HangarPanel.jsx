@@ -1,62 +1,50 @@
 'use client';
 
 import { CLASS_ORDER, SHIP_CLASSES } from './classes.js';
-import { BackItem, PanelTitle } from './MenuParts.jsx';
+import { activeCombo, MAX_LEVEL, PATTERNS, TRACKS } from './loadout.js';
+import { BackItem, NavItem, Pips, Strip } from './MenuParts.jsx';
+import { useProfile } from './useProfile.js';
 
 const STATS = [
-  ['speed', 'Brzina'],
-  ['fire', 'Vatrena moć'],
-  ['armor', 'Oklop'],
+  ['speed', 'Speed'],
+  ['agility', 'Agility'],
+  ['armor', 'Armor'],
+  ['stealth', 'Stealth'],
 ];
 
-export default function HangarPanel({ selected, onSelect, onBack }) {
-  const ship = SHIP_CLASSES[selected];
-  const onKeyDown = (e) => {
-    if (e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
-    e.preventDefault();
-    onBack();
-  };
+export default function HangarPanel({ selected, onSelect, onOpen, last, onBack }) {
+  const jet = useProfile().jets[selected];
+  const cls = SHIP_CLASSES[selected];
+  const levels = TRACKS.reduce((sum, t) => sum + jet.levels[t.id], 0);
+  const combo = activeCombo(jet);
+  const page = (id) => ({ autoFocus: last === id, onClick: () => onOpen(id) });
+
   return (
     <>
-      <PanelTitle>Hangar</PanelTitle>
-      <div role="radiogroup" aria-label="Brod" onKeyDown={onKeyDown} className="grid grid-cols-2 gap-x-3 gap-y-2">
-        {CLASS_ORDER.map((id) => {
-          const active = id === selected;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              data-nav
-              data-autofocus={active || undefined}
-              onFocus={() => onSelect(id)}
-              onClick={() => onSelect(id)}
-              className={`cursor-pointer border-2 px-3 py-1.5 text-left text-xl outline-offset-2 outline-(--mark) focus:outline-3 ${active ? 'border-(--ink) bg-(--ink) text-(--haze)' : 'border-(--ink)/40 hover:border-(--ink)'}`}
-            >
-              {SHIP_CLASSES[id].name}
-            </button>
-          );
-        })}
-      </div>
-      <p className="mt-4 text-lg leading-snug">{ship.description}</p>
-      <p className="mt-1 text-base leading-snug opacity-75">{ship.nature}</p>
+      <Strip label="Jet" options={CLASS_ORDER.map((id) => SHIP_CLASSES[id])} value={selected} onChange={onSelect} autoFocus={!last} />
+      <p className="mt-4 text-xl font-bold">{cls.role}</p>
+      <p className="mt-0.5 min-h-[2lh] max-w-md text-lg leading-snug">{cls.description}</p>
       <dl className="mt-3">
         {STATS.map(([key, label]) => (
-          <div key={key} className="flex items-center gap-4 py-1 text-lg">
-            <dt className="w-28 shrink-0">{label}</dt>
-            <dd className="flex flex-1 gap-1" aria-label={`${ship.stats[key]} od 5`}>
-              {Array.from({ length: 5 }, (_, i) => (
-                <span key={i} className={`h-3 flex-1 -skew-x-[24deg] ${i < ship.stats[key] ? 'bg-(--mark)' : 'bg-(--ink)/20'}`} />
-              ))}
+          <div key={key} className="flex items-center gap-4 py-0.5 text-lg">
+            <dt className="w-20 shrink-0">{label}</dt>
+            <dd className="flex-1">
+              <Pips value={cls.stats[key]} total={5} label={`${cls.stats[key]} out of 5`} />
             </dd>
           </div>
         ))}
-        <div className="flex gap-4 py-1 text-lg">
-          <dt className="w-28 shrink-0">Oružje</dt>
-          <dd>{ship.special === 'charge' ? 'topovi i udarni naboj' : 'topovi i rakete'}</dd>
-        </div>
       </dl>
+      <nav aria-label="Garage" className="mt-4">
+        <NavItem value={PATTERNS.find((p) => p.id === jet.paint.pattern)?.name} {...page('paint')}>
+          Paint
+        </NavItem>
+        <NavItem value={combo ? `${combo.name} combo` : 'No combo'} {...page('loadout')}>
+          Loadout
+        </NavItem>
+        <NavItem value={`${levels} of ${TRACKS.length * MAX_LEVEL} levels`} {...page('upgrades')}>
+          Upgrades
+        </NavItem>
+      </nav>
       <BackItem onBack={onBack} />
     </>
   );

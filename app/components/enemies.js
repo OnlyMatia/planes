@@ -1,17 +1,23 @@
 import * as THREE from 'three';
 import { enemyBolts, fireBolt, teamPool } from './bolts.js';
 import { enemyCapital, fireBomb, ownCapital } from './capitals.js';
-import { dropCharge } from './charges.js';
-import { SHIP_CLASSES } from './classes.js';
+import { consumeGun, resetArsenal, updateArsenal } from './arsenal.js';
+import { classFor, HEAVY_CLASS } from './classes.js';
+import { turnLimit } from './flight.js';
+import { computeFit, defaultJet } from './loadout.js';
+import { isTailing, maneuverPose, MANEUVERS, spinPose, stopMove } from './maneuvers.js';
 import { canSee } from './cloudField.js';
 import { destroyEnemy, ENEMY_BOLT_SPEED, game } from './game.js';
 import { capitalAvoidance } from './hull.js';
-import { fireEnemyMissile } from './missiles.js';
+import { fireEnemyMissile, lockTimeFor } from './missiles.js';
+import { auxUseful, useAux as triggerAux } from './ordnance.js';
 import { ARENA, FLEET } from './modes.js';
 import { playLaser } from './sfx.js';
 import { terrainHeight } from './terrain.js';
 
+const LOOKAHEAD = [1.5, 3, 4.5];
 const DEFAULT_AI = { evade: 1, weave: 1, breakRange: 1, range: 1 };
+const AI_BOLT_SCALE = 0.72;
 const ALT_MAX = 5600;
 export const arena = { center: new THREE.Vector3(), ready: false };
 
@@ -34,6 +40,7 @@ export function updateArena(dt) {
   const p = game.player;
   if (game.mode === 'fleet') return;
   if (!arena.ready) {
+    if (!game.ready) return;
     arena.center.set(p.position.x, 0, p.position.z);
     arena.ready = true;
     return;
@@ -53,32 +60,53 @@ function rand(min, max) {
   return min + Math.random() * (max - min);
 }
 
-function randomTraits(cls, heavy) {
+function choose(options) {
+  let roll = Math.random();
+  for (const [id, share] of options) {
+    roll -= share;
+    if (roll <= 0) return id;
+  }
+  return options[0][0];
+}
+
+function randomJet(classId) {
+  const jet = defaultJet(classId);
+  jet.gun = choose([['rotary20', 0.52], ['twin12', 0.2], ['cannon30', 0.2], ['rail', 0.08]]);
+  jet.missile = choose([['heat', 0.52], ['radar', 0.3], ['swarm', 0.18]]);
+  jet.aux = choose([['none', 0.3], ['rockets', 0.22], ['mines', 0.2], ['jammer', 0.16], ['tank', 0.12]]);
+  jet.plating = choose([['standard', 0.7], ['stripped', 0.16], ['titanium', 0.14]]);
+  for (const key of Object.keys(jet.levels)) jet.levels[key] = Math.floor(Math.random() * 3);
+  return jet;
+}
+
+function randomTraits(cls, fit, heavy) {
   if (heavy) {
-    return { speed: rand(100, 115), turn: 0.75, accuracy: 0, burst: 0, cooldown: 99, weave: 0.1, weaveFreq: 0.4, breakRange: 0, sight: 0, jinkEvery: 99 };
+    return { speed: rand(100, 115), turn: 0.75, accuracy: 0, burst: 0, cooldown: 99, weave: 0.1, weaveFreq: 0.4, breakRange: 0, sight: 0, jinkEvery: 99, skill: 1, gap: 1 };
   }
   const ai = cls.ai || DEFAULT_AI;
-  const fast = cls.speed / 70;
-  const rate = cls.fireInterval / 0.11;
+  const gap = Math.max(0.09, fit.gun.interval);
   return {
-    speed: rand(0.85, 1.25) * cls.speed * 1.25,
-    turn: rand(0.75, 1.15) * cls.turn * 0.6,
+    speed: rand(0.88, 1.2) * fit.speed,
+    turn: fit.turn,
+    skill: rand(0.72, 0.98),
     accuracy: rand(2.5, 8),
-    burst: 1 + Math.floor(Math.random() * (rate < 0.8 ? 6 : 4)),
-    cooldown: (rand(0.6, 2) * Math.min(1.4, rate)) / Math.max(0.8, fast * 0.9),
+    gap,
+    burst: Math.max(1, Math.round((rand(1, 5) * 0.2) / gap)),
+    cooldown: rand(0.7, 2),
     weave: rand(0.08, 0.35) * ai.weave,
     weaveFreq: rand(0.3, 1.4),
-    breakRange: rand(60, 180) * ai.breakRange,
-    range: ai.range,
+    breakRange: rand(90, 220) * ai.breakRange,
+    range: ai.range * (fit.gun.speed > 1500 ? 1.4 : 1),
     evade: ai.evade,
-    sight: game.mode === 'fleet' ? rand(2200, 3200) : rand(2400, 3800),
+    sight: game.mode === 'fleet' ? rand(2200, 3200) : rand(2600, 4200),
     jinkEvery: rand(1.5, 5),
   };
 }
 
-export function createEnemy(id, classId = 'fighter', spec = null, { team = 100 + id, role = 'fighter' } = {}) {
-  const cls = SHIP_CLASSES[classId] || SHIP_CLASSES.fighter;
+export function createEnemy(id, classId = 'f35', spec = null, { team = 100 + id, role = 'fighter' } = {}) {
   const heavy = role === 'heavy';
+  const cls = heavy ? HEAVY_CLASS : classFor(classId);
+  const fit = computeFit(cls.id, heavy ? undefined : randomJet(cls.id));
   return {
     id,
     kind: 'ship',
@@ -86,7 +114,10 @@ export function createEnemy(id, classId = 'fighter', spec = null, { team = 100 +
     team,
     cls,
     spec,
-    armor: heavy ? SHIP_CLASSES.gunship.armor * 10 : cls.armor,
+    fit,
+    ammo: null,
+    pylons: spec ? spec.pylons : null,
+    armor: fit.armor,
     hitRadius: heavy ? 26 : cls.hitRadius,
     hit: spec ? spec.hit : null,
     hitQuat: new THREE.Quaternion(),
@@ -96,9 +127,16 @@ export function createEnemy(id, classId = 'fighter', spec = null, { team = 100 +
     respawnAt: heavy ? 20 + Math.random() * 10 : (game.mode === 'fleet' ? 0.5 : 1.5) + id * (game.mode === 'fleet' ? 0.25 : 0.7),
     position: new THREE.Vector3(),
     velocity: new THREE.Vector3(),
+    forward: new THREE.Vector3(0, 0, 1),
     quaternion: new THREE.Quaternion(),
     roll: 0,
-    traits: randomTraits(cls, heavy),
+    pose: { pitch: 0, yaw: 0, roll: 0 },
+    maneuver: null,
+    moveAt: 0,
+    moveSide: 1,
+    nextMove: 0,
+    blindUntil: 0,
+    traits: randomTraits(cls, fit, heavy),
     target: null,
     targetVisible: false,
     nextThink: 0,
@@ -116,7 +154,7 @@ export function createEnemy(id, classId = 'fighter', spec = null, { team = 100 +
     jinkUntil: 0,
     nextJink: 0,
     nextShot: 0,
-    nextCharge: 0,
+    nextAux: 0,
     nextMissile: 10 + Math.random() * 20,
     lockTime: 0,
     speed: 0,
@@ -222,8 +260,18 @@ export function spawnEnemy(enemy) {
     desired.z += rand(-0.6, 0.6);
   }
   faceDirection(enemy.quaternion, enemy.position, desired.normalize());
-  enemy.traits = randomTraits(enemy.cls, enemy.role === 'heavy');
-  enemy.nextCharge = game.time + rand(4, 8);
+  const heavy = enemy.role === 'heavy';
+  enemy.fit = computeFit(enemy.cls.id, heavy ? undefined : randomJet(enemy.cls.id));
+  enemy.armor = enemy.fit.armor;
+  enemy.traits = randomTraits(enemy.cls, enemy.fit, heavy);
+  resetArsenal(enemy);
+  enemy.nextAux = game.time + rand(5, 10);
+  enemy.nextMove = game.time + rand(4, 12);
+  enemy.maneuver = null;
+  enemy.blindUntil = 0;
+  enemy.pose.pitch = 0;
+  enemy.pose.yaw = 0;
+  enemy.pose.roll = 0;
   enemy.alive = true;
   enemy.health = 1;
   enemy.lastHit = -10;
@@ -305,6 +353,7 @@ function think(enemy) {
   visitCandidates(enemy, (c) => {
     const d = enemy.position.distanceTo(c.position);
     let sight = c.kind === 'player' ? enemy.traits.sight * (0.55 + 0.75 * game.player.boost) : enemy.traits.sight;
+    if (c.fit) sight *= c.fit.stealth;
     if (c.role === 'heavy') sight *= 1.6;
     if (enemy.duty === 'attack' && c.kind === 'turret') sight = 11000;
     if (enemy.duty === 'defend' && c.role === 'heavy') sight = 7000;
@@ -328,22 +377,92 @@ function targetAlive(c) {
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const rollQuat = new THREE.Quaternion();
+const X_AXIS = new THREE.Vector3(1, 0, 0);
 
-function syncHitFrame(enemy) {
-  rollQuat.setFromAxisAngle(Z_AXIS, enemy.roll);
-  enemy.hitQuat.copy(enemy.quaternion).multiply(rollQuat);
+export function visualFrame(enemy, out) {
+  const pose = enemy.pose;
+  out.copy(enemy.quaternion);
+  if (pose.yaw) out.multiply(rollQuat.setFromAxisAngle(UP, pose.yaw));
+  if (pose.pitch) out.multiply(rollQuat.setFromAxisAngle(X_AXIS, pose.pitch));
+  return out.multiply(rollQuat.setFromAxisAngle(Z_AXIS, enemy.roll + pose.roll));
 }
 
 function steer(enemy, dt, turnRate) {
   desired.normalize();
   faceDirection(targetQuat, enemy.position, desired);
-  enemy.quaternion.rotateTowards(targetQuat, turnRate * dt);
+  const heavy = enemy.role === 'heavy';
+  const speed = heavy ? enemy.traits.speed : enemy.speed;
+  const limit = heavy ? turnRate : Math.min(turnRate, turnLimit(enemy.fit, speed) * enemy.traits.skill);
+  enemy.quaternion.rotateTowards(targetQuat, limit * dt);
   forward.set(0, 0, 1).applyQuaternion(enemy.quaternion);
+  enemy.forward.copy(forward);
   right.set(-1, 0, 0).applyQuaternion(enemy.quaternion);
-  enemy.roll = THREE.MathUtils.damp(enemy.roll, THREE.MathUtils.clamp(desired.dot(right) * 2.4, -1.2, 1.2), 3, dt);
-  enemy.velocity.copy(forward).multiplyScalar(enemy.role === 'heavy' ? enemy.traits.speed : enemy.speed);
+  enemy.roll = THREE.MathUtils.damp(enemy.roll, THREE.MathUtils.clamp(desired.dot(right) * 2.6, -1.25, 1.25), 3, dt);
+  enemy.velocity.copy(forward).multiplyScalar(speed);
   enemy.position.addScaledVector(enemy.velocity, dt);
-  syncHitFrame(enemy);
+  visualFrame(enemy, enemy.hitQuat);
+}
+
+export function shakePursuers(body, chance) {
+  for (const e of game.enemies) {
+    if (!e.alive || e.target !== body || e.role === 'heavy' || !isTailing(e, body)) continue;
+    if (Math.random() > chance) continue;
+    e.blindUntil = game.time + rand(1.6, 3);
+    e.target = null;
+    e.targetVisible = false;
+    e.lockTime = 0;
+    e.mode = 'wander';
+    pickWaypoint(e);
+  }
+}
+
+function pursuerOf(enemy) {
+  const p = game.player;
+  if (!p.dead && p.team !== enemy.team && isTailing(p, enemy, 500)) {
+    toTarget.subVectors(enemy.position, p.position).normalize();
+    if (toTarget.dot(p.forward) > 0.9) return p;
+  }
+  for (const e of game.enemies) if (e.alive && e.target === enemy && isTailing(e, enemy, 420)) return e;
+  return null;
+}
+
+function startEnemyMove(enemy, id) {
+  enemy.maneuver = id;
+  enemy.moveAt = game.time;
+  enemy.moveSide = Math.random() < 0.5 ? -1 : 1;
+  enemy.nextMove = game.time + rand(13, 26);
+  shakePursuers(enemy, id === 'break' ? 0.3 : 0.7);
+}
+
+function runMove(enemy, dt) {
+  const id = enemy.maneuver;
+  const m = MANEUVERS[id];
+  const elapsed = game.time - enemy.moveAt;
+  const length = id === 'spin' ? 3 : m.time;
+  if (elapsed >= length) {
+    enemy.maneuver = null;
+    enemy.pose.pitch = 0;
+    enemy.pose.yaw = 0;
+    enemy.pose.roll = 0;
+    return;
+  }
+  if (id === 'spin') spinPose(elapsed, enemy.moveSide, Math.min(1, (length - elapsed) / 0.8), enemy.pose);
+  else maneuverPose(id, elapsed, enemy.moveSide, enemy.pose);
+  if (id === 'spin') enemy.pose.yaw *= Math.min(1, (length - elapsed) / 0.5);
+  if (m.brake) enemy.speed += (enemy.fit.speed * m.floor - enemy.speed) * Math.min(1, m.brake * dt);
+}
+
+function considerMove(enemy, clearance) {
+  const t = game.time;
+  if (enemy.maneuver || t < enemy.nextMove) return;
+  enemy.nextMove = t + 0.5;
+  if (!pursuerOf(enemy) || clearance < 700) return;
+  const roll = Math.random();
+  const stop = stopMove(enemy.cls);
+  if (roll < 0.45 || !stop) startEnemyMove(enemy, 'break');
+  else if (roll < 0.75) startEnemyMove(enemy, stop);
+  else if (roll < 0.88 && enemy.cls.maneuvers.includes('kulbit')) startEnemyMove(enemy, 'kulbit');
+  else startEnemyMove(enemy, 'spin');
 }
 
 function updateHeavy(enemy, dt) {
@@ -419,7 +538,8 @@ export function updateEnemy(enemy, dt) {
     enemy.targetVisible = false;
     if (enemy.mode === 'hunt') enemy.mode = 'wander';
   }
-  if (t >= enemy.nextThink) think(enemy);
+  updateArsenal(enemy, dt);
+  if (t >= enemy.nextThink && t >= enemy.blindUntil) think(enemy);
 
   forward.set(0, 0, 1).applyQuaternion(enemy.quaternion);
   right.set(-1, 0, 0).applyQuaternion(enemy.quaternion);
@@ -459,7 +579,13 @@ export function updateEnemy(enemy, dt) {
 
   const wantBoost = enemy.mode === 'evade' ? 1 : enemy.mode === 'hunt' && distance > (enemy.target && (enemy.target.role === 'heavy' || enemy.target.kind === 'turret') ? 2400 : 1100) ? 0.7 : 0;
   enemy.boost = THREE.MathUtils.damp(enemy.boost, wantBoost, 2, dt);
-  enemy.speed = THREE.MathUtils.damp(enemy.speed, THREE.MathUtils.lerp(tr.speed, game.mode === 'fleet' ? tr.speed : Math.max(tr.speed, enemy.cls.boost * 0.82), enemy.boost), 1.5, dt);
+  if (enemy.maneuver) {
+    enemy.boost = 0;
+    runMove(enemy, dt);
+  } else {
+    const top = game.mode === 'fleet' ? tr.speed : Math.max(tr.speed, enemy.fit.boost * 0.8);
+    enemy.speed = THREE.MathUtils.damp(enemy.speed, THREE.MathUtils.lerp(tr.speed, top, enemy.boost), 0.8, dt);
+  }
 
   const bigTarget = enemy.mode === 'hunt' && enemy.target && (enemy.target.kind === 'turret' || enemy.target.role === 'heavy');
   const steady = bigTarget && distance < 1600;
@@ -488,24 +614,31 @@ export function updateEnemy(enemy, dt) {
     if (d < min) desired.add(away.subVectors(enemy.position, other.position).normalize().multiplyScalar((min - d) / 15));
   }
 
+  let clearance = Infinity;
   if (game.mode === 'fleet') {
     capitalAvoidance(enemy.position, enemy.velocity, desired, 2.5, 160);
   } else {
     const ep = enemy.position;
-    const ground = Math.max(terrainHeight(ep.x, ep.z), terrainHeight(ep.x + enemy.velocity.x * 2.5, ep.z + enemy.velocity.z * 2.5));
-    const clearance = ep.y - ground;
-    if (clearance < 2) {
+    const v = enemy.velocity;
+    const here = ep.y - terrainHeight(ep.x, ep.z);
+    if (here < 2) {
       destroyEnemy(enemy, null);
       return;
     }
-    if (clearance < 450) desired.y += Math.min((450 - clearance) / 140, 3);
+    clearance = here;
+    for (const ahead of LOOKAHEAD) {
+      const y = ep.y + Math.min(0, v.y) * ahead;
+      clearance = Math.min(clearance, y - terrainHeight(ep.x + v.x * ahead, ep.z + v.z * ahead));
+    }
+    if (clearance < 480) desired.y += Math.min((480 - clearance) / 130, 4);
     if (ep.y > ALT_MAX) desired.y -= 0.6;
   }
+  considerMove(enemy, clearance);
   steer(enemy, dt, tr.turn);
 
-  const tracking = enemy.mode === 'hunt' && enemy.targetVisible && enemy.cls.special === 'missile' && distance > 350 && distance < 1500 && forward.dot(toTarget) > 0.95;
+  const tracking = enemy.mode === 'hunt' && enemy.targetVisible && enemy.ammo && enemy.ammo.missiles > 0 && !enemy.maneuver && distance > 350 && distance < Math.min(2000, enemy.fit.missile.range) && forward.dot(toTarget) > 0.95;
   enemy.lockTime = tracking ? enemy.lockTime + dt : 0;
-  if (enemy.lockTime > 2 && t > enemy.nextMissile) {
+  if (enemy.lockTime > lockTimeFor(enemy, enemy.target) && t > enemy.nextMissile) {
     const fired = fireEnemyMissile(enemy, enemy.target);
     enemy.nextMissile = t + (fired ? rand(16, 32) : rand(2, 4));
     enemy.lockTime = 0;
@@ -515,10 +648,13 @@ export function updateEnemy(enemy, dt) {
     enemy.mode === 'hunt' &&
     enemy.target &&
     enemy.targetVisible &&
+    !enemy.maneuver &&
     distance < (bigTarget ? 1500 : 1000) * tr.range &&
     forward.dot(toTarget) > (bigTarget ? 0.94 : 0.965) &&
-    t > enemy.nextShot
+    t > enemy.nextShot &&
+    consumeGun(enemy)
   ) {
+    const gunSpeed = enemy.fit.gun.speed * AI_BOLT_SCALE;
     const muzzles = enemy.spec ? enemy.spec.muzzles : null;
     if (muzzles && muzzles.length) {
       enemy.gun = (enemy.gun + 1) % muzzles.length;
@@ -526,27 +662,27 @@ export function updateEnemy(enemy, dt) {
     } else {
       origin.copy(enemy.position);
     }
-    aim.copy(enemy.target.position).addScaledVector(enemy.target.velocity, distance / ENEMY_BOLT_SPEED);
+    aim.copy(enemy.target.position).addScaledVector(enemy.target.velocity, distance / gunSpeed);
     aim.x += (Math.random() - 0.5) * tr.accuracy;
     aim.y += (Math.random() - 0.5) * tr.accuracy;
     aim.z += (Math.random() - 0.5) * tr.accuracy;
     shot.subVectors(aim, origin).normalize();
     const pool = game.mode === 'fleet' ? teamPool(enemy.team) : enemyBolts;
-    fireBolt(pool, origin, shot, ENEMY_BOLT_SPEED, 4, enemy.id, enemy.cls.laserDamage, enemy.cls.boltSize, enemy.team);
-    playLaser(true, origin, enemy.cls.boltSize);
+    fireBolt(pool, origin, shot, gunSpeed, 3, enemy.id, enemy.fit.gun.damage, enemy.fit.gun.size, enemy.team);
+    playLaser(true, origin, enemy.fit.gun.size, enemy.fit.gun.id);
     if (enemy.burstLeft > 0) {
       enemy.burstLeft -= 1;
-      enemy.nextShot = t + 0.16;
+      enemy.nextShot = t + tr.gap;
     } else {
       enemy.burstLeft = tr.burst - 1 + (bigTarget ? 2 : 0);
       enemy.nextShot = t + tr.cooldown * rand(0.7, 1.3) * (bigTarget ? 0.5 : 1);
     }
   }
 
-  if (enemy.cls.special === 'charge' && enemy.target && distance < 320 && forward.dot(toTarget) < -0.2 && t > enemy.nextCharge) {
-    enemy.nextCharge = t + rand(6, 10);
-    const drop = enemy.spec ? enemy.spec.drop : null;
-    origin.copy(drop || desired.set(0, -1, -1)).applyQuaternion(enemy.quaternion).add(enemy.position);
-    dropCharge(origin, enemy.velocity, enemy.id, enemy.team);
+  if (t > enemy.nextAux) {
+    enemy.nextAux = t + 1;
+    const aux = enemy.fit.aux.id;
+    if (auxUseful(enemy) && triggerAux(enemy)) enemy.nextAux = t + (aux === 'rockets' ? rand(3, 7) : rand(7, 13));
+    else if (aux === 'jammer' && enemy.mode === 'evade' && Math.random() < 0.3 && triggerAux(enemy)) enemy.nextAux = t + rand(16, 28);
   }
 }

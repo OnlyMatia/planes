@@ -220,13 +220,181 @@ function valley(ctx) {
   return buffer;
 }
 
+function rip(ctx, seed, seconds, rate, { body, bite, tone }) {
+  const beats = Math.round(seconds * rate);
+  const length = beats / rate;
+  return render(ctx, length, (d, sr) => {
+    const r = random(seed);
+    const kicks = Array.from({ length: beats }, () => [0.78 + Math.abs(r()) * 0.4, r() * 0.06]);
+    let low = 0;
+    let deep = 0;
+    let mid = 0;
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr;
+      const w = r();
+      const beat = t * rate;
+      const n = Math.floor(beat);
+      const kick = kicks[n % beats];
+      const x = Math.max(0, beat - n - Math.abs(kick[1])) / rate;
+      const env = Math.exp(-x * rate * 2.1);
+      low += (w - low) * (0.09 + 0.3 * env);
+      mid += (w - mid) * 0.32;
+      deep += (w - deep) * 0.02;
+      const pulse = Math.sin(2 * Math.PI * tone * x) * Math.exp(-x * rate * 1.5) * body;
+      d[i] = Math.tanh((low * 2 * (0.35 + 0.65 * env) + pulse + (w - mid) * env * bite + deep * 2.4) * kick[0] * 1.25);
+    }
+  }, { peak: 0.85, loop: 0.12 });
+}
+
+function ripTail(ctx) {
+  return render(ctx, 0.9, (d, sr) => {
+    const r = random(63);
+    let low = 0;
+    let deep = 0;
+    let phase = 0;
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr;
+      const w = r();
+      low += (w - low) * (0.05 + 0.3 * Math.exp(-t * 16));
+      deep += (w - deep) * 0.018;
+      phase += (2 * Math.PI * (150 + 430 * Math.exp(-t * 5))) / sr;
+      d[i] = Math.tanh(low * 2.2 * Math.exp(-t * 9) + deep * 6 * Math.exp(-t * 4.5) + Math.sin(phase) * 0.16 * Math.exp(-t * 5));
+    }
+  });
+}
+
+function railShot(ctx) {
+  return render(ctx, 1.9, (d, sr) => {
+    const r = random(83);
+    let low = 0;
+    let deep = 0;
+    let phase = 0;
+    let hum = 0;
+    let spark = 0;
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr;
+      const w = r();
+      low += (w - low) * (0.04 + 0.6 * Math.exp(-t * 30));
+      deep += (w - deep) * 0.01;
+      phase += (2 * Math.PI * (52 + 210 * Math.exp(-t * 24))) / sr;
+      hum += (2 * Math.PI * (120 + 1900 * Math.exp(-t * 6))) / sr;
+      if (Math.abs(r()) > 0.9988 - 0.004 * Math.exp(-t * 5)) spark = 1;
+      spark *= 0.985;
+      const crack = w * Math.exp(-t * 120) * 2.6;
+      const blast = low * Math.exp(-t * 12) * 2.4;
+      const thump = Math.sin(phase) * Math.exp(-t * 6) * 1.5;
+      const arc = spark * w * 0.75 * Math.exp(-t * 4.5);
+      const coil = Math.sign(Math.sin(hum)) * 0.13 * Math.exp(-t * 5.5);
+      d[i] = Math.tanh((crack + blast + thump + arc + coil + deep * 9 * Math.exp(-t * 2.4)) * 1.5);
+    }
+  });
+}
+
+function click(ctx) {
+  return render(ctx, 0.12, (d, sr) => {
+    const r = random(5);
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr;
+      const second = Math.max(0, t - 0.035);
+      const w = r();
+      d[i] = w * Math.exp(-t * 420) + (t > 0.035 ? w * 0.7 * Math.exp(-second * 300) : 0) + Math.sin(2 * Math.PI * 1900 * t) * Math.exp(-t * 130) * 0.4 + Math.sin(2 * Math.PI * 610 * t) * Math.exp(-t * 90) * 0.4;
+    }
+  });
+}
+
+function hiss(ctx) {
+  return render(ctx, 1.5, (d, sr) => {
+    const r = random(27);
+    let low = 0;
+    let rough = 0;
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr;
+      const w = r();
+      low += (w - low) * 0.42;
+      rough += (Math.abs(r()) - rough) * 0.01;
+      const tick = Math.sin(2 * Math.PI * 2300 * t) * Math.exp(-((t * 7) % 1) * 26) * Math.exp(-t * 2.4) * 0.22;
+      d[i] = (w - low) * (0.6 + rough) * Math.min(1, t * 30) * Math.exp(-t * 2.8) + tick;
+    }
+  });
+}
+
+function whoosh(ctx) {
+  return render(ctx, 1.1, (d, sr) => {
+    const r = random(39);
+    let low = 0;
+    let high = 0;
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr;
+      const w = r();
+      const cut = 0.08 + 0.34 * Math.exp(-t * 3.2);
+      low += (w - low) * cut;
+      high += (low - high) * 0.05;
+      const pop = Math.sin(2 * Math.PI * 95 * t) * Math.exp(-t * 26) * 0.9;
+      d[i] = Math.tanh(((low - high) * 2.8 * Math.min(1, t * 40) * Math.exp(-t * 3.4) + pop + w * Math.exp(-t * 60) * 0.7) * 1.4);
+    }
+  });
+}
+
+function coins(ctx) {
+  return render(ctx, 0.85, (d, sr) => {
+    const notes = [[0, 1318.5], [0.075, 1975.5], [0.15, 2637]];
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr;
+      let v = 0;
+      for (const [at, f] of notes) {
+        if (t < at) continue;
+        const x = t - at;
+        const env = Math.min(1, x * 900) * Math.exp(-x * 8);
+        v += (Math.sin(2 * Math.PI * f * x) + 0.32 * Math.sin(2 * Math.PI * f * 2.76 * x) * Math.exp(-x * 16) + 0.16 * Math.sin(2 * Math.PI * f * 5.4 * x) * Math.exp(-x * 30)) * env;
+      }
+      d[i] = v * 0.5;
+    }
+  });
+}
+
+function wingbeat(ctx) {
+  const rate = 7;
+  const beats = 14;
+  return render(ctx, beats / rate, (d, sr) => {
+    const r = random(51);
+    const power = Array.from({ length: beats }, () => 0.86 + Math.abs(r()) * 0.28);
+    let low = 0;
+    let deep = 0;
+    let air = 0;
+    let phase = 0;
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr;
+      const w = r();
+      const beat = t * rate;
+      const x = beat % 1;
+      const k = power[Math.floor(beat) % beats];
+      const down = Math.sin(Math.PI * Math.min(1, x / 0.58)) ** 2 * (x < 0.58 ? 1 : 0);
+      const back = x >= 0.58 ? Math.sin((Math.PI * (x - 0.58)) / 0.42) ** 2 * 0.42 : 0;
+      const env = (down + back) * k;
+      low += (w - low) * (0.03 + 0.11 * env);
+      deep += (w - deep) * 0.01;
+      air += (w - air) * 0.3;
+      phase += (2 * Math.PI * (44 + 34 * down)) / sr;
+      d[i] = Math.tanh(low * 4.2 * env + deep * 6 * (0.25 + env) + Math.sin(phase) * down * 0.45 + (w - air) * env * 0.1);
+    }
+  }, { peak: 0.85, loop: 0.06 });
+}
+
 export function createSoundBank(ctx) {
   return {
     boom0: boom(ctx, 101),
     boom1: boom(ctx, 211),
     boom2: boom(ctx, 307),
-    cannon: cannon(ctx, 17, 0.34, 78, 24, 1.5),
-    cannonHeavy: cannon(ctx, 29, 1.1, 46, 9, 1.7),
+    cannonHeavy: cannon(ctx, 29, 0.85, 44, 11, 1.8),
+    rip: rip(ctx, 61, 1.2, 78, { body: 0.75, bite: 0.55, tone: 190 }),
+    rattle: rip(ctx, 19, 1.2, 36, { body: 0.55, bite: 0.8, tone: 260 }),
+    ripTail: ripTail(ctx),
+    rail: railShot(ctx),
+    click: click(ctx),
+    hiss: hiss(ctx),
+    whoosh: whoosh(ctx),
+    coins: coins(ctx),
+    wingbeat: wingbeat(ctx),
     metal: metal(ctx),
     rocket: rocket(ctx),
     flyby: flyby(ctx),

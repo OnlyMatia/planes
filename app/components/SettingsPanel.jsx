@@ -2,13 +2,13 @@
 
 import { useState, useSyncExternalStore } from 'react';
 import { focusOnHover } from './menuNav.js';
-import { BackItem, PanelTitle } from './MenuParts.jsx';
+import { BackItem } from './MenuParts.jsx';
 import { DEFAULTS, onSettings, settings, updateSettings } from './settings.js';
 
 const QUALITY_OPTIONS = [
-  ['low', 'Niska'],
-  ['medium', 'Srednja'],
-  ['high', 'Visoka'],
+  ['low', 'Low'],
+  ['medium', 'Medium'],
+  ['high', 'High'],
 ];
 
 export function useSetting(key) {
@@ -72,37 +72,32 @@ function Toggle({ label, value, disabled, onChange }) {
         <span className={`flex h-6 w-11 items-center border-2 border-(--ink) p-0.5 ${value ? 'justify-end bg-(--ink)' : ''}`}>
           <span className={`h-full w-4 ${value ? 'bg-(--haze)' : 'bg-(--ink)'}`} />
         </span>
-        {disabled ? 'Nije dostupno' : value ? 'Uključeno' : 'Isključeno'}
+        {disabled ? 'Not available' : value ? 'On' : 'Off'}
       </button>
     </Row>
   );
 }
 
 function Quality({ value, onChange }) {
-  const onKeyDown = (e) => {
-    const step = e.code === 'ArrowRight' ? 1 : e.code === 'ArrowLeft' ? -1 : 0;
-    if (!step) return;
-    e.preventDefault();
-    const at = QUALITY_OPTIONS.findIndex(([id]) => id === value);
-    const next = Math.max(0, Math.min(QUALITY_OPTIONS.length - 1, at + step));
-    onChange(QUALITY_OPTIONS[next][0]);
-    e.currentTarget.children[next].focus();
-  };
   return (
-    <Row label="Kvaliteta">
-      <div role="radiogroup" aria-label="Kvaliteta" onKeyDown={onKeyDown} className="flex border-2 border-(--ink)">
+    <Row label="Quality">
+      <div role="radiogroup" aria-label="Quality" className="flex border-2 border-(--ink)">
         {QUALITY_OPTIONS.map(([id, name]) => {
           const active = id === value;
+          const choose = () => {
+            if (!active) onChange(id);
+          };
           return (
             <button
               key={id}
               type="button"
               role="radio"
               aria-checked={active}
-              data-nav={active || undefined}
+              data-nav
               tabIndex={active ? 0 : -1}
-              onClick={() => onChange(id)}
-              className={`cursor-pointer px-3 py-0.5 text-lg outline-none ${active ? 'bg-(--ink) text-(--haze)' : 'hover:bg-(--ink)/15'}`}
+              onFocus={choose}
+              onClick={choose}
+              className={`cursor-pointer px-3 py-0.5 text-lg outline-none focus:bg-(--mark) focus:text-(--haze) ${active ? 'bg-(--ink) text-(--haze)' : 'hover:bg-(--ink)/15'}`}
             >
               {name}
             </button>
@@ -137,31 +132,30 @@ export default function SettingsPanel({ onBack }) {
 
   return (
     <>
-      <PanelTitle>Postavke</PanelTitle>
       <Slider
-        label="Osjetljivost miša"
+        label="Mouse sensitivity"
         value={sensitivity}
         min={0.3}
         max={2.5}
         step={0.1}
-        text={sensitivity.toFixed(1).replace('.', ',')}
+        text={sensitivity.toFixed(1)}
         onChange={(v) => updateSettings({ sensitivity: v })}
       />
-      <Toggle label="Obrnuta os Y" value={invertY} onChange={(v) => updateSettings({ invertY: v })} />
+      <Toggle label="Invert up and down" value={invertY} onChange={(v) => updateSettings({ invertY: v })} />
       <Slider
-        label="Glasnoća"
+        label="Volume"
         value={Math.round(volume * 100)}
         min={0}
         max={100}
         step={5}
-        text={`${Math.round(volume * 100)} %`}
+        text={`${Math.round(volume * 100)}%`}
         onChange={(v) => updateSettings({ volume: v / 100 })}
       />
       <Quality value={quality} onChange={(v) => updateSettings({ quality: v })} />
-      <Toggle label="Cijeli zaslon" value={fullscreen} disabled={!document.fullscreenEnabled} onChange={toggleFullscreen} />
+      <Toggle label="Full screen" value={fullscreen} disabled={!document.fullscreenEnabled} onChange={toggleFullscreen} />
       {failed && (
         <p role="alert" className="mt-2 text-base text-(--mark)">
-          Preglednik nije dopustio promjenu. Pokušaj tipkom F11.
+          The browser did not allow this. Try the F11 key.
         </p>
       )}
       <BackItem onBack={onBack} />

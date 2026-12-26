@@ -1,19 +1,18 @@
 import * as THREE from 'three';
 
 export const ENGINE_RADII = {
-  fighter: [0.38, 0.38],
-  interceptor: [0.56, 0.15, 0.15],
-  gunship: [0.76, 0.55, 0.76, 0.55],
+  f35: [0.37],
+  f22: [0.28, 0.28],
+  su35: [0.38, 0.38],
+  f15e: [0.38, 0.38],
+  orni: [],
   bomber: [0.5, 0.5],
-  raza: [0.35, 0.35],
-  konjic: [0.3, 0.3],
-  narval: [0.46, 0.46, 0.46],
-  jez: [0.48, 0.48],
 };
 
 export const NOZZLE_OFFSET = 0.23;
 
 export function engineRadii(engines, classId, radii, scale = 1) {
+  if (!engines.length) return [0];
   const table = radii || (classId && ENGINE_RADII[classId]) || null;
   return engines.map((_, i) => (table && table[i] != null ? table[i] : 0.4) * scale);
 }

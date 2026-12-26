@@ -10,19 +10,23 @@ import EngineGlow from './EngineGlow.jsx';
 import { vortexStrength } from './vortices.js';
 import WingVortices from './WingVortices.jsx';
 import { ownCapital } from './capitals.js';
-import { lock } from './missiles.js';
 import { cloudDensity, cloudTransmittance } from './cloudField.js';
-import { game, killPlayer, PLAYER_BOLT_SPEED } from './game.js';
+import { game, killPlayer } from './game.js';
 import { insideCapital } from './hull.js';
 import { CLOUD } from './cloudParams.js';
-import { terrainHeight } from './terrain.js';
+import { terrainHeight, terrainState } from './terrain.js';
 import { FLEET } from './modes.js';
 import { initAudio, playLaser, updateEngine, updateListener } from './sfx.js';
-import { SHIP_CLASSES } from './classes.js';
+import { classFor } from './classes.js';
+import { consumeGun, resetArsenal, updateArsenal } from './arsenal.js';
+import { shakePursuers } from './enemies.js';
+import { computeFit } from './loadout.js';
+import { getProfile } from './profile.js';
 import { createShip, setEngineIntensity, SHIP_MODEL_URLS } from './shipModel.js';
 import { SUN_DIR } from './sky.js';
-import { applyLook, autoLevel, canLevel, DODGE_COOLDOWN, DODGE_SPEED, DODGE_TIME, dodgePhase, THROTTLE_RATE, throttleSpeed, turnFactor, updateRoll } from './flight.js';
+import { createFlight, resetFlight, stepFlight } from './flight.js';
 import { settings } from './settings.js';
+import { useProfile } from './useProfile.js';
 
 const START = new THREE.Vector3(0, 60, 0);
 const CAMERA_OFFSET = new THREE.Vector3(0, 3.0, -15);
@@ -31,24 +35,18 @@ const BASE_FOV = 60;
 const CONVERGE_DISTANCE = 300;
 const MOUSE_SENSITIVITY = 0.0022;
 const KEY_RATE = 1.3;
-const ZOOM_FOV = 34;
-const TAP_TIME = 0.25;
+const ZOOM_FOV = 26;
 const AIM_ASSIST_COS = Math.cos(THREE.MathUtils.degToRad(10));
-const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 const forward = new THREE.Vector3();
 const aimForward = new THREE.Vector3();
-const shipRight = new THREE.Vector3();
-const frameUp = new THREE.Vector3();
 const offset = new THREE.Vector3();
 const lookTarget = new THREE.Vector3();
 const muzzle = new THREE.Vector3();
 const aimPoint = new THREE.Vector3();
 const shot = new THREE.Vector3();
-const qVisualPitch = new THREE.Quaternion();
-const qVisualRoll = new THREE.Quaternion();
 
 const spawnPos = new THREE.Vector3();
 const spawnDir = new THREE.Vector3();
@@ -56,6 +54,10 @@ const spawnQuat = new THREE.Quaternion();
 const spawnMatrix = new THREE.Matrix4();
 const homeQuat = new THREE.Quaternion();
 const ORIGIN = new THREE.Vector3();
+const controls = { yaw: 0, pitch: 0, roll: 0, push: false, brake: false, boost: false, maneuver: false, zoom: 0 };
+const motion = { time: 0, dt: 0, throttle: 0, boost: 0, bank: 0, pitch: 0 };
+const GRAVITY_ON = { gravity: true };
+const GRAVITY_OFF = { gravity: false };
 const probe = new THREE.Vector3();
 
 const pathDir = new THREE.Vector3();
@@ -84,12 +86,13 @@ function spawnPoint(mode, current) {
     spawnPos.x += (Math.random() - 0.5) * 600;
     spawnDir.copy(home.facing);
   } else {
+    if (!terrainState.active) return false;
     const base = current || START;
     for (let i = 0; i < 40; i++) {
       const sx = base.x + (Math.random() - 0.5) * 3000;
       const sz = base.z + (Math.random() - 0.5) * 3000;
       const ground = terrainHeight(sx, sz);
-      spawnPos.set(sx, Math.max(ground + 700, 1500 + Math.random() * 600), sz);
+      spawnPos.set(sx, Math.max(ground + 700, 1600 + Math.random() * 500), sz);
       if (spawnPos.y > CLOUD.bottom - 150 && i < 30) continue;
       if (i < 36 && !pathClear(spawnPos, sx, sz)) continue;
       if (i >= 36) {
@@ -106,45 +109,50 @@ function spawnPoint(mode, current) {
   return true;
 }
 
-export default function Ship({ classId = 'fighter', mode = 'ffa' }) {
+function equip(cls, spec) {
+  const player = game.player;
+  const fit = computeFit(cls.id, getProfile().jets[cls.id]);
+  player.fit = fit;
+  player.pylons = spec.pylons;
+  player.armor = fit.armor;
+  resetArsenal(player);
+  return fit;
+}
+
+export default function Ship({ classId = 'f35', mode = 'ffa', previewPaint = null }) {
   const group = useRef(null);
   const keys = useRef({});
-  const cls = SHIP_CLASSES[classId] || SHIP_CLASSES.fighter;
-  const gltf = useGLTF(SHIP_MODEL_URLS[cls.id] || SHIP_MODEL_URLS.fighter, false, true);
-  const ship = useMemo(() => createShip(cls.id, 'player', { shadows: true, source: gltf.scene }), [cls.id, gltf.scene]);
+  const cls = classFor(classId);
+  const gltf = useGLTF(SHIP_MODEL_URLS[cls.id] || SHIP_MODEL_URLS.f35, false, true);
+  const jet = useProfile().jets[cls.id];
+  const savedPaint = jet.paint;
+  const paint = previewPaint || savedPaint;
+  const first = useRef(paint);
+  first.current = paint;
+  const ship = useMemo(() => createShip(cls.id, 'player', { shadows: true, source: gltf.scene, paint: first.current }), [cls.id, gltf.scene]);
   const flight = useRef(null);
   if (!flight.current) {
     const start = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.08, Math.atan2(SUN_DIR.x, SUN_DIR.z) - 0.35, 0, 'YXZ'));
-    flight.current = {
-      aimTarget: start.clone(),
-      aim: start.clone(),
-      quat: start.clone(),
-      turnSpeed: 0,
-      camQuat: start.clone(),
-      prevQuat: start.clone(),
-      pitchRate: 0,
-      roll: 0,
-      rollRate: 0,
-      lastRollInput: -10,
-      speed: 70,
-      ready: false,
-      nextShot: 0,
-      gun: 0,
-      lastPitchInput: -10,
-      dodgeAt: -10,
-      dodgeDir: 1,
-      look: 0,
-      zoomAt: 0,
-    };
+    flight.current = { ...createFlight(start), ready: false, gun: 0 };
   }
+
+  useEffect(() => {
+    const f = flight.current;
+    if (f.ready && game.time === 0) f.speed = equip(cls, ship.spec).speed;
+  }, [cls, ship, jet]);
+
+  useEffect(() => {
+    ship.setPaint?.(paint);
+  }, [ship, paint]);
 
   useEffect(() => {
     const down = (e) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code) && !game.paused) e.preventDefault();
       if (!e.repeat && !game.paused) {
         if (e.code === 'KeyQ') game.input.missile = true;
+        if (e.code === 'KeyE') game.input.aux = true;
         if (e.code === 'KeyF') game.input.flare = true;
-        if (e.code === 'Space') game.input.dodge = true;
+        if (e.code === 'Space') game.input.maneuver = true;
       }
       keys.current[e.code] = true;
     };
@@ -155,18 +163,12 @@ export default function Ship({ classId = 'fighter', mode = 'ffa' }) {
       if (game.paused) return;
       initAudio();
       if (e.button === 0) game.input.firing = true;
-      if (e.button === 2) {
-        game.input.zoom = true;
-        flight.current.zoomAt = game.time;
-      }
+      if (e.button === 2) game.input.zoom = true;
     };
     const menu = (e) => e.preventDefault();
     const release = (e) => {
       if (e.button === 0) game.input.firing = false;
-      if (e.button === 2 && game.input.zoom) {
-        game.input.zoom = false;
-        if (!game.paused && (lock.locked || game.time - flight.current.zoomAt < TAP_TIME)) game.input.missile = true;
-      }
+      if (e.button === 2) game.input.zoom = false;
     };
     const move = (e) => {
       if (!document.pointerLockElement || game.paused) return;
@@ -207,35 +209,37 @@ export default function Ship({ classId = 'fighter', mode = 'ffa' }) {
     const t = game.time;
     const player = game.player;
     const camera = state.camera;
+    const input = game.input;
 
     if (!f.ready || (player.dead && t >= player.respawnAt && !game.result)) {
       if (!spawnPoint(mode, f.ready ? g.position : null)) return;
+      const fit = equip(cls, ship.spec);
       g.position.copy(spawnPos);
-      f.aimTarget.copy(spawnQuat);
-      f.aim.copy(spawnQuat);
-      f.quat.copy(spawnQuat);
-      f.camQuat.copy(spawnQuat);
-      f.turnSpeed = 0;
-      f.rollRate = 0;
-      f.roll = 0;
-      f.lastRollInput = -10;
-      f.speed = cls.speed;
-      f.dodgeAt = -10;
-      f.look = 0;
-      player.throttle = 0.5;
-      player.zoom = 0;
+      g.quaternion.copy(spawnQuat);
+      resetFlight(f, spawnQuat, fit.speed);
       player.dead = false;
       player.alive = true;
       player.shield = 1;
       player.lastHit = -10;
-      game.input.look.dx = 0;
-      game.input.look.dy = 0;
+      player.throttle = 0.5;
+      player.zoom = 0;
+      player.fuel = 1;
+      player.energy = 1;
+      player.maneuver = null;
+      player.stalled = false;
+      player.spawnedAt = t;
+      input.look.dx = 0;
+      input.look.dy = 0;
       f.ready = true;
+      if (!game.ready) {
+        game.ready = true;
+        game.onReady?.();
+      }
     }
     g.visible = !player.dead;
     if (player.dead) {
-      game.input.look.dx = 0;
-      game.input.look.dy = 0;
+      input.look.dx = 0;
+      input.look.dy = 0;
       offset.set(Math.cos(t * 0.3) * 60, 25, Math.sin(t * 0.3) * 60);
       camera.position.copy(g.position).add(offset);
       camera.up.set(0, 1, 0);
@@ -243,77 +247,64 @@ export default function Ship({ classId = 'fighter', mode = 'ffa' }) {
       camera.updateMatrixWorld();
       updateListener(camera);
       player.velocity.set(0, 0, 0);
-      game.input.missile = false;
-      game.input.flare = false;
-      game.input.dodge = false;
+      player.maneuver = null;
+      player.stalled = false;
+      input.missile = false;
+      input.aux = false;
+      input.flare = false;
+      input.maneuver = false;
       updateEngine(0, 0, false);
       return;
     }
 
-    const look = game.input.look;
-    player.zoom = damp(player.zoom, game.input.zoom && !k.KeyC ? 1 : 0, 10, dt);
-    const sensitivity = MOUSE_SENSITIVITY * settings.sensitivity * (1 - 0.5 * player.zoom);
-    let yaw = -look.dx * sensitivity;
-    let pitch = look.dy * sensitivity * (settings.invertY ? -1 : 1);
+    const fit = player.fit;
+    const look = input.look;
+    player.zoom = damp(player.zoom, input.zoom && !k.KeyC ? 1 : 0, 10, dt);
+    const sensitivity = MOUSE_SENSITIVITY * settings.sensitivity * (1 - 0.68 * player.zoom);
+    controls.yaw = -look.dx * sensitivity;
+    controls.pitch = look.dy * sensitivity * (settings.invertY ? -1 : 1);
     look.dx = 0;
     look.dy = 0;
-    if (k.ArrowLeft) yaw += KEY_RATE * dt;
-    if (k.ArrowRight) yaw -= KEY_RATE * dt;
-    if (k.ArrowUp) pitch -= KEY_RATE * dt;
-    if (k.ArrowDown) pitch += KEY_RATE * dt;
-    if (Math.abs(pitch) > 1e-4) f.lastPitchInput = t;
-    const rollInput = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
-    if (game.input.dodge) {
-      game.input.dodge = false;
-      if (t - f.dodgeAt > DODGE_COOLDOWN) {
-        f.dodgeAt = t;
-        f.dodgeDir = rollInput || (f.roll >= 0 ? 1 : -1);
-      }
-    }
-    if (rollInput !== 0) f.lastRollInput = t;
+    if (k.ArrowLeft) controls.yaw += KEY_RATE * dt;
+    if (k.ArrowRight) controls.yaw -= KEY_RATE * dt;
+    if (k.ArrowUp) controls.pitch -= KEY_RATE * dt;
+    if (k.ArrowDown) controls.pitch += KEY_RATE * dt;
+    controls.roll = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
+    controls.push = !!k.KeyW;
+    controls.brake = !!k.KeyS;
+    controls.boost = !!(k.ShiftLeft || k.ShiftRight) && !input.zoom;
+    controls.maneuver = !!input.maneuver;
+    controls.zoom = player.zoom;
+    input.maneuver = false;
 
-    applyLook(f.aimTarget, yaw, pitch);
-    updateRoll(f, rollInput, cls.id, dt);
-    if (canLevel(f, t)) autoLevel(f.aimTarget, dt);
     if (mode === 'fleet' && !FLEET.bounds.containsPoint(g.position)) {
       spawnMatrix.lookAt(spawnDir.copy(g.position).multiplyScalar(-1).normalize(), ORIGIN, Y_AXIS);
       homeQuat.setFromRotationMatrix(spawnMatrix);
       f.aimTarget.slerp(homeQuat, Math.min(1, dt * 0.9));
     }
-    f.aimTarget.normalize();
-    f.aim.slerp(f.aimTarget, 1 - Math.exp(-dt * 22));
 
-    f.prevQuat.copy(f.quat);
-    const angle = f.quat.angleTo(f.aim);
-    f.turnSpeed = damp(f.turnSpeed, Math.min(cls.turn * turnFactor(player.throttle, player.boost), angle * 4.2), 9, dt);
-    f.quat.rotateTowards(f.aim, f.turnSpeed * dt);
-    f.quat.normalize();
+    if (dt > 0) {
+      const move = stepFlight(f, player, cls, fit, controls, dt, t, mode === 'fleet' ? GRAVITY_OFF : GRAVITY_ON);
+      if (move && move !== 'break') shakePursuers(player, 0.85);
+      else if (move) shakePursuers(player, 0.35);
+      updateArsenal(player, dt);
+    }
+    updateEngine(f.speed / fit.boost, player.boost, !game.paused, cls.flapping ? 'wings' : 'jet');
+    setEngineIntensity('player', 0.25 + player.throttle * 0.3 + player.boost * 1.3);
 
     forward.copy(Z_AXIS).applyQuaternion(f.quat);
     aimForward.copy(Z_AXIS).applyQuaternion(f.aim);
-    shipRight.set(-1, 0, 0).applyQuaternion(f.quat);
-    frameUp.copy(Y_AXIS).applyQuaternion(f.quat);
-
-    const lateral = aimForward.dot(shipRight);
-    const vertical = aimForward.dot(frameUp);
-    f.roll = damp(f.roll, THREE.MathUtils.clamp(lateral * 3, -0.85, 0.85), 5.5, dt);
-    f.pitchRate = damp(f.pitchRate, THREE.MathUtils.clamp(vertical * 4, -1, 1), 5, dt);
-
-    const boosting = !!(k.ShiftLeft || k.ShiftRight) && !game.input.zoom;
-    player.throttle = THREE.MathUtils.clamp(player.throttle + ((k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0)) * THROTTLE_RATE * dt, 0, 1);
-    const targetSpeed = boosting ? cls.boost : throttleSpeed(cls, player.throttle);
-    f.speed = damp(f.speed, targetSpeed, boosting ? 2.2 : 1.6, dt);
-    updateEngine(f.speed / cls.boost, player.boost, !game.paused);
-    game.player.boost = damp(game.player.boost, boosting ? 1 : 0, 3, dt);
-    setEngineIntensity('player', 0.25 + player.throttle * 0.3 + game.player.boost * 1.3);
-
-    g.position.addScaledVector(forward, f.speed * dt);
-    const dodging = t - f.dodgeAt < DODGE_TIME;
-    const dodge = dodging ? dodgePhase(t - f.dodgeAt) : null;
-    if (dodge) g.position.addScaledVector(shipRight, f.dodgeDir * dodge.push * DODGE_SPEED * dt);
-    qVisualPitch.setFromAxisAngle(X_AXIS, -f.pitchRate * 0.18);
-    qVisualRoll.setFromAxisAngle(Z_AXIS, f.roll + (dodge ? dodge.angle * f.dodgeDir : 0));
-    g.quaternion.copy(f.quat).multiply(qVisualPitch).multiply(qVisualRoll);
+    g.position.addScaledVector(f.velocity, dt);
+    g.quaternion.copy(f.visual);
+    if (ship.animate) {
+      motion.time = t;
+      motion.dt = dt;
+      motion.throttle = player.throttle;
+      motion.boost = player.boost;
+      motion.bank = f.roll;
+      motion.pitch = f.pitchRate;
+      ship.animate(motion);
+    }
 
     player.position.copy(g.position);
     if (mode !== 'fleet' && dt > 0 && g.position.y < terrainHeight(g.position.x, g.position.z) + 1.5) {
@@ -324,7 +315,6 @@ export default function Ship({ classId = 'fighter', mode = 'ffa' }) {
       killPlayer();
       return;
     }
-    player.armor = cls.armor;
     player.drop.copy(ship.spec.drop);
     player.hitRadius = cls.hitRadius * 0.6;
     player.hit = ship.spec.hit;
@@ -332,43 +322,48 @@ export default function Ship({ classId = 'fighter', mode = 'ffa' }) {
     player.quaternion.copy(f.quat);
     player.forward.copy(forward);
     player.aim.copy(aimForward);
-    player.velocity.copy(forward).multiplyScalar(f.speed);
-    if (t - player.lastHit > 3) player.shield = Math.min(1, player.shield + dt * 0.05 * (cls.regen || 1));
+    player.velocity.copy(f.velocity);
+    if (t - player.lastHit > 5) player.shield = Math.min(1, player.shield + dt * 0.03);
 
-    if (game.input.firing && !game.paused && t >= f.nextShot) {
-      f.nextShot = t + cls.fireInterval;
+    const steady = !player.maneuver || player.maneuver === 'break';
+    if (input.firing && !game.paused && steady && consumeGun(player)) {
       const muzzles = ship.spec.muzzles;
       f.gun = (f.gun + 1) % muzzles.length;
       muzzle.copy(muzzles[f.gun]).applyQuaternion(g.quaternion).add(g.position);
       const dir = forward.dot(aimForward) > AIM_ASSIST_COS ? aimForward : forward;
       aimPoint.copy(g.position).addScaledVector(dir, CONVERGE_DISTANCE);
       shot.subVectors(aimPoint, muzzle).normalize();
-      if (cls.spread) shot.x += (Math.random() - 0.5) * cls.spread, (shot.y += (Math.random() - 0.5) * cls.spread), (shot.z += (Math.random() - 0.5) * cls.spread);
-      fireBolt(playerBolts, muzzle, shot, (cls.boltSpeed || PLAYER_BOLT_SPEED) + f.speed, 1.6, -1, cls.laserDamage, cls.boltSize);
-      playLaser(false, null, cls.boltSize);
+      const spread = fit.gun.spread * (1 - 0.7 * player.zoom);
+      if (spread) {
+        shot.x += (Math.random() - 0.5) * spread;
+        shot.y += (Math.random() - 0.5) * spread;
+        shot.z += (Math.random() - 0.5) * spread;
+      }
+      fireBolt(playerBolts, muzzle, shot, fit.gun.speed + f.speed, 1.7, -1, fit.gun.damage, fit.gun.size);
+      playLaser(false, null, fit.gun.size, fit.gun.id);
     }
 
-    const camRate = 5 + 4 * Math.min(1, Math.abs(f.rollRate) / 3);
+    const camRate = 5 + 4 * Math.min(1, Math.abs(f.rollRate) / 3) + 5 * player.zoom;
     f.camQuat.slerp(f.aim, 1 - Math.exp(-dt * camRate));
-
-    offset.copy(CAMERA_OFFSET).multiplyScalar(cls.cameraScale * (1 + 0.12 * player.boost - 0.25 * player.zoom)).applyQuaternion(f.camQuat);
+    offset.copy(CAMERA_OFFSET).multiplyScalar(cls.cameraScale * (1 + 0.14 * player.boost - 0.3 * player.zoom)).applyQuaternion(f.camQuat);
     if (k.KeyC) offset.addScaledVector(aimForward, -2 * offset.dot(aimForward));
     camera.position.copy(g.position).add(offset);
     camera.up.copy(Y_AXIS).applyQuaternion(f.camQuat);
     lookTarget.copy(LOOK_AHEAD).multiplyScalar(cls.cameraScale).applyQuaternion(f.camQuat).add(g.position);
+    if (player.zoom > 0.01) lookTarget.lerp(aimPoint.copy(g.position).addScaledVector(aimForward, CONVERGE_DISTANCE), player.zoom);
     if (k.KeyC) lookTarget.copy(g.position).multiplyScalar(2).sub(camera.position).addScaledVector(camera.up, 4 * cls.cameraScale);
     camera.lookAt(lookTarget);
-    camera.rotateZ(-f.roll * 0.08);
-    const shake = Math.max(0, 1 - (t - player.lastHit) / 0.3) + player.boost * 0.08;
+    camera.rotateZ(-f.roll * 0.08 * (1 - player.zoom));
+    const buffet = player.stalled ? 0.35 : player.maneuver && player.maneuver !== 'break' ? 0.22 : player.boost * 0.08;
+    const shake = (Math.max(0, 1 - (t - player.lastHit) / 0.3) + buffet) * (1 - 0.85 * player.zoom);
     if (shake > 0 && dt > 0) {
       camera.position.x += (Math.random() - 0.5) * shake * 0.6;
       camera.position.y += (Math.random() - 0.5) * shake * 0.6;
     }
-
     camera.updateMatrixWorld();
     updateListener(camera);
 
-    const fov = THREE.MathUtils.lerp(BASE_FOV + (f.speed - cls.speed) * 0.08, ZOOM_FOV, player.zoom);
+    const fov = THREE.MathUtils.lerp(BASE_FOV + (f.speed - fit.speed) * 0.05, ZOOM_FOV, player.zoom);
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -379,14 +374,14 @@ export default function Ship({ classId = 'fighter', mode = 'ffa' }) {
     <group ref={group}>
       <primitive object={ship.root} />
       {ship.spec.engines.map((o, i) => (
-        <EngineGlow key={`${cls.id}-${i}`} color="#7fd4ff" intensity={0.8} size={cls.id === 'gunship' ? 3 : 1.6} offset={o} boost />
+        <EngineGlow key={`${cls.id}-${i}`} color="#7fd4ff" intensity={0.8} size={1.6} offset={o} boost />
       ))}
-      <Afterburner engines={ship.spec.engines} classId={cls.id} boost={() => (game.player.dead ? 0 : game.player.boost)} light />
-      {mode !== 'fleet' && (
+      {!cls.flapping && <Afterburner engines={ship.spec.engines} classId={cls.id} boost={() => (game.player.dead ? 0 : game.player.boost)} light />}
+      {mode !== 'fleet' && !cls.flapping && (
         <WingVortices
           object={ship.root}
           wingtips={ship.spec.wingtips}
-          strength={() => vortexStrength({ turnRate: flight.current.turnSpeed, speed: flight.current.speed, boost: game.player.boost })}
+          strength={() => vortexStrength({ turnRate: flight.current.turnSpeed * 1.7, speed: flight.current.speed, boost: game.player.boost })}
         />
       )}
     </group>

@@ -10,13 +10,15 @@ import Afterburner from './Afterburner.jsx';
 import EngineGlow from './EngineGlow.jsx';
 import { game } from './game.js';
 import { FFA_LINEUP, FLEET } from './modes.js';
+import { ENEMY_PAINTS } from './paint.js';
 import { createShipLod, DETAIL_DISTANCE, LOD_DISTANCE, SHIP_LOD_URLS } from './shipLod.js';
-import { createShip, paletteColor, scaleHitShape, SHIP_MODEL_URLS } from './shipModel.js';
+import { createShip, lodColors, paletteColor, scaleHitShape, SHIP_MODEL_URLS } from './shipModel.js';
 import { setupTactics, updateTactics } from './tactics.js';
 import { vortexStrength } from './vortices.js';
 import WingVortices from './WingVortices.jsx';
 
 const HEAVY_SCALE = 3;
+const motion = { time: 0, dt: 0, throttle: 0.6, boost: 0, bank: 0, pitch: 0 };
 const CLASS_IDS = Object.keys(SHIP_MODEL_URLS);
 const URLS = [...CLASS_IDS.map((id) => SHIP_MODEL_URLS[id]), ...CLASS_IDS.map((id) => SHIP_LOD_URLS[id])];
 
@@ -35,9 +37,7 @@ function enemyVortex(i) {
 function roster(mode) {
   if (mode !== 'fleet') return FFA_LINEUP.map((cls, i) => ({ cls, palette: 'enemy', team: 100 + i, role: 'fighter' }));
   const list = [];
-  FLEET.lineup.forEach((cls, i) => {
-    if (i !== 3) list.push({ cls, palette: 'ally', team: 0, role: 'fighter' });
-  });
+  FLEET.lineup.forEach((cls) => list.push({ cls, palette: 'ally', team: 0, role: 'fighter' }));
   FLEET.lineup.forEach((cls) => list.push({ cls, palette: 'enemy', team: 1, role: 'fighter' }));
   for (const team of [0, 1]) {
     for (let k = 0; k < FLEET.heavyPerTeam; k++) list.push({ cls: 'bomber', palette: team === 0 ? 'ally' : 'enemy', team, role: 'heavy' });
@@ -53,9 +53,15 @@ export default function Enemies({ mode = 'ffa' }) {
   const gltfs = useGLTF(URLS, false, true);
   const ships = useMemo(
     () =>
-      roster(mode).map((r) => {
-        const built = createShip(r.cls, r.palette, { source: gltfs[CLASS_IDS.indexOf(r.cls)].scene });
-        const lod = createShipLod(r.cls, r.palette, gltfs[CLASS_IDS.length + CLASS_IDS.indexOf(r.cls)].scene, paletteColor(r.palette));
+      roster(mode).map((r, index) => {
+        const paint = mode === 'ffa' && r.role !== 'heavy' ? ENEMY_PAINTS[(index * 3 + Math.floor(index / 8)) % ENEMY_PAINTS.length] : null;
+        const built = createShip(r.cls, r.palette, { source: gltfs[CLASS_IDS.indexOf(r.cls)].scene, paint });
+        const lod = createShipLod(
+          r.cls,
+          paint ? `${r.palette}-${paint.primary}-${paint.secondary}` : r.palette,
+          gltfs[CLASS_IDS.length + CLASS_IDS.indexOf(r.cls)].scene,
+          paint ? lodColors(r.palette, paint, r.cls) : paletteColor(r.palette),
+        );
         if (r.role === 'heavy') {
           lod.scale.setScalar(HEAVY_SCALE);
           built.root.scale.setScalar(HEAVY_SCALE);
@@ -94,7 +100,10 @@ export default function Enemies({ mode = 'ffa' }) {
         group.position.copy(enemy.position);
         group.quaternion.copy(enemy.quaternion);
       }
-      if (bank) bank.rotation.z = enemy.roll;
+      if (bank) {
+        if (enemy.maneuver) bank.rotation.set(enemy.pose.pitch, enemy.pose.yaw, enemy.roll + enemy.pose.roll, 'YXZ');
+        else bank.rotation.set(0, 0, enemy.roll);
+      }
       if (enemy.alive) {
         const ship = ships[i];
         const reach = enemy.role === 'heavy' ? HEAVY_SCALE : 1;
@@ -102,6 +111,14 @@ export default function Enemies({ mode = 'ffa' }) {
         const far = d > LOD_DISTANCE * (ship.lod.visible ? 0.92 : 1.08);
         ship.lod.visible = far;
         ship.root.visible = !far;
+        if (ship.animate && !far) {
+          motion.time = game.time + i * 1.7;
+          motion.dt = dt;
+          motion.throttle = 0.6;
+          motion.boost = enemy.boost || 0;
+          motion.bank = enemy.roll;
+          ship.animate(motion);
+        }
         const detail = details.current[i];
         if (detail) detail.visible = d < DETAIL_DISTANCE;
       }
@@ -133,7 +150,7 @@ export default function Enemies({ mode = 'ffa' }) {
               key={j}
               color={glow}
               intensity={6}
-              size={(ship.cls === 'gunship' ? 8 : 5) * scale}
+              size={5 * scale}
               offset={o.map((v) => v * scale)}
             />
           ))}
@@ -144,7 +161,7 @@ export default function Enemies({ mode = 'ffa' }) {
           >
             <Afterburner engines={ship.engines} classId={ship.cls} scale={scale} boost={() => enemyBoost(i)} />
           </group>
-          {mode !== 'fleet' && <WingVortices object={ship.anchor} wingtips={ship.spec.wingtips} strength={() => enemyVortex(i)} />}
+          {mode !== 'fleet' && ship.cls !== 'orni' && <WingVortices object={ship.anchor} wingtips={ship.spec.wingtips} strength={() => enemyVortex(i)} />}
         </group>
       </group>
     );

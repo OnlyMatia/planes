@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { spawnExplosion } from './explosions.js';
+import { REWARDS } from './loadout.js';
 import { playExplosion, playHit } from './sfx.js';
 
 export const PLAYER_BOLT_SPEED = 750;
@@ -17,11 +18,13 @@ export const game = {
   result: null,
   resultAt: 0,
   onResult: null,
-  input: { firing: false, missile: false, flare: false, zoom: false, dodge: false, look: { dx: 0, dy: 0 } },
+  onAward: null,
+  onReady: null,
+  ready: false,
+  input: { firing: false, missile: false, flare: false, aux: false, zoom: false, maneuver: false, look: { dx: 0, dy: 0 } },
   flareReadyAt: 0,
   missileReadyAt: 0,
-  chargeReadyAt: 0,
-  playerClass: 'fighter',
+  playerClass: 'f35',
   player: {
     id: -1,
     kind: 'player',
@@ -33,6 +36,13 @@ export const game = {
     throttle: 0.5,
     zoom: 0,
     incoming: null,
+    fit: null,
+    ammo: null,
+    fuel: 1,
+    energy: 1,
+    maneuver: null,
+    stalled: false,
+    jamUntil: 0,
     position: new THREE.Vector3(),
     quaternion: new THREE.Quaternion(),
     forward: new THREE.Vector3(0, 0, 1),
@@ -46,6 +56,9 @@ export const game = {
     hitQuat: new THREE.Quaternion(),
     drop: new THREE.Vector3(0, -1, -1),
   },
+  awards: [],
+  earned: 0,
+  streak: 0,
   enemies: [],
   turrets: [],
   capitals: [],
@@ -59,11 +72,14 @@ export function resetGame(mode) {
   game.result = null;
   game.resultAt = 0;
   game.missileReadyAt = 0;
-  game.chargeReadyAt = 0;
   game.input.firing = false;
   game.input.missile = false;
   game.input.flare = false;
-  game.input.dodge = false;
+  game.input.aux = false;
+  game.awards.length = 0;
+  game.earned = 0;
+  game.streak = 0;
+  game.input.maneuver = false;
   game.input.zoom = false;
   game.flareReadyAt = 0;
   const p = game.player;
@@ -78,6 +94,19 @@ export function resetGame(mode) {
   p.velocity.set(0, 0, 0);
 }
 
+export function award(text, coins, kill = false) {
+  if (coins <= 0) return;
+  const value = Math.round(coins);
+  game.earned += value;
+  game.awards.push({ text, coins: value, at: game.time });
+  if (game.awards.length > 12) game.awards.shift();
+  if (game.onAward) game.onAward(value, kill ? 1 : 0);
+}
+
+function streakBonus() {
+  return Math.min(REWARDS.streakMax, 1 + Math.max(0, game.streak - 1) * REWARDS.streak);
+}
+
 export function killPlayer() {
   const p = game.player;
   if (p.dead) return;
@@ -85,6 +114,7 @@ export function killPlayer() {
   p.alive = false;
   p.shield = 0;
   p.respawnAt = game.time + PLAYER_RESPAWN;
+  game.streak = 0;
   game.input.firing = false;
   spawnExplosion(p.position, 1.2);
   playExplosion(p.position, 1.2);
@@ -94,7 +124,13 @@ export function destroyEnemy(enemy, killer) {
   enemy.alive = false;
   enemy.health = 0;
   enemy.respawnAt = game.time + RESPAWN_DELAY;
-  if (killer === -1) game.kills += 1;
+  if (killer === -1) {
+    game.kills += 1;
+    game.streak += 1;
+    const heavy = enemy.role === 'heavy';
+    const bonus = streakBonus();
+    award(`${heavy ? 'Bomber' : enemy.cls.name} destroyed${bonus > 1 ? ` · streak ×${bonus.toFixed(2)}` : ''}`, (heavy ? REWARDS.heavy : REWARDS.fighter) * bonus, true);
+  }
   const size = enemy.role === 'heavy' ? 2.2 : 1;
   spawnExplosion(enemy.position, size);
   playExplosion(enemy.position, size);
@@ -126,6 +162,7 @@ export function damageTurret(turret, amount, attacker, point) {
   if (turret.health <= 0) {
     turret.alive = false;
     turret.respawnAt = game.time + TURRET_RESPAWN;
+    if (attacker === -1) award('Turret destroyed', REWARDS.turret);
     spawnExplosion(turret.position, 1.6);
     playExplosion(turret.position, 1.4);
     return;
@@ -144,4 +181,5 @@ export function setResult(result) {
   if (game.result) return;
   game.result = result;
   game.resultAt = game.time + 4;
+  award(result === 'win' ? 'Victory' : 'Battle finished', result === 'win' ? REWARDS.win : REWARDS.loss);
 }

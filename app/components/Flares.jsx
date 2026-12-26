@@ -6,9 +6,11 @@ import * as THREE from 'three';
 import { deployFlares, FLARE_SLOTS, flares, smoke, SMOKE_SLOTS, updateFlares } from './flares.js';
 import { game } from './game.js';
 import { MISSILE_SLOTS, missiles } from './missiles.js';
-import { SUN_DIR } from './sky.js';
+import { MINE_SLOTS, mines, ROCKET_SLOTS, rockets } from './ordnance.js';
+import { particleScene, particleUniforms } from './particles.js';
+import { skyGLSL } from './sky.js';
 
-const GLOW_SLOTS = FLARE_SLOTS + MISSILE_SLOTS;
+const GLOW_SLOTS = FLARE_SLOTS + MISSILE_SLOTS + ROCKET_SLOTS + MINE_SLOTS;
 
 const smokeVertex = `
 attribute vec4 aOrigin;
@@ -17,6 +19,12 @@ attribute vec4 aDrift;
 attribute vec4 aShape;
 uniform float time;
 uniform float rise;
+uniform vec3 camPos;
+uniform sampler2D cloudColorTex;
+uniform sampler2D cloudInfoTex;
+uniform float hasClouds;
+varying vec4 vHaze;
+varying vec2 vDepth;
 varying vec2 vCorner;
 varying vec2 vMetric;
 varying vec3 vSide;
@@ -25,6 +33,8 @@ varying float vAge;
 varying float vAlpha;
 varying float vHeat;
 varying float vSeed;
+
+${skyGLSL}
 
 void main() {
   float age = time - aOrigin.w;
@@ -62,12 +72,28 @@ void main() {
   float facing = mix(0.3, 1.0, clamp(reach / half3, 0.0, 1.0));
   float whole = clamp(aShape.z * fade, 0.0, 0.96);
   vAlpha = (1.0 - pow(1.0 - whole, 1.0 / overlap)) * facing * smoothstep(2.0, 16.0, depth);
+  vDepth = vec2(depth, radius);
+  vHaze = vec4(0.0, 0.0, 0.0, 1.0);
+  if (hasClouds > 0.5) {
+    vec3 airT;
+    vHaze.rgb = aerialPerspective(camPos, world, airT);
+    vHaze.a = dot(airT, vec3(0.3333));
+    vec4 clip = projectionMatrix * vec4(c, 1.0);
+    vec2 uv = clamp(clip.xy / max(clip.w, 1e-3) * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+    float cloudDist = textureLod(cloudInfoTex, uv, 0.0).r;
+    vAlpha *= mix(1.0, textureLod(cloudColorTex, uv, 0.0).a, smoothstep(cloudDist * 0.85, cloudDist * 1.15, length(c)));
+  }
 }`;
 
 const smokeFragment = `
 uniform vec3 lit;
 uniform vec3 shade;
-uniform vec3 sunDir;
+uniform vec3 lightDir;
+uniform sampler2D depthTex;
+uniform vec2 resolution;
+uniform vec2 clipRange;
+varying vec4 vHaze;
+varying vec2 vDepth;
 varying vec2 vCorner;
 varying vec2 vMetric;
 varying vec3 vSide;
@@ -93,54 +119,88 @@ float noise(vec2 p) {
 void main() {
   float r2 = dot(vCorner, vCorner);
   if (r2 >= 1.0) discard;
+  float depth = texture2D(depthTex, gl_FragCoord.xy / resolution).r;
+  float sceneZ = clipRange.x * clipRange.y / max(clipRange.y - depth * (clipRange.y - clipRange.x), 1e-4);
+  float soft = clamp((sceneZ - vDepth.x) / vDepth.y + 0.4, 0.0, 1.0);
+  if (soft <= 0.0) discard;
   vec2 q = vMetric * 1.7 + vSeed * 91.0;
   float n = noise(q) * 0.65 + noise(q * 2.3 + 7.1) * 0.35;
   float body = (1.0 - r2) * (1.0 - r2);
-  float alpha = vAlpha * body * mix(0.55, 1.5, n);
+  float alpha = min(vAlpha * body * mix(0.55, 1.5, n) * soft, 1.0);
   if (alpha < 0.003) discard;
-  float light = dot(vSide * vCorner.x + vUpward * vCorner.y, sunDir) * 0.5 + 0.5;
+  float light = dot(vSide * vCorner.x + vUpward * vCorner.y, lightDir) * 0.5 + 0.5;
   vec3 color = mix(shade, lit, clamp(light * 0.75 + n * 0.35, 0.0, 1.0));
   color += vec3(5.0, 1.9, 0.5) * vHeat * exp(-vAge * 16.0);
-  gl_FragColor = vec4(color, min(alpha, 1.0));
+  gl_FragColor = vec4((color * vHaze.a + vHaze.rgb) * alpha, alpha);
 }`;
 
 const glowVertex = `
 attribute vec4 aPlace;
-attribute vec2 aHeat;
+attribute vec3 aHeat;
 uniform float spread;
 uniform float pixel;
+uniform float cap;
 varying vec2 vCorner;
-varying vec2 vHeat;
+varying vec3 vHeat;
+varying vec2 vDepth;
 void main() {
   vec4 c = viewMatrix * vec4(aPlace.xyz, 1.0);
-  float size = max(aPlace.w, -c.z * pixel) * spread;
+  float size = clamp(aPlace.w, -c.z * pixel, max(-c.z, 0.1) * cap) * spread;
   c.xy += position.xy * 2.0 * size;
   vCorner = position.xy * 2.0;
   vHeat = aHeat;
+  vDepth = vec2(-c.z, size);
   gl_Position = projectionMatrix * c;
 }`;
 
 const coreFragment = `
 varying vec2 vCorner;
-varying vec2 vHeat;
+varying vec3 vHeat;
 void main() {
   float r2 = dot(vCorner, vCorner);
   if (r2 > 1.0) discard;
   vec3 color = mix(vec3(17.0, 13.5, 8.5), vec3(12.0, 5.0, 1.3), smoothstep(0.1, 1.0, r2));
+  color = mix(color, mix(vec3(15.0, 3.4, 2.0), vec3(10.0, 0.5, 0.2), smoothstep(0.1, 1.0, r2)), vHeat.z);
   gl_FragColor = vec4(color * vHeat.x, 1.0);
 }`;
 
 const haloFragment = `
+uniform sampler2D depthTex;
+uniform vec2 resolution;
+uniform vec2 clipRange;
 varying vec2 vCorner;
-varying vec2 vHeat;
+varying vec3 vHeat;
+varying vec2 vDepth;
 void main() {
   float r = length(vCorner);
   if (r >= 1.0) discard;
+  float depth = texture2D(depthTex, gl_FragCoord.xy / resolution).r;
+  float sceneZ = clipRange.x * clipRange.y / max(clipRange.y - depth * (clipRange.y - clipRange.x), 1e-4);
+  float soft = clamp((sceneZ - vDepth.x) / vDepth.y + 1.0, 0.0, 1.0);
   float f = 1.0 - r;
   float ray = pow(max(0.0, 1.0 - abs(vCorner.y) * 14.0), 2.0) * f * 0.5;
-  vec3 color = vec3(1.9, 0.95, 0.36) * (f * f * f * 1.6 + ray);
-  gl_FragColor = vec4(color * vHeat.x * vHeat.y, 1.0);
+  vec3 color = mix(vec3(1.9, 0.95, 0.36), vec3(2.6, 0.16, 0.08), vHeat.z) * (f * f * f * 1.6 + ray * (1.0 - vHeat.z));
+  gl_FragColor = vec4(color * vHeat.x * vHeat.y * soft, 0.0);
 }`;
+
+const OVERLAY = {
+  depthTest: false,
+  depthWrite: false,
+  transparent: true,
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.OneFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.ZeroFactor,
+  blendDstAlpha: THREE.OneFactor,
+};
+
+function overlay(geometry, material, order) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = order;
+  mesh.visible = false;
+  return mesh;
+}
 
 function quad(capacity) {
   const plane = new THREE.PlaneGeometry(1, 1);
@@ -163,34 +223,33 @@ function createResources() {
     vertexShader: smokeVertex,
     fragmentShader: smokeFragment,
     uniforms: {
+      ...particleUniforms,
       time: { value: 0 },
       rise: { value: 0.5 },
       lit: { value: new THREE.Color(1.15, 1.13, 1.1) },
       shade: { value: new THREE.Color(0.42, 0.45, 0.5) },
-      sunDir: { value: SUN_DIR.clone() },
     },
-    transparent: true,
-    depthWrite: false,
+    ...OVERLAY,
   });
   const place = dynamic(new Float32Array(GLOW_SLOTS * 4), 4);
-  const heat = dynamic(new Float32Array(GLOW_SLOTS * 2), 2);
+  const heat = dynamic(new Float32Array(GLOW_SLOTS * 3), 3);
   const glowGeometry = quad(0);
   glowGeometry.setAttribute('aPlace', place);
   glowGeometry.setAttribute('aHeat', heat);
   const coreMaterial = new THREE.ShaderMaterial({
     vertexShader: glowVertex,
     fragmentShader: coreFragment,
-    uniforms: { spread: { value: 1 }, pixel: { value: 0.0016 } },
+    uniforms: { spread: { value: 1 }, pixel: { value: 0.0016 }, cap: { value: 0.01 } },
   });
   const haloMaterial = new THREE.ShaderMaterial({
     vertexShader: glowVertex,
     fragmentShader: haloFragment,
-    uniforms: { spread: { value: 7 }, pixel: { value: 0.0016 } },
-    blending: THREE.AdditiveBlending,
-    transparent: true,
-    depthWrite: false,
+    uniforms: { ...particleUniforms, spread: { value: 7 }, pixel: { value: 0.0016 }, cap: { value: 0.035 } },
+    ...OVERLAY,
   });
-  return { smokeGeometry, smokeAttributes, smokeMaterial, place, heat, glowGeometry, coreMaterial, haloMaterial };
+  const smokeMesh = overlay(smokeGeometry, smokeMaterial, 0);
+  const haloMesh = overlay(glowGeometry, haloMaterial, 3);
+  return { smokeGeometry, smokeAttributes, smokeMaterial, smokeMesh, warm: 3, place, heat, glowGeometry, coreMaterial, haloMaterial, haloMesh };
 }
 
 function uploadSmoke(attributes) {
@@ -206,13 +265,14 @@ function uploadSmoke(attributes) {
   }
 }
 
-function writeGlow(place, heat, i, position, size, intensity, halo) {
+function writeGlow(place, heat, i, position, size, intensity, halo, red = 0) {
   place[i * 4] = position.x;
   place[i * 4 + 1] = position.y;
   place[i * 4 + 2] = position.z;
   place[i * 4 + 3] = size;
-  heat[i * 2] = intensity;
-  heat[i * 2 + 1] = halo;
+  heat[i * 3] = intensity;
+  heat[i * 3 + 1] = halo;
+  heat[i * 3 + 2] = red;
 }
 
 const tail = new THREE.Vector3();
@@ -222,7 +282,9 @@ export default function Flares() {
 
   useEffect(() => {
     smoke.pending = SMOKE_SLOTS;
+    particleScene.add(r.smokeMesh, r.haloMesh);
     return () => {
+      particleScene.remove(r.smokeMesh, r.haloMesh);
       r.smokeGeometry.dispose();
       r.smokeMaterial.dispose();
       r.glowGeometry.dispose();
@@ -241,6 +303,8 @@ export default function Flares() {
     uploadSmoke(r.smokeAttributes);
 
     const t = game.time;
+    r.warm = Math.max(0, r.warm - 1);
+    r.smokeMesh.visible = r.warm > 0 || t < smoke.until;
     const space = game.mode === 'fleet';
     const u = r.smokeMaterial.uniforms;
     u.time.value = t;
@@ -261,24 +325,32 @@ export default function Flares() {
       count += 1;
     }
     for (const m of missiles) {
-      if (!m.active) continue;
-      const speed = Math.max(m.velocity.length(), 1);
-      tail.copy(m.position).addScaledVector(m.velocity, -1.5 / speed);
-      writeGlow(place, heat, count, tail, 0.2, 0.75 + 0.1 * Math.sin(t * 60 + m.trailTimer), 0.7 * glow);
+      if (!m.active || !m.burning) continue;
+      const scale = m.seeker.scale;
+      tail.copy(m.position).addScaledVector(m.velocity, (-1.5 * scale) / Math.max(m.velocity.length(), 1));
+      writeGlow(place, heat, count, tail, 0.22 * scale, 0.75 + 0.1 * Math.sin(t * 60 + m.trailTimer), 0.7 * glow);
+      count += 1;
+    }
+    for (const q of rockets) {
+      if (!q.active) continue;
+      tail.copy(q.position).addScaledVector(q.direction, -1);
+      writeGlow(place, heat, count, tail, 0.17, 0.85, 0.75 * glow);
+      count += 1;
+    }
+    for (const q of mines) {
+      if (!q.active || !q.lit) continue;
+      tail.copy(q.position);
+      tail.y += 1.12;
+      writeGlow(place, heat, count, tail, q.alert ? 0.42 : 0.3, 1, glow, 1);
       count += 1;
     }
     r.glowGeometry.instanceCount = count;
+    r.haloMesh.visible = count > 0;
     if (count) {
       r.place.needsUpdate = true;
       r.heat.needsUpdate = true;
     }
   });
 
-  return (
-    <>
-      <mesh geometry={r.glowGeometry} material={r.coreMaterial} frustumCulled={false} />
-      <mesh geometry={r.smokeGeometry} material={r.smokeMaterial} frustumCulled={false} renderOrder={5} />
-      <mesh geometry={r.glowGeometry} material={r.haloMaterial} frustumCulled={false} renderOrder={6} />
-    </>
-  );
+  return <mesh geometry={r.glowGeometry} material={r.coreMaterial} frustumCulled={false} />;
 }
