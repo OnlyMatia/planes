@@ -188,6 +188,7 @@ function emitExplosion(pool, debris, ex, space) {
   particle.velocity.copy(drift);
   put(pool, { kind: FLASH, drag: 1, life: 0.32, size: 26 * s, grow: 44 * s, heat: 26, cool: 9 });
 
+  const small = game.mode === 'ground' ? 0.3 : 1;
   const smoke = Math.round(22 * amount);
   for (let i = 0; i < smoke; i++) {
     dir.randomDirection();
@@ -197,7 +198,7 @@ function emitExplosion(pool, debris, ex, space) {
       kind: PUFF,
       drag: 1.9,
       gravity: space ? 0 : rand(1, 3.5),
-      life: rand(3.6, 5.4),
+      life: rand(3.6, 5.4) * (small < 1 ? 0.62 : 1),
       size: rand(2.5, 4) * s,
       grow: rand(11, 18) * s,
       heat: 0.75,
@@ -228,14 +229,14 @@ function emitExplosion(pool, debris, ex, space) {
     });
   }
 
-  emitSparks(pool, origin, Math.round(34 * amount), 105 * Math.sqrt(s), 0.16 * Math.sqrt(s), 1.5, gravity);
+  emitSparks(pool, origin, Math.round(34 * amount), 105 * Math.sqrt(s), 0.16 * Math.sqrt(s) * small, 1.5, gravity);
 
   const pieces = Math.round(9 * amount);
   for (let i = 0; i < pieces; i++) {
     dir.randomDirection();
     chunk.copy(dir).multiplyScalar(rand(22, 62) * Math.sqrt(s)).add(drift);
     const life = rand(2.4, 4);
-    debris.emit(origin, chunk, 0.35, gravity, life, rand(0.3, 0.95) * Math.sqrt(s));
+    debris.emit(origin, chunk, 0.35, gravity, life, rand(0.3, 0.95) * Math.sqrt(s) * small);
     if (i % 3 === 2) continue;
     for (let j = 0; j < TRAIL_PUFFS; j++) {
       const at = 0.05 + (j / TRAIL_PUFFS) * 1.1;
@@ -294,7 +295,7 @@ export default function Explosions() {
     flash.intensity *= Math.exp(-dt * 4);
     if (light.current) {
       light.current.position.copy(flash.position);
-      light.current.intensity = flash.intensity * 6;
+      light.current.intensity = flash.intensity * (game.mode === 'ground' ? 2.2 : 6);
     }
   });
 

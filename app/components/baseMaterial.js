@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { skyGLSL, skyUniforms } from './sky.js';
 
-export const MAX_STRUCTURES = 96;
-export const SITE_HALF = 660;
-export const SHADOW_HALF = 640;
+export const MAX_STRUCTURES = 160;
+export const SITE_HALF = 1000;
+export const SHADOW_HALF = 960;
 
 export const baseUniforms = {
   baseState: { value: new Float32Array(MAX_STRUCTURES) },
@@ -176,7 +176,9 @@ vec3 baseBump(vec3 n, vec3 view, float h) {
   vec3 r2 = cross(n, dx);
   float det = dot(dx, r1);
   vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
-  return normalize(abs(det) * n - grad);
+  vec3 bent = abs(det) * n - grad;
+  float size = length(bent);
+  return size > 1e-12 && size < 1e12 ? bent / size : n;
 }
 
 float baseHash(vec2 p) {
@@ -544,6 +546,8 @@ float paint = 1.0 - 0.75 * wear * (kind == 0 ? 0.7 : 1.0);
 tone = mix(tone, vec3(0.62, 0.62, 0.6), clamp(white, 0.0, 1.0) * paint);
 tone = mix(tone, vec3(0.58, 0.38, 0.035), clamp(yellow, 0.0, 1.0) * paint);
 tone = mix(tone, vec3(0.42, 0.045, 0.03), clamp(red, 0.0, 1.0) * paint);
+float verge = smoothstep(0.02, 0.4, -min(edgeDist.x, edgeDist.y) + (nB.r - 0.5) * 0.5);
+tone = mix(tone, mix(vec3(0.13, 0.108, 0.07), vec3(0.075, 0.078, 0.034), nB.g) * (0.55 + 0.9 * grain), verge);
 vec4 site = texture2D(baseSite, (vBaseWorld.xz - SITE_CENTER) / SITE_SPAN + 0.5);
 occlusion = site.r;
 float puddle = smoothstep(0.55, 0.72, nC.g * 0.6 + nA.g * 0.4);

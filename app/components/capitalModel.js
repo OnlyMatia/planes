@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createPanelTextures } from './hullTextures.js';
 import { CAPITAL_LAYOUT } from './modelLayout.js';
+import { FLEET } from './modes.js';
 
 export const CAPITAL_MODEL_URLS = { bastion: '/models/bastion.glb', kolos: '/models/kolos.glb' };
 export const TURRET_MODEL_URLS = { bastion: '/models/turret-bastion.glb', kolos: '/models/turret-kolos.glb' };
@@ -13,7 +14,10 @@ const DESIGNS = {
 let textures = null;
 
 function materialsFor(design) {
-  if (!textures) textures = createPanelTextures(23, 512);
+  if (!textures) {
+    textures = createPanelTextures(23, 512);
+    for (const key of ['map', 'roughnessMap', 'normalMap']) textures[key]?.repeat.multiplyScalar(FLEET.scale);
+  }
   const d = DESIGNS[design];
   const t = textures;
   return {
@@ -34,12 +38,13 @@ function toBox(b) {
 
 export function capitalInfo(design) {
   const layout = CAPITAL_LAYOUT[design];
+  const grow = (v) => v.map((n) => n * FLEET.scale);
   return {
-    turretMounts: layout.turretMounts,
-    weakPoint: layout.weakPoint,
-    spawn: layout.spawn,
-    turretHeadY: layout.turretHeadY,
-    colliders: layout.colliders.map(toBox),
+    turretMounts: layout.turretMounts.map(([pos, normal]) => [grow(pos), normal]),
+    weakPoint: grow(layout.weakPoint),
+    spawn: grow(layout.spawn),
+    turretHeadY: layout.turretHeadY * FLEET.turretScale,
+    colliders: layout.colliders.map((b) => toBox(grow(b))),
   };
 }
 
@@ -55,13 +60,16 @@ function applyMaterials(root, mat) {
 
 export function createCapitalModel(design, source = null) {
   const mat = materialsFor(design);
-  const root = source ? source.clone(true) : new THREE.Group();
+  const root = new THREE.Group();
+  if (source) root.add(source.clone(true));
+  root.scale.setScalar(FLEET.scale);
   applyMaterials(root, mat);
   return { root, info: capitalInfo(design), materials: mat, reactorMaterial: mat.reactor, reactorBase: mat.reactorBase };
 }
 
 export function createTurretModel(design, source, materials = null) {
   const group = source.clone(true);
+  group.scale.setScalar(FLEET.turretScale);
   applyMaterials(group, materials || materialsFor(design));
   const head = group.getObjectByName('head') || new THREE.Group();
   return { group, head };

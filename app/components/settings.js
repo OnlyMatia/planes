@@ -1,6 +1,6 @@
 const KEY = 'air-battle-settings';
 
-export const DEFAULTS = { sensitivity: 1, invertY: false, volume: 0.8, quality: 'high', sky: 'dynamic' };
+export const DEFAULTS = { sensitivity: 1, invertY: false, volume: 0.8, music: 0.5, engine: 0.8, effects: 1, alerts: 0.8, quality: 'high', sky: 'dynamic', mode: 'ffa', view: 'chase' };
 
 export const SKIES = ['dynamic', 'day', 'sunset', 'night', 'rain', 'storm'];
 

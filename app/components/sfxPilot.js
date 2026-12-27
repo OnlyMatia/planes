@@ -1,8 +1,7 @@
-import { audio, clamp01, deafen, duck, gate, live, Loop, pick, play, smooth, vary } from './sfxCore.js';
+import { audio, clamp01, deafen, duck, gate, live, Loop, pick, play, vary } from './sfxCore.js';
 import { stress } from './sfxEngine.js';
 
-const pilot = { at: -1, hull: -1, effort: 0, beatAt: 0, alarmAt: 0, hitAt: -10, down: false };
-const lungs = {};
+const pilot = { at: -1, hull: -1, beatAt: 0, alarmAt: 0, hitAt: -10, down: false };
 const seeker = { at: -10, voice: null, tone: null, level: 0, locked: false };
 const threat = { at: -10, quietUntil: 0 };
 
@@ -20,14 +19,6 @@ export function playDamage(amount = 0.1) {
   }
   if (hard > 0.12) duck('own', 0.62 - 0.25 * hard, t, 0.12 + 0.5 * hard, 0.4);
   if (hard > 0.2 && gate('bleep', 1.6)) play('bleep', null, { gain: 0.16, rate: vary(0.01), delay: 0.28, bus: 'cockpit', priority: 3 });
-}
-
-function lung(name, gain, rate, tau) {
-  if (!lungs[name]) {
-    if (gain < 0.0006) return;
-    lungs[name] = new Loop(name, { bus: 'cockpit' });
-  }
-  lungs[name].set(gain, rate, 0, tau);
 }
 
 export function updatePilot({ gLoad = 1, hull = 1, emp = false } = {}) {
@@ -51,12 +42,7 @@ export function updatePilot({ gLoad = 1, hull = 1, emp = false } = {}) {
   const dt = t - pilot.at;
   if (dt >= 0 && dt < 0.09) return;
   pilot.at = t;
-  const span = Math.min(0.3, Math.max(0, dt));
-  const pull = smooth((g - 4) / 3.4);
-  pilot.effort += (Math.max(pull, hull < 0.35 && hull > 0 ? 0.6 : 0) - pilot.effort) * (1 - Math.exp(-span / (pull > pilot.effort ? 1.4 : 5)));
   const alive = hull > 0 ? 1 : 0;
-  lung('strain', alive * pull * 0.6, 1 + 0.12 * pilot.effort, 0.3);
-  lung('breath', alive * Math.max(0, pilot.effort - 0.12) * (1 - pull) * 0.5, 1.05 + 0.75 * pilot.effort, 0.45);
   const fear = alive * clamp01((0.38 - hull) / 0.34);
   if (fear > 0.02) {
     if (pilot.beatAt < t - 1.5) pilot.beatAt = t;

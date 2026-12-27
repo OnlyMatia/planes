@@ -1,6 +1,7 @@
 import { cloudDensityGLSL } from './cloudParams.js';
 import { skyGLSL } from './sky.js';
 import { FOREST } from './terrain.js';
+import { fieldShadowGLSL } from './fieldShadow.js';
 import { terrainShadowGLSL } from './terrainShadow.js';
 import { craterGLSL, craterShadeGLSL } from './terrainCraters.js';
 import { regionGLSL } from './terrainRegion.js';
@@ -278,6 +279,7 @@ uniform float pixelAngle;
 
 ${skyGLSL}
 ${terrainShadowGLSL}
+${fieldShadowGLSL}
 ${regionGLSL}
 ${craterGLSL}
 ${craterShadeGLSL}
@@ -414,7 +416,7 @@ void main() {
     hurt = dent.soil + dent.dust + dent.scorch + dent.glow + abs(dent.height) > 0.001;
     depth -= dent.height;
   }
-  float shadow = terrainShadow(vWorld + vec3(0.0, 0.5, 0.0) - vec3(0.0, hurt ? min(dent.height, 0.0) : 0.0, 0.0)) * vCloud;
+  float shadow = terrainShadow(vWorld + vec3(0.0, 0.5, 0.0) - vec3(0.0, hurt ? min(dent.height, 0.0) : 0.0, 0.0)) * vCloud * fieldShadow(vWorld, vec3(0.0, 1.0, 0.0));
   vec3 irr = lightIrradiance(vWorld.y);
   float feather = clamp(fwidth(depth), 0.02, 0.7);
   float wetEdge = smoothstep(-feather, feather, depth);
@@ -517,6 +519,7 @@ void main() {
         vec3 petal = kind < 0.46 ? vec3(0.62, 0.42, 0.05) : kind < 0.52 ? vec3(0.62, 0.6, 0.52) : kind < 0.57 ? vec3(0.34, 0.17, 0.46) : vec3(0.56, 0.1, 0.06);
         float dots = texture(matA, vec3(turnB(xz) / 11.3, 4.0)).a;
         float far = smoothstep(0.12, 0.7, footprint);
+        bloom *= mix(1.0, smoothstep(0.03, 0.14, footprint) * 0.6, step(0.5, fieldShadowOn));
         meadow = mix(meadow, petal, bloom * mix(smoothstep(0.62, 0.78, dots) * 0.7, 0.07, far));
       }
       float marsh = nearWater ? (1.0 - smoothstep(0.9, 3.2 + wander * 2.0, bankH)) * (1.0 - smoothstep(0.05, 0.16, tan1)) * smoothstep(0.24, 0.5, macro + 0.12) : 0.0;

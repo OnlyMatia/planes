@@ -9,8 +9,10 @@ import { arena, createEnemy, updateArena, updateEnemy } from './enemies.js';
 import Afterburner from './Afterburner.jsx';
 import EngineGlow from './EngineGlow.jsx';
 import { game } from './game.js';
-import { ASSAULT, FFA_LINEUP, FLEET } from './modes.js';
+import { ASSAULT, FFA_LINEUP, FLEET, RACE_LINEUP } from './modes.js';
 import { ENEMY_PAINTS } from './paint.js';
+import { updateRace } from './race.js';
+import { updateRacer } from './raceAi.js';
 import { createShipLod, DETAIL_DISTANCE, LOD_DISTANCE, SHIP_LOD_URLS } from './shipLod.js';
 import { createShip, lodColors, paletteColor, scaleHitShape, SHIP_MODEL_URLS } from './shipModel.js';
 import { setupTactics, updateTactics } from './tactics.js';
@@ -41,7 +43,7 @@ function roster(mode) {
       ...ASSAULT.defenders.map((cls) => ({ cls, palette: 'enemy', team: 1, role: 'fighter' })),
     ];
   }
-  if (mode !== 'fleet') return FFA_LINEUP.map((cls, i) => ({ cls, palette: 'enemy', team: 100 + i, role: 'fighter' }));
+  if (mode !== 'fleet') return (mode === 'race' ? RACE_LINEUP : FFA_LINEUP).map((cls, i) => ({ cls, palette: 'enemy', team: 100 + i, role: 'fighter' }));
   const list = [];
   FLEET.lineup.forEach((cls) => list.push({ cls, palette: 'ally', team: 0, role: 'fighter' }));
   FLEET.lineup.forEach((cls) => list.push({ cls, palette: 'enemy', team: 1, role: 'fighter' }));
@@ -60,7 +62,7 @@ export default function Enemies({ mode = 'ffa' }) {
   const ships = useMemo(
     () =>
       roster(mode).map((r, index) => {
-        const paint = mode === 'ffa' && r.role !== 'heavy' ? ENEMY_PAINTS[(index * 3 + Math.floor(index / 8)) % ENEMY_PAINTS.length] : null;
+        const paint = (mode === 'ffa' || mode === 'race') && r.role !== 'heavy' ? ENEMY_PAINTS[(index * 3 + Math.floor(index / 8)) % ENEMY_PAINTS.length] : null;
         const built = createShip(r.cls, r.palette, { source: gltfs[CLASS_IDS.indexOf(r.cls)].scene, paint });
         const lod = createShipLod(
           r.cls,
@@ -92,12 +94,15 @@ export default function Enemies({ mode = 'ffa' }) {
 
   useFrame(({ camera }, delta) => {
     const dt = game.paused ? 0 : Math.min(delta, 0.05);
-    if (dt > 0) {
+    const racing = mode === 'race';
+    if (racing) updateRace(dt);
+    else if (dt > 0) {
       updateArena(dt);
       updateTactics();
     }
     game.enemies.forEach((enemy, i) => {
-      updateEnemy(enemy, dt);
+      if (racing) updateRacer(enemy, dt);
+      else updateEnemy(enemy, dt);
       const group = groups.current[i];
       const bank = banks.current[i];
       if (group) {
@@ -129,12 +134,12 @@ export default function Enemies({ mode = 'ffa' }) {
         if (detail) detail.visible = d < DETAIL_DISTANCE;
       }
     });
-    updateCollisions(dt);
+    if (!racing) updateCollisions(dt);
   });
 
   return ships.map((ship, i) => {
     const scale = ship.role === 'heavy' ? HEAVY_SCALE : 1;
-    const glow = ship.team === 0 ? '#5ab8ff' : '#ff5a2a';
+    const glow = mode === 'race' ? '#8fc8ff' : ship.team === 0 ? '#5ab8ff' : '#ff5a2a';
     return (
       <group
         key={i}
@@ -155,8 +160,8 @@ export default function Enemies({ mode = 'ffa' }) {
             <EngineGlow
               key={j}
               color={glow}
-              intensity={6}
-              size={5 * scale}
+              intensity={mode === 'race' ? 2 : 6}
+              size={(mode === 'race' ? 2.4 : 5) * scale}
               offset={o.map((v) => v * scale)}
             />
           ))}
@@ -167,7 +172,7 @@ export default function Enemies({ mode = 'ffa' }) {
           >
             <Afterburner engines={ship.engines} classId={ship.cls} scale={scale} boost={() => enemyBoost(i)} />
           </group>
-          {mode !== 'fleet' && ship.cls !== 'orni' && <WingVortices object={ship.anchor} wingtips={ship.spec.wingtips} strength={() => enemyVortex(i)} />}
+          {ship.cls !== 'orni' && <WingVortices object={ship.anchor} wingtips={ship.spec.wingtips} strength={() => enemyVortex(i)} />}
         </group>
       </group>
     );

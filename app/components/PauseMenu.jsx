@@ -7,12 +7,15 @@ import { game } from './game.js';
 import { useMenuBack } from './menuNav.js';
 import { ConfirmPanel, MenuShell, NavItem, Warning } from './MenuParts.jsx';
 import SettingsPanel from './SettingsPanel.jsx';
+import SoundPanel from './SoundPanel.jsx';
 
 const GOALS = {
-  fleet: 'Get your bombers to the enemy ship three times.',
-  assault: 'Destroy the defenses, then bomb the command bunker.',
+  race: 'Fly through all 20 gates in order, faster than the others.',
+  fleet: 'Get your bombers to the enemy ship seven times.',
+  ground: 'Take all five zones with your squad. Stand in a zone to capture it.',
+  assault: 'Destroy the defenses, then the command bunker.',
 };
-const WIDTH = { settings: '38rem', controls: '50rem' };
+const WIDTH = { settings: '38rem', sound: '38rem', controls: '50rem' };
 
 export default function PauseMenu({ mode, shipClass, onResume, onRestart, onMainMenu, onExit, warning, backRef }) {
   const [view, setView] = useState('root');
@@ -33,11 +36,9 @@ export default function PauseMenu({ mode, shipClass, onResume, onRestart, onMain
   useMenuBack(backRef, onEscape);
 
   const confirms = {
-    restart: { title: 'Restart the battle?', confirm: 'Restart battle', onConfirm: onRestart },
-    main: { title: 'Leave the battle?', confirm: 'Main menu', onConfirm: onMainMenu },
     exit: { title: 'Exit the game?', confirm: 'Exit game', onConfirm: onExit },
   };
-  const titles = { root: 'Paused', settings: 'Settings', controls: 'Controls' };
+  const titles = { root: 'Paused', settings: 'Settings', sound: 'Sound', controls: 'Controls' };
   const item = (id) => ({ autoFocus: origin === id, onClick: () => open(id) });
 
   return (
@@ -60,14 +61,16 @@ export default function PauseMenu({ mode, shipClass, onResume, onRestart, onMain
               Resume
             </NavItem>
             <NavItem {...item('settings')}>Settings</NavItem>
+            <NavItem {...item('sound')}>Sound</NavItem>
             <NavItem {...item('controls')}>Controls</NavItem>
-            <NavItem {...item('restart')}>Restart battle</NavItem>
-            <NavItem {...item('main')}>Main menu</NavItem>
+            <NavItem onClick={onRestart}>Restart battle</NavItem>
+            <NavItem onClick={onMainMenu}>Main menu</NavItem>
             <NavItem {...item('exit')}>Exit game</NavItem>
           </nav>
         </>
       )}
       {view === 'settings' && <SettingsPanel onBack={back} />}
+      {view === 'sound' && <SoundPanel onBack={back} />}
       {view === 'controls' && <ControlsPanel shipClass={shipClass} mode={mode} onBack={back} />}
       {confirms[view] && <ConfirmPanel text="This battle will end. You keep the coins you earned." onCancel={back} {...confirms[view]} />}
     </MenuShell>

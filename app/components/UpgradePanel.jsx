@@ -2,187 +2,124 @@
 
 import { useEffect, useState } from 'react';
 import BuildStrip from './BuildStrip.jsx';
-import { SHIP_CLASSES } from './classes.js';
 import { Coins, formatMoney } from './CoinBalance.jsx';
-import { MAX_LEVEL, PARTS, TRACKS, upgradePrice } from './loadout.js';
+import { levelsCost, MAX_LEVEL, PARTS, TRACKS } from './loadout.js';
 import { focusOnHover } from './menuNav.js';
-import { BackItem, LevelPicker, Notice } from './MenuParts.jsx';
-import { buyUpgrade, equipLevel } from './profile.js';
-import { STAGE_NAMES, STAGE_STARTS, stageOf, stagesFromLevels } from './stages.js';
-import { preloadShipParts, previewStages } from './useShip.js';
+import { LevelPicker, NavItem } from './MenuParts.jsx';
+import { buyLevels, equipLevel, maxOut } from './profile.js';
+import { capStages, STAGE_NAMES, stageOf, stagesFromLevels } from './stages.js';
 import { useProfile } from './useProfile.js';
+import { preloadShipParts, previewStages } from './useShip.js';
 
 const ALL_PARTS = Object.values(PARTS).flatMap((slot) => Object.values(slot));
 
-function unlocksAt(trackId, level) {
-  return ALL_PARTS.filter((p) => p.needs && p.needs.track === trackId && p.needs.level === level).map((p) => p.name);
+function unlocksBetween(trackId, from, to) {
+  return ALL_PARTS.filter((p) => p.needs && p.needs.track === trackId && p.needs.level > from && p.needs.level <= to).map((p) => p.name);
 }
 
-function Effects({ track, level, bought }) {
-  const maxed = level >= MAX_LEVEL || level < bought;
-  return (
-    <span className="flex flex-wrap gap-x-4 text-base leading-tight tabular-nums">
-      {track.effects.map(([label, value]) => {
-        const now = value(level);
-        const next = maxed ? now : value(level + 1);
-        return (
-          <span key={label} className="whitespace-nowrap">
-            <span className="text-(--ink)/80">{label}</span> {now}
-            {next !== now && (
-              <>
-                <span aria-hidden="true"> → </span>
-                <span className="sr-only"> then </span>
-                <span className="font-bold text-(--good)">{next}</span>
-              </>
-            )}
-          </span>
-        );
-      })}
-    </span>
-  );
-}
-
-function NextStage({ track, level }) {
-  const stage = stageOf(level);
-  if (stage === 3) {
-    return (
-      <>
-        <p className="text-lg leading-tight font-bold">{track.name}: space-age</p>
-        <p className="mt-0.5 text-base leading-snug">{track.looks[2]}. This is the last stage.</p>
-      </>
-    );
-  }
-  const target = STAGE_STARTS[stage + 1];
-  const unlocks = unlocksAt(track.id, target);
-  return (
-    <>
-      <p className="text-lg leading-tight font-bold">
-        {STAGE_NAMES[stage + 1]} {track.name.toLowerCase()} at level {target}
-      </p>
-      <p className="mt-0.5 text-base leading-snug">
-        New shape: {track.looks[stage].toLowerCase()}. {unlocks.length > 0 && `Unlocks ${unlocks.join(' and ')}.`}
-      </p>
-    </>
-  );
-}
-
-export default function UpgradePanel({ classId, onBack }) {
+export default function UpgradePanel({ classId, start }) {
   const { jets, coins } = useProfile();
-  const { levels, bought } = jets[classId];
-  const [message, setMessage] = useState('');
-  const [active, setActive] = useState(TRACKS[0].id);
-  const [shopping, setShopping] = useState(true);
-  const track = TRACKS.find((t) => t.id === active);
-  const stage = stageOf(bought[active]);
+  const { levels, bought, look: shape } = jets[classId];
+  const [look, setLook] = useState({ id: start || TRACKS[0].id, level: null });
+  const track = TRACKS.find((t) => t.id === look.id);
+  const level = look.level === null ? levels[look.id] : look.level;
+  const cost = levelsCost(look.id, bought[look.id], level);
+  const all = TRACKS.reduce((sum, t) => sum + levelsCost(t.id, bought[t.id], MAX_LEVEL), 0);
+  const flat = TRACKS.every((t) => levels[t.id] === bought[t.id]);
+  const unlocks = unlocksBetween(look.id, bought[look.id], level);
 
   useEffect(() => {
     preloadShipParts(classId);
   }, [classId]);
   useEffect(() => {
-    if (!shopping) {
+    if (look.level === null) {
       previewStages(classId, null);
       return;
     }
-    const shown = stagesFromLevels(levels);
-    const part = TRACKS.find((t) => t.id === active).part;
-    previewStages(classId, { ...shown, [part]: Math.max(shown[part], Math.min(3, stage + 1)) });
-  }, [classId, levels, active, stage, shopping]);
+    previewStages(classId, capStages(stagesFromLevels({ ...levels, [look.id]: look.level }), shape));
+  }, [classId, levels, look, shape]);
   useEffect(() => () => previewStages(classId, null), [classId]);
 
-  const buy = (item, level, price) => {
-    if (price === null) {
-      setMessage(`${item.name} is already at the top level.`);
-      return;
-    }
-    if (price > coins) {
-      setMessage(`Not enough coins. ${item.name} level ${level + 1} needs ${formatMoney(price - coins)} more.`);
-      return;
-    }
-    if (!buyUpgrade(classId, item.id)) return;
-    const reached = STAGE_STARTS.indexOf(level + 1);
-    setMessage(reached > 0 ? `${item.name} is now level ${level + 1}. New stage: ${STAGE_NAMES[reached].toLowerCase()}.` : `${item.name} is now level ${level + 1}.`);
-  };
-
-  const equip = (item, level) => {
-    setActive(item.id);
-    setShopping(false);
-    if (equipLevel(classId, item.id, level)) setMessage(`${item.name} level ${level} equipped.`);
-  };
-  const focusBuy = (id) => {
-    setActive(id);
-    setShopping(true);
+  const pick = (id, value) => {
+    setLook({ id, level: null });
+    if (value > bought[id]) buyLevels(classId, id, value);
+    else equipLevel(classId, id, value);
   };
 
   return (
-    <>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
-        <p className="text-base">The {SHIP_CLASSES[classId].name} changes shape at levels 5, 10 and 15. Pick any bought level to equip it.</p>
-        <BuildStrip classId={classId} className="w-72" />
-      </div>
-      <ul>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <BuildStrip classId={classId} className="mb-1 shrink-0" />
+      <ul className="min-h-32 flex-1 overflow-x-hidden overflow-y-auto pr-1 pl-1 [scrollbar-color:var(--ink)_transparent] [scrollbar-width:thin]" onMouseLeave={() => setLook((l) => ({ ...l, level: null }))}>
         {TRACKS.map((item) => {
-          const level = bought[item.id];
-          const equipped = levels[item.id];
-          const price = upgradePrice(item.id, level);
-          const maxed = price === null;
-          const short = !maxed && price > coins;
-          const chosen = item.id === active;
+          const have = bought[item.id];
+          const now = levels[item.id];
+          const next = have < MAX_LEVEL ? levelsCost(item.id, have, have + 1) : 0;
+          const poor = next > coins;
+          const hot = item.id === look.id;
           return (
-            <li
-              key={item.id}
-              className={`-ml-4 grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-x-5 gap-y-1 border-b border-(--ink)/15 py-1 pl-4 sm:grid-cols-[minmax(0,1fr)_16rem_8rem] ${chosen ? 'bg-(--ink)/10' : ''}`}
-            >
+            <li key={item.id} className={`grid grid-cols-[minmax(0,1fr)_6.5rem] items-end gap-x-3 px-2 py-1.5 ${hot ? 'bg-(--ink)/10' : ''}`}>
               <div>
-                <p className="text-lg leading-tight font-bold">{item.name}</p>
-                <Effects track={item} level={equipped} bought={level} />
-              </div>
-              <div className="col-start-1 row-start-2 sm:col-start-2 sm:row-start-1">
+                <p className="flex items-baseline justify-between gap-3 text-lg leading-tight">
+                  <span className="font-bold">{item.name}</span>
+                  <span className="text-base tabular-nums">level {now}</span>
+                </p>
                 <LevelPicker
                   name={item.name}
-                  level={equipped}
-                  bought={level}
+                  level={now}
+                  bought={have}
                   max={MAX_LEVEL}
-                  onPick={(value) => equip(item, value)}
-                  onFocus={() => {
-                    setActive(item.id);
-                    setShopping(false);
-                  }}
+                  onPick={(value) => pick(item.id, value)}
+                  onLook={(value) => setLook({ id: item.id, level: value })}
+                  onFocus={() => setLook({ id: item.id, level: null })}
                 />
-                <p aria-hidden="true" className="mt-1 flex justify-between text-sm leading-none tabular-nums">
-                  <span>{STAGE_NAMES[stageOf(equipped)]}</span>
-                  <span>{equipped < level ? `level ${equipped}, bought ${level}` : `level ${level} of ${MAX_LEVEL}`}</span>
-                </p>
               </div>
               <button
                 type="button"
                 data-nav
                 data-track={item.id}
-                aria-disabled={maxed || short || undefined}
-                aria-label={maxed ? `${item.name}, top level reached` : `Buy ${item.name} level ${level + 1} for ${formatMoney(price)} coins${short ? ', not enough coins' : ''}`}
-                data-autofocus={item.id === TRACKS[0].id || undefined}
-                onFocus={() => focusBuy(item.id)}
+                data-autofocus={(start && start === item.id) || undefined}
+                aria-disabled={!next || poor || undefined}
+                aria-label={next ? `Buy ${item.name} level ${have + 1} for ${formatMoney(next)} coins` : `${item.name}, top level`}
+                onFocus={() => setLook({ id: item.id, level: next ? have + 1 : null })}
                 onMouseMove={focusOnHover}
-                onClick={() => buy(item, level, price)}
-                className={`col-start-2 row-span-2 row-start-1 flex min-h-10 flex-col items-center justify-center border-2 px-2 text-base leading-[1.15] outline-none focus:border-(--ink) focus:bg-(--ink) focus:text-(--haze) sm:col-start-3 sm:row-span-1 ${maxed || short ? 'cursor-default border-dashed border-(--ink)/30' : 'cursor-pointer border-(--ink)/60'}`}
+                onMouseEnter={() => setLook({ id: item.id, level: next ? have + 1 : null })}
+                onClick={() => {
+                  if (next && !poor) pick(item.id, have + 1);
+                }}
+                className={`flex min-h-10 items-center justify-center px-2 text-base font-bold outline-offset-1 outline-(--mark) focus:outline-3 ${!next || poor ? 'cursor-default bg-(--ink)/5 text-(--ink)/70' : 'cursor-pointer bg-(--ink)/20 hover:bg-(--ink)/35'}`}
               >
-                {maxed ? (
-                  'Maxed'
-                ) : (
-                  <>
-                    <span>{short ? 'Not enough' : 'Buy'}</span>
-                    <Coins amount={price} className="font-bold" />
-                  </>
-                )}
+                {next ? <Coins amount={next} /> : 'Max'}
               </button>
             </li>
           );
         })}
       </ul>
-      <section aria-label="Next stage" className="mt-2 min-h-[4.5rem] border-l-4 border-(--mark) pl-3">
-        <NextStage track={track} level={bought[active]} />
+      <section aria-live="polite" className="mt-2 min-h-[5.4rem] shrink-0 border-l-4 border-(--mark) pl-3">
+        <p className="flex items-baseline justify-between gap-3">
+          <span className="text-xl leading-tight font-bold">
+            {track.name} level {level}
+          </span>
+          <span className="text-base">{cost ? cost > coins ? `${formatMoney(cost - coins)} coins short` : <Coins amount={cost} /> : level === levels[look.id] ? 'Fitted' : 'Click to fit'}</span>
+        </p>
+        <p className="flex flex-wrap gap-x-5 text-base tabular-nums">
+          {track.effects.map(([label, value]) => (
+            <span key={label}>
+              {label} <b>{value(level)}</b>
+            </span>
+          ))}
+          <span>
+            Shape <b>{STAGE_NAMES[stageOf(level)].toLowerCase()}</b>
+          </span>
+        </p>
+        {unlocks.length > 0 && <p className="text-base">Unlocks {unlocks.join(', ')}.</p>}
       </section>
-      <Notice className="mt-1">{message}</Notice>
-      <BackItem onBack={onBack} tight />
-    </>
+      {(all > 0 || !flat) && (
+        <div className="shrink-0 pl-4">
+          <NavItem disabled={all > coins} onClick={() => maxOut(classId)} value={all > 0 ? <Coins amount={all} /> : null}>
+            {all > 0 ? 'Upgrade everything' : 'Fit every top level'}
+          </NavItem>
+        </div>
+      )}
+    </div>
   );
 }

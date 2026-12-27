@@ -1,7 +1,7 @@
 import { use, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { loadedModel, loadModel } from './modelLoader.js';
 import { createShip, SHIP_MODEL_URLS, SHIP_PARTS_URLS } from './shipModel.js';
-import { isEvolved, stageKey, stagesFromLevels } from './stages.js';
+import { capStages, isEvolved, stageKey, stagesFromLevels } from './stages.js';
 import { useProfile } from './useProfile.js';
 
 let preview = null;
@@ -77,9 +77,9 @@ export function useShipParts(classId, needed) {
 }
 
 export function useShipStages(classId) {
-  const levels = useProfile().jets[classId].levels;
+  const { levels, look } = useProfile().jets[classId];
   const shown = useSyncExternalStore(subscribe, current, nothing);
-  const own = useMemo(() => stagesFromLevels(levels), [levels]);
+  const own = useMemo(() => capStages(stagesFromLevels(levels), look), [levels, look]);
   return shown && shown.classId === classId ? shown.stages : own;
 }
 

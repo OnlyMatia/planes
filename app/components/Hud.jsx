@@ -17,6 +17,7 @@ const GOAL_PIPS = 24;
 const BIG = '[@media(min-width:1600px)_and_(min-height:900px)]:[zoom:1.25]';
 
 const POWER_CSS = `
+[data-view="cockpit"] .hud-outside { visibility: hidden; }
 [data-power="off"] .hud-plate { opacity: 0.55; animation: hud-tear 1.1s steps(1, end) var(--lag, 0s) infinite; }
 [data-power="boot"] .hud-plate { animation: hud-boot 0.7s steps(1, end) 1; }
 @keyframes hud-tear {
@@ -78,15 +79,6 @@ function Shield({ side, label, tone }) {
         ))}
       </span>
     </span>
-  );
-}
-
-function Gauge({ label, children }) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="w-12">{label}</span>
-      {children}
-    </div>
   );
 }
 
@@ -219,35 +211,33 @@ export default function Hud({ mode }) {
         </div>
       </div>
 
-      {mode !== 'fleet' && (
-        <div data-hud="horizon" className="absolute left-1/2 top-1/2 opacity-0" style={{ filter: DROP, color: 'rgb(214,240,226)' }}>
-          <svg width="360" height="300" viewBox="-180 -150 360 300" className="absolute" style={{ left: -180, top: -150, maskImage: 'radial-gradient(ellipse 50% 50% at center, #000 58%, transparent 100%)' }}>
-            <g data-hud="ladderGroup">
-              <g data-hud="ladder" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <path d="M-175 0 H-50 M50 0 H175" strokeWidth="2.2" />
-                <path data-hud="ladderUp" strokeOpacity="0.8" />
-                <path data-hud="ladderDown" strokeOpacity="0.8" strokeDasharray="9 5" />
-                <g data-hud="ladderLabels" fill="currentColor" stroke="none" fontSize="11" fontWeight="600" textAnchor="middle">
-                  {range(17)
-                    .map((i) => (i - 8) * 10)
-                    .filter(Boolean)
-                    .map((a) => (
-                      <text key={a} data-angle={a} x="106">
-                        {Math.abs(a)}
-                      </text>
-                    ))}
-                </g>
+      <div data-hud="horizon" className="absolute left-1/2 top-1/2 opacity-0" style={{ filter: DROP, color: 'rgb(214,240,226)' }}>
+        <svg width="360" height="300" viewBox="-180 -150 360 300" className="absolute" style={{ left: -180, top: -150, maskImage: 'radial-gradient(ellipse 50% 50% at center, #000 58%, transparent 100%)' }}>
+          <g data-hud="ladderGroup">
+            <g data-hud="ladder" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d="M-175 0 H-50 M50 0 H175" strokeWidth="2.2" />
+              <path data-hud="ladderUp" strokeOpacity="0.8" />
+              <path data-hud="ladderDown" strokeOpacity="0.8" strokeDasharray="9 5" />
+              <g data-hud="ladderLabels" fill="currentColor" stroke="none" fontSize="11" fontWeight="600" textAnchor="middle">
+                {range(17)
+                  .map((i) => (i - 8) * 10)
+                  .filter(Boolean)
+                  .map((a) => (
+                    <text key={a} data-angle={a} x="106">
+                      {Math.abs(a)}
+                    </text>
+                  ))}
               </g>
             </g>
-          </svg>
-          <svg width="120" height="60" viewBox="-60 -30 120 60" className="absolute" style={{ left: -60, top: -30 }}>
-            <path data-hud="wings" d="M-48 0 H-25 V7 M48 0 H25 V7 M0 -20 V-27" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <div data-hud="levelText" className="absolute left-0 top-9 -translate-x-1/2 px-1.5 text-[11px] font-semibold opacity-0" style={{ background: PLATE }}>
-            Level
-          </div>
+          </g>
+        </svg>
+        <svg width="120" height="60" viewBox="-60 -30 120 60" className="absolute" style={{ left: -60, top: -30 }}>
+          <path data-hud="wings" d="M-48 0 H-25 V7 M48 0 H25 V7 M0 -20 V-27" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <div data-hud="levelText" className="absolute left-0 top-9 -translate-x-1/2 px-1.5 text-[11px] font-semibold opacity-0" style={{ background: PLATE }}>
+          Level
         </div>
-      )}
+      </div>
 
       <div data-hud="pointer" className="absolute left-0 top-0" style={{ filter: DROP }}>
         <div className="h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/80" />
@@ -299,13 +289,12 @@ export default function Hud({ mode }) {
                 <Shield side="own" label="Your ship" tone="text-sky-300" />
                 <Shield side="foe" label="Enemy ship" tone="text-red-400" />
               </div>
-              <div data-hud="posture" className="text-xs" />
             </div>
           )}
-          <div data-hud="mission" className="hud-plate flex max-w-[24rem] flex-col items-center gap-1 px-4 py-1.5 max-[900px]:max-w-[17rem]" style={{ background: PLATE, display: 'none' }}>
+          <div data-hud="mission" className="hud-plate flex max-w-[34rem] flex-col items-center gap-1 px-4 py-1.5 max-[900px]:max-w-[17rem]" style={{ background: PLATE, display: 'none' }}>
             <div className="flex items-center gap-3 whitespace-nowrap">
               <b data-hud="missionTitle" className="text-base leading-tight" />
-              <span data-hud="missionPips" className="flex gap-0.5 text-orange-300">
+              <span data-hud="missionPips" className="flex gap-0.5 text-orange-300 max-[900px]:hidden">
                 {range(GOAL_PIPS).map((i) => (
                   <span key={i} className="h-2.5 w-1.5 bg-current" style={{ display: 'none' }} />
                 ))}
@@ -316,64 +305,46 @@ export default function Hud({ mode }) {
           </div>
         </div>
 
-        <div className={`${BIG} absolute bottom-10 left-4 origin-bottom-left max-[900px]:scale-[0.7]`} style={{ '--lag': '-0.35s' }}>
+        <div className={`${BIG} hud-outside absolute bottom-10 left-4 origin-bottom-left max-[900px]:scale-[0.7]`} style={{ '--lag': '-0.35s' }}>
           <div className="hud-plate w-44 px-3 py-2" style={{ background: PLATE }}>
-            <div data-hud="barrierRow" className="mb-1.5" style={{ display: 'none' }}>
-              <div className="mb-1 flex items-baseline justify-between text-xs">
-                <span>Barrier</span>
-                <span data-hud="barrierText" className="font-semibold tabular-nums" />
-              </div>
-              <Bar name="barrier" color="rgb(127,231,255)" />
-            </div>
             <div className="mb-1 flex items-baseline justify-between">
               <span>Hull</span>
-              <b data-hud="hull" className="text-lg leading-none tabular-nums" />
+              <b data-hud="hull" className="text-2xl leading-none tabular-nums" />
             </div>
             <Bar name="hullBar" color="#8fd3a6" className="h-2" />
-            <div className="mt-1.5 flex justify-between text-xs text-white/85">
-              <span>Armor</span>
-              <span data-hud="armor" className="tabular-nums" />
+            <div data-hud="barrierRow" className="mt-1" style={{ display: 'none' }}>
+              <Bar name="barrier" color="rgb(127,231,255)" />
             </div>
           </div>
         </div>
 
-        <div className={`${BIG} absolute bottom-10 left-1/2 w-[24rem] origin-bottom -translate-x-1/2 max-[900px]:scale-[0.7]`} style={{ '--lag': '-0.8s' }}>
+        <div className={`${BIG} absolute bottom-10 left-1/2 w-[20rem] origin-bottom -translate-x-1/2 max-[900px]:scale-[0.7]`} style={{ '--lag': '-0.8s' }}>
           <div className="mb-1.5 flex h-6 justify-center">
             <span data-hud="state" className="px-3 text-base font-bold text-amber-200 opacity-0" style={{ background: PLATE }} />
           </div>
-          <div className="hud-plate flex gap-4 px-4 py-2" style={{ background: PLATE }}>
-            <div className="w-[5.25rem] whitespace-nowrap">
-              <div>
-                <b data-hud="speed" className="text-2xl leading-none tabular-nums" /> <span className="text-xs text-white/80">km/h</span>
-              </div>
-              <div className="mt-1 text-xs text-white/80">
-                <b data-hud="gLoad" className="text-sm leading-none tabular-nums" /> g
-              </div>
+          <div className="hud-plate hud-outside px-4 py-2" style={{ background: PLATE }}>
+            <div className="flex items-end justify-between whitespace-nowrap">
+              <span>
+                <b data-hud="speed" className="text-4xl leading-none tabular-nums" /> km/h
+              </span>
+              <b data-hud="gLoad" className="text-base leading-none tabular-nums opacity-0" />
+              {mode !== 'fleet' && (
+                <span>
+                  <b data-hud="ground" className="text-2xl leading-none tabular-nums" /> m
+                </span>
+              )}
             </div>
-            <div className="flex flex-1 flex-col justify-center gap-1.5 text-xs leading-none text-white/85">
-              <Gauge label="Throttle">
-                <div className="relative h-2 flex-1" style={{ background: TRACK }}>
-                  <div data-hud="throttle" className="absolute inset-0 origin-left bg-white" />
-                  <div data-hud="throttleZone" className="absolute -inset-y-0.5 border-x-2 border-emerald-300" style={{ left: '40%', width: '20%' }} />
-                </div>
-              </Gauge>
-              <Gauge label="Burner">
+            <Bar name="speedBar" color="#ffffff" className="mt-1.5 h-2" />
+            <div className="mt-1.5 grid grid-cols-2 gap-4 text-xs leading-none">
+              <div data-hud="fuelRow" className="flex items-center gap-2 opacity-0">
+                Burner
                 <Bar name="fuel" color="#ffab5e" className="flex-1" />
-              </Gauge>
-              <Gauge label="Energy">
-                <Bar name="energy" color="#8cc8f5" className="flex-1" />
-              </Gauge>
-            </div>
-            {mode !== 'fleet' && (
-              <div className="w-[5.25rem] text-right whitespace-nowrap">
-                <div>
-                  <b data-hud="altitude" className="text-2xl leading-none tabular-nums" /> <span className="text-xs text-white/80">m</span>
-                </div>
-                <div className="mt-1 text-xs text-white/80">
-                  Ground <b data-hud="ground" className="ml-0.5 text-sm leading-none tabular-nums" />
-                </div>
               </div>
-            )}
+              <div data-hud="energyRow" className="flex items-center gap-2 opacity-0">
+                Energy
+                <Bar name="energy" color="#8cc8f5" className="flex-1" />
+              </div>
+            </div>
           </div>
         </div>
 
@@ -383,7 +354,7 @@ export default function Hud({ mode }) {
               <span data-hud="gunName" className="truncate font-semibold" />
               <b data-hud="rounds" className="text-2xl leading-none tabular-nums" />
             </div>
-            <div className="mt-1 mb-1.5 flex items-center gap-2 text-xs">
+            <div data-hud="heatRow" className="mt-1 mb-1 flex items-center gap-2 text-xs opacity-0">
               <span data-hud="heatText" className="w-20" />
               <Bar name="heat" color="#ffffff" className="flex-1" />
             </div>

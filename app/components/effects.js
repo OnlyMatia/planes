@@ -101,7 +101,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   vec3 mn = min(c, min(min(n, s), min(e, w)));
   vec3 mx = max(c, max(max(n, s), max(e, w)));
   vec3 sharp = c + (4.0 * c - n - s - e - w) * amount;
-  outputColor = vec4(clamp(sharp, mn * 0.85, mx * 1.15), inputColor.a);
+  outputColor = vec4(clamp(sharp, mn * 0.92, mx * 1.08), inputColor.a);
 }`;
 
 export class SharpenEffect extends Effect {
@@ -110,5 +110,27 @@ export class SharpenEffect extends Effect {
       attributes: EffectAttribute.CONVOLUTION,
       uniforms: new Map([['amount', new THREE.Uniform(amount)]]),
     });
+  }
+}
+
+const encodeFragment = `
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  outputColor = vec4(sqrt(clamp(inputColor.rgb, 0.0, 1.0)), inputColor.a);
+}`;
+
+export class EncodeEffect extends Effect {
+  constructor() {
+    super('EncodeEffect', encodeFragment);
+  }
+}
+
+const decodeFragment = `
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  outputColor = vec4(inputColor.rgb * inputColor.rgb, inputColor.a);
+}`;
+
+export class DecodeEffect extends Effect {
+  constructor() {
+    super('DecodeEffect', decodeFragment);
   }
 }

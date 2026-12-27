@@ -4,6 +4,7 @@ import { craterUniforms } from './terrainCraters.js';
 import { skyUniforms } from './sky.js';
 import { TERRAIN } from './terrain.js';
 import { terrainFragment, terrainVertex } from './terrainShader.js';
+import { fieldShadowUniforms } from './fieldShadow.js';
 import { terrainShadowUniforms } from './terrainShadow.js';
 
 const GRID = 128;
@@ -46,6 +47,7 @@ export function terrainUniforms({ heightTex, forestTex, strataTex, regionTex, ro
     ...skyUniforms(),
     ...cloudUniforms,
     ...terrainShadowUniforms,
+    ...fieldShadowUniforms,
     ...craterUniforms,
     heightTex: { value: heightTex },
     forestTex: { value: forestTex },

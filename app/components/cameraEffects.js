@@ -19,11 +19,12 @@ uniform mat4 camWorld;
 uniform mat4 reprojection;
 uniform vec2 resolution;
 uniform float strength;
+uniform float rush;
 uniform float nearDepth;
 uniform float frame;
 varying vec2 vUv;
 
-const int SAMPLES = 7;
+const int SAMPLES = 9;
 
 void main() {
   vec4 base = texture2D(inputBuffer, vUv);
@@ -37,9 +38,11 @@ void main() {
   vec4 clip = depth >= 0.9999999 ? reprojection * vec4(normalize(rel) * 1e6, 1.0) : reprojection * vec4(rel, 1.0);
   if (clip.w <= 0.0) return;
   vec2 velocity = (vUv - (clip.xy / clip.w * 0.5 + 0.5)) * strength;
+  vec2 arm = vUv - 0.5;
+  velocity += arm * rush * smoothstep(0.1, 0.55, length(arm));
   float len = length(velocity);
   if (len * resolution.y < 0.75) return;
-  velocity *= min(1.0, 0.035 / len);
+  velocity *= min(1.0, (0.03 + 0.06 * rush) / len);
 
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + frame * 0.61803399);
   vec4 sum = base;
@@ -75,18 +78,20 @@ export class MotionBlurPass extends Pass {
         reprojection: { value: new THREE.Matrix4() },
         resolution: { value: new THREE.Vector2(1, 1) },
         strength: { value: 0 },
+        rush: { value: 0 },
         nearDepth: { value: 0 },
         frame: { value: 0 },
       },
     });
   }
 
-  update({ allowed, delta, boost }) {
+  update({ allowed, delta, boost, rush = 0 }) {
     const h = this.history;
-    const steady = h.valid && h.moved < 25 && h.turned < 0.5;
+    const calm = (1 - THREE.MathUtils.smoothstep(h.moved, 90, 170)) * (1 - THREE.MathUtils.smoothstep(h.turned, 0.3, 0.6));
     const moving = h.moved > 1e-3 || h.turned > 1e-4;
-    this.enabled = allowed && steady && moving && delta > 0;
-    this.fullscreenMaterial.uniforms.strength.value = Math.min(1, 1 / 60 / THREE.MathUtils.clamp(delta, 1e-3, 0.05)) * (0.3 + 0.4 * boost);
+    this.enabled = allowed && h.valid && calm > 0 && moving && delta > 0;
+    this.fullscreenMaterial.uniforms.strength.value = calm * Math.min(1, 1 / 60 / THREE.MathUtils.clamp(delta, 1e-3, 0.1)) * (0.35 + 0.3 * boost + 0.45 * rush);
+    this.fullscreenMaterial.uniforms.rush.value = rush * rush * 0.036;
   }
 
   setDepthTexture(depthTexture) {
@@ -147,6 +152,8 @@ void main() {
   }
   float target = clamp(pow(METER_KEY / max(average * base, 1e-3), 0.25), 0.82, 1.2);
   vec4 old = texture2D(previous, vec2(0.5));
+  if (!(old.r > 0.1 && old.r < 10.0 && old.g >= 0.0)) old = vec4(1.0, 0.0, 0.0, 1.0);
+  if (!(target > 0.1)) target = 1.0;
   gl_FragColor = vec4(mix(old.r, target, max(blend, reset)), mix(old.g, sun, max(clamp(blend * 5.0, 0.0, 1.0), reset)), average, 1.0);
 }`;
 

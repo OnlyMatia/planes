@@ -6,6 +6,7 @@ export const SOUND_SPEED = 343;
 const MAX_VOICES = 40;
 const STALE = 0.9;
 const IDLE = 1.2;
+const OWN_LEVEL = 0.4;
 
 export const camPos = new THREE.Vector3();
 export const camDir = new THREE.Vector3(0, 0, -1);
@@ -15,13 +16,14 @@ export const camVelocity = new THREE.Vector3();
 const lastPos = new THREE.Vector3();
 const step = new THREE.Vector3();
 
-export const audio = { ctx: null, bank: null, held: false, world: null, own: null, gun: null, cockpit: null, echo: null, ear: null, room: null };
+export const audio = { ctx: null, out: null, bank: null, held: false, world: null, own: null, gun: null, cockpit: null, echo: null, ear: null, room: null };
 
 const shots = Array.from({ length: 72 }, () => ({ src: null, level: null, name: '', score: 0, start: 0, end: 0 }));
 const loops = [];
 const ducks = { own: { until: 0, depth: 1 }, world: { until: 0, depth: 1 } };
 const gates = {};
 const lastPick = {};
+let ending = 0;
 const hearing = { deaf: 0, at: 0, sent: 0 };
 let duckOwn = null;
 let duckWorld = null;
@@ -48,6 +50,7 @@ function gainNode(value, target) {
 function buildGraph() {
   const { ctx } = audio;
   const volume = gainNode(settings.volume, ctx.destination);
+  audio.out = volume;
   const clip = ctx.createWaveShaper();
   clip.curve = softClip();
   clip.oversample = '2x';
@@ -70,12 +73,18 @@ function buildGraph() {
   duckOwn = gainNode(1, ear);
   duckWorld = gainNode(1, ear);
   audio.room = gainNode(1, duckOwn);
-  audio.own = gainNode(0.4, audio.room);
-  audio.gun = gainNode(1, ear);
-  audio.world = gainNode(1, duckWorld);
-  audio.cockpit = gainNode(1, mix);
-  audio.echo = gainNode(1);
-  onSettings((s) => volume.gain.setTargetAtTime(s.volume, ctx.currentTime, 0.03));
+  audio.own = gainNode(OWN_LEVEL * settings.engine, audio.room);
+  audio.gun = gainNode(settings.effects, ear);
+  audio.world = gainNode(settings.effects, duckWorld);
+  audio.cockpit = gainNode(settings.alerts, mix);
+  audio.echo = gainNode(settings.effects);
+  onSettings((s) => {
+    const t = ctx.currentTime;
+    if (!audio.held) volume.gain.setTargetAtTime(s.volume, t, 0.03);
+    audio.own.gain.setTargetAtTime(OWN_LEVEL * s.engine, t, 0.03);
+    for (const node of [audio.gun, audio.world, audio.echo]) node.gain.setTargetAtTime(s.effects, t, 0.03);
+    audio.cockpit.gain.setTargetAtTime(s.alerts, t, 0.03);
+  });
 }
 
 function attachEcho() {
@@ -95,10 +104,34 @@ export function initAudio() {
     audio.bank = createSoundBank(audio.ctx);
     buildGraph();
   }
+  clearTimeout(ending);
   if (audio.held || audio.ctx.state !== 'running') {
+    const t = audio.ctx.currentTime;
     audio.held = false;
+    audio.out.gain.cancelScheduledValues(t);
+    audio.out.gain.setTargetAtTime(settings.volume, t, 0.04);
     audio.ctx.resume().catch(() => {});
   }
+}
+
+export function clearSounds() {
+  if (!audio.ctx) return;
+  const t = audio.ctx.currentTime;
+  for (const s of shots) silence(s, t);
+  for (const loop of loops) loop.stop();
+}
+
+export function endSounds() {
+  if (!audio.ctx || audio.held) return;
+  const t = audio.ctx.currentTime;
+  audio.held = true;
+  audio.out.gain.cancelScheduledValues(t);
+  audio.out.gain.setTargetAtTime(0, t, 0.1);
+  clearTimeout(ending);
+  ending = setTimeout(() => {
+    clearSounds();
+    audio.ctx.suspend().catch(() => {});
+  }, 600);
 }
 
 export function suspendAudio() {

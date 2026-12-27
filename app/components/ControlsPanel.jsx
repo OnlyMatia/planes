@@ -33,10 +33,6 @@ function moveRow(keys, id) {
   return id ? [[keys, `${MANEUVERS[id].name}: ${MOVE_HELP[id]}`]] : [];
 }
 
-function moveHint(keys, id) {
-  return id ? [[keys, MANEUVERS[id].name.toLowerCase()]] : [];
-}
-
 const TIPS = [
   'You turn tightest at the right speed, not at full speed.',
   'Every move costs energy.',
@@ -45,20 +41,65 @@ const TIPS = [
   'Missiles lose jets that hug the ground. Use the gun down there.',
 ];
 
+const SOLDIER = {
+  fly: [
+    ['Mouse', 'Look around'],
+    ['W A S D', 'Walk'],
+    ['Shift', 'Run'],
+    ['Space', 'Jump'],
+    ['C', 'Crouch or stand up'],
+    ['N', 'Music on or off'],
+    ['Esc', 'Pause'],
+  ],
+  fight: [
+    ['Left click', 'Shoot'],
+    ['Right click', 'Hold to aim'],
+    ['R', 'Reload'],
+    ['1 to 4', 'Rifle, machine gun, sniper, rocket launcher'],
+    ['Wheel', 'Next or previous gun'],
+    ['Q', 'Rocket launcher and back'],
+    ['G', 'Grenade'],
+    ['E', 'Air strike by your own jet, where you look'],
+  ],
+  brief: [
+    ['W A S D', 'walk'],
+    ['Shift', 'run'],
+    ['Left click', 'shoot'],
+    ['Right click', 'aim'],
+    ['R', 'reload'],
+    ['1 to 4', 'guns'],
+    ['Q', 'rocket'],
+    ['G', 'grenade'],
+    ['E', 'air strike'],
+    ['C', 'crouch'],
+    ['Space', 'jump'],
+  ],
+  tips: [
+    'Stand inside the yellow zone to capture it. It goes faster when you are there yourself.',
+    'Crouch behind sandbags. Your health comes back when nobody hits you for a while.',
+    'Green packs from enemy soldiers give you ammo and grenades.',
+    'Blue markers are your squad. Your bullets hurt them too.',
+    'Each fallen friend costs one of your troops. Run out and the battle is lost.',
+  ],
+};
+
 export function useControls(shipClass, mode) {
   const cls = SHIP_CLASSES[shipClass];
   const aux = PARTS.aux[useProfile().jets[shipClass]?.aux];
   const moves = movesFor(cls);
   const utility = aux?.active ? { rockets: 'rockets', mines: 'mines', jammer: 'jammer' }[aux.id] || aux.name : null;
-  const fleet = mode === 'fleet';
+  if (mode === 'ground') return SOLDIER;
   return {
+    tips: TIPS,
     fly: [
       ['Mouse', 'Steer'],
       ['W / S', 'Throttle up / down'],
       ['Shift', 'Afterburner'],
       ['A / D', cls.rotor ? 'Slide left / right' : 'Roll left / right'],
+      ['V', 'Cockpit or outside view'],
       ['C', 'Look back'],
       ['M', 'Map: track jets, set a waypoint'],
+      ['N', 'Music on or off'],
       ['Esc', 'Pause'],
     ],
     fight: [
@@ -77,21 +118,17 @@ export function useControls(shipClass, mode) {
     ],
     brief: [
       ['Mouse', 'steer'],
-      ['W / S', 'throttle'],
+      ['W / S', 'speed'],
       ['Shift', 'afterburner'],
-      ['A / D', 'roll'],
-      ['Left click', 'gun'],
+      ['Left click', 'shoot'],
       ['Right click', 'zoom'],
       ['Q', 'missile'],
       ...(utility ? [['E', utility]] : []),
       ['F', 'flares'],
-      ...(fleet ? [] : [['B', 'bomb']]),
+      ['B', 'bomb'],
+      ['Space', 'dodge'],
+      ['V', 'cockpit'],
       ['M', 'map'],
-      ['C', 'look back'],
-      ...moveHint('Space + A / D', moves.evade),
-      ...moveHint('Space + S', moves.stop),
-      ...moveHint('Space + W', moves.attack),
-      ['Esc', 'pause'],
     ],
   };
 }
@@ -113,17 +150,17 @@ function Group({ title, rows, keyWidth }) {
 }
 
 export default function ControlsPanel({ shipClass, mode, onBack }) {
-  const { fly, fight, moves } = useControls(shipClass, mode);
+  const { fly, fight, moves, tips } = useControls(shipClass, mode);
   return (
     <>
       <div className="grid gap-x-10 gap-y-5 sm:grid-cols-2">
-        <Group title="Fly" rows={fly} keyWidth="w-20" />
+        <Group title={mode === 'ground' ? 'Move' : 'Fly'} rows={fly} keyWidth="w-20" />
         <Group title="Fight" rows={fight} keyWidth="w-20" />
-        <Group title="Moves" rows={moves} keyWidth="w-32" />
+        {moves && <Group title="Moves" rows={moves} keyWidth="w-32" />}
         <section>
           <h3 className="mb-1 text-xl font-bold">Tips</h3>
           <ul>
-            {TIPS.map((tip) => (
+            {tips.map((tip) => (
               <li key={tip} className="border-b border-(--ink)/15 py-1 text-base leading-snug">
                 {tip}
               </li>

@@ -4,7 +4,6 @@ import { env } from './environment.js';
 import { game, isDisabled } from './game.js';
 import { callsign, trackedBody } from './mapSymbols.js';
 import { lock } from './missiles.js';
-import { playBeep } from './sfx.js';
 import { terrainHeight, terrainState } from './terrain.js';
 
 export const HOSTILE = 'rgb(248,80,66)';
@@ -13,9 +12,6 @@ export const LABEL_ROOM = 96;
 const TOP_ROOM = 86;
 const TOP_HALF = 270;
 const ARRIVED = 350;
-const WARN_TIME = 3.5;
-const WARN_STEP = 0.25;
-const WARN_MARGIN = 10;
 const TEXT_TIME = 12;
 const ORANGE = 'rgb(255,157,82)';
 const AMBER = 'rgb(255,211,107)';
@@ -23,8 +19,6 @@ const MINT = 'rgb(143,224,186)';
 const WHITE = 'rgb(255,255,255)';
 
 const v = new THREE.Vector3();
-const dir = new THREE.Vector3();
-const probe = new THREE.Vector3();
 
 export const createProjection = () => ({ onScreen: false, x: 0, y: 0, sx: 0, sy: 0 });
 const shared = createProjection();
@@ -374,66 +368,25 @@ export function syncMission(hud, camera, size) {
   }
 }
 
-const warn = { left: Infinity, until: 0, turn: 0, beepAt: 0 };
-
-function timeToGround() {
-  const p = game.player;
-  const speed = p.velocity.length();
-  if (speed < 20) return Infinity;
-  probe.copy(p.position);
-  dir.copy(p.velocity).divideScalar(speed);
-  const rate = Math.min(1, (p.fit ? p.fit.turn : 1) * 0.55 * WARN_STEP);
-  for (let t = WARN_STEP; t <= WARN_TIME; t += WARN_STEP) {
-    if (!p.maneuver && !p.stalled) dir.lerp(p.aim, rate).normalize();
-    probe.addScaledVector(dir, speed * WARN_STEP);
-    if (probe.y < terrainHeight(probe.x, probe.z) + WARN_MARGIN) return t;
-  }
-  return Infinity;
-}
-
-export function groundWarning() {
-  const p = game.player;
-  if (p.dead || game.mode === 'fleet' || !terrainState.active) {
-    warn.left = Infinity;
-    warn.until = 0;
-    return 0;
-  }
-  warn.turn = (warn.turn + 1) % 4;
-  if (warn.turn === 0) {
-    warn.left = timeToGround();
-    if (warn.left < Infinity) warn.until = game.time + 0.45;
-  }
-  if (warn.until > game.time + 1) warn.until = 0;
-  if (game.time >= warn.until) return 0;
-  const near = 1 - Math.min(1, (warn.left === Infinity ? 2.5 : warn.left) / WARN_TIME);
-  if (warn.beepAt > game.time + 1) warn.beepAt = 0;
-  if (!game.paused && game.time >= warn.beepAt) {
-    playBeep(620, 0.09, 0.035);
-    warn.beepAt = game.time + 0.5 - near * 0.28;
-  }
-  return 0.35 + near * 0.65;
-}
-
 export function syncBody(hud) {
   const p = game.player;
-  const g = p.gLoad ?? 1;
   if (clocks.slow) {
+    const g = p.gLoad ?? 1;
     const shown = Math.round(g * 10) / 10;
     if (hud.gLoad.hudNumber !== shown) {
       hud.gLoad.hudNumber = shown;
-      hud.gLoad.textContent = shown.toFixed(1);
+      hud.gLoad.textContent = `${shown.toFixed(1)} g`;
     }
+    fade(hud.gLoad, g > 3.5 ? 1 : 0);
     paint(hud.gLoad, 'color', g >= 8.5 ? HOSTILE : g >= 6.5 ? AMBER : WHITE);
     if (hud.ground) {
       const floor = terrainHeight(p.position.x, p.position.z);
       const clear = Math.max(0, p.position.y - floor);
-      const known = floor > -1e8;
-      const value = known ? Math.round(clear / (clear > 1000 ? 50 : 10)) * (clear > 1000 ? 50 : 10) : -1;
+      const value = floor > -1e8 ? Math.round(clear / (clear > 1000 ? 50 : 10)) * (clear > 1000 ? 50 : 10) : -1;
       if (hud.ground.hudNumber !== value) {
         hud.ground.hudNumber = value;
-        hud.ground.textContent = known ? value.toLocaleString('en-US') : '';
+        hud.ground.textContent = value >= 0 ? value.toLocaleString('en-US') : '';
       }
-      paint(hud.ground, 'color', known && clear < 120 ? AMBER : WHITE);
     }
   }
   const barrier = p.fit ? p.fit.barrier || 0 : 0;
@@ -442,7 +395,6 @@ export function syncBody(hud) {
     fill(hud.barrier, p.barrier || 0);
     const since = game.time - (p.barrierAt ?? -10);
     paint(hud.barrier, 'background', since >= 0 && since < 0.18 ? WHITE : (p.barrier || 0) < 0.02 ? 'rgba(127,231,255,0.35)' : 'rgb(127,231,255)');
-    text(hud.barrierText, (p.barrier || 0) < 0.02 ? 'Down' : `${Math.ceil((p.barrier || 0) * 100)}%`);
   }
 }
 
@@ -488,15 +440,6 @@ export function clockText(step = 5) {
 
 export function weatherText() {
   return WEATHER[env.weather] || 'Clear';
-}
-
-export function syncSky(hud) {
-  if (!clocks.slow || game.mode === 'fleet') return;
-  const key = Math.floor(env.clock * 288);
-  if (hud.sky.hudNumber === key && hud.sky.hudText === env.weather) return;
-  hud.sky.hudNumber = key;
-  hud.sky.hudText = env.weather;
-  hud.sky.textContent = `${clockText()} · ${weatherText()}`;
 }
 
 export function syncClutter(hud) {

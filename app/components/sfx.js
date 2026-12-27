@@ -3,7 +3,7 @@ import { audio, camPos, clamp01, deafen, duck, gate, live, pick, place, play, va
 import { trafficActive } from './sfxEngine.js';
 import { seekerActive } from './sfxPilot.js';
 
-export { audioBus, initAudio, suspendAudio, updateListener, voiceCount } from './sfxCore.js';
+export { audioBus, clearSounds, endSounds, initAudio, suspendAudio, updateListener, voiceCount } from './sfxCore.js';
 export { engineCharacter, updateEngine, updateTraffic } from './sfxEngine.js';
 export { playThunder, senseTerrain, updateAmbience, updateRainSound } from './sfxAmbience.js';
 export { playDamage, playLaunchAlarm, playPowerDown, playPullUp, playReboot, playStall, playWarning, updatePilot, updateSeeker } from './sfxPilot.js';

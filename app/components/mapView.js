@@ -103,7 +103,7 @@ export function createMapView({ mode, order, root, parts, onFollow, onFilters, o
   let extra = 0;
   let extraTimer = 0;
 
-  const minScale = () => (space ? Math.min(view.w, view.h) / 30000 : view.h / TERRAIN.world);
+  const minScale = () => (space ? Math.min(view.w, view.h) / (FLEET.bounds.max.z * 2.2) : view.h / TERRAIN.world);
   const maxScale = () => (space ? 0.3 : 0.42);
   const clampScale = (s) => Math.min(maxScale(), Math.max(minScale(), s));
   const screenX = (x) => view.cx + (-x - view.u) * view.scale;
@@ -893,7 +893,7 @@ export function createMapView({ mode, order, root, parts, onFollow, onFilters, o
         hint = 'Click to set a waypoint';
       } else if (hoveredKind === 'ship') {
         name = o.team === p.team ? 'Your ship' : 'Enemy ship';
-        line = o.destroyed ? 'Destroyed' : `${FLEET.bombHitsToWin - o.hits} more bombs will destroy it`;
+        line = o.destroyed ? 'Destroyed' : `${FLEET.bombHitsToWin - o.hits} more bomber hits will destroy it`;
         more = `${far(o.weakPoint.distanceTo(p.position))} to its reactor`;
         hint = 'Click to set a waypoint';
       } else {

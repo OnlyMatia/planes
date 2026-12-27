@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BASE_HEADING, FLOODS, heightAt, PARKED, RUNWAY, SURFACES, toLocal, toWorld } from './baseLayout.js';
+import { BASE_HEADING, FLOODS, heightAt, PARKED, PERIMETER, RUNWAYS, SURFACES, toLocal, toWorld, wallGap } from './baseLayout.js';
 import { MAX_STRUCTURES, SITE_HALF } from './baseMaterial.js';
 import { BASE_SITE, terrainHeight } from './terrain.js';
 
@@ -7,7 +7,7 @@ export const BASE_MODEL_URLS = ['/models/base.glb', '/models/base-lod.glb'];
 export const STATIC_INDEX = MAX_STRUCTURES - 1;
 const KIND = { plain: 0, concrete: 1, sheet: 2, paint: 3, earth: 4, char: 5, glass: 6, lamp: 7, hazard: 8, core: 9, cloth: 10 };
 
-const LOOK = {
+export const LOOK = {
   concrete: ['#a39e93', 0.92, 0, KIND.concrete],
   concreteLight: ['#b5b0a4', 0.9, 0, KIND.concrete],
   plaster: ['#aca48f', 0.92, 0, KIND.concrete],
@@ -198,18 +198,18 @@ function pose(x, y, z, heading, origin, scale = 1) {
 const PROTO = { gun: 'gunBase', sam: 'samBase' };
 const WRECK = { gun: 'gunBaseWreck', sam: 'samBaseWreck', jeep: 'truckWreck', container: 'truckWreck' };
 
-function wallRuns(gapFrom, gapTo) {
+function wallRuns() {
   const runs = [];
   const add = (u, v, r) => runs.push([u, v, r]);
-  const U = 515;
-  const V0 = -246;
-  const V1 = 332;
+  const U = PERIMETER.u;
+  const V0 = PERIMETER.v0;
+  const V1 = PERIMETER.v1;
   for (let u = -U + 5; u < U; u += 10) {
     add(u, V0, 0);
-    if (u < gapFrom || u > gapTo) add(u, V1, 0);
+    if (!wallGap(u)) add(u, V1, 0);
   }
   for (let v = V0 + 5; v < V1; v += 10) {
-    if (Math.abs(v + 170) > 34) {
+    if (RUNWAYS.every((way) => Math.abs(v - way.v) > 34)) {
       add(-U, v, Math.PI / 2);
       add(U, v, Math.PI / 2);
     }
@@ -245,7 +245,7 @@ export function assembleBase(structures, protos, jets, origin, { detail = true, 
   const gate = structures.find((s) => s.type === 'gatehouse');
   if (gate) {
     const wall = protos.get('wall');
-    for (const [u, v, r] of wallRuns(82, 122)) {
+    for (const [u, v, r] of wallRuns()) {
       toWorld(u, v, at);
       items.push({ parts: wall, matrix: pose(at.x, terrainHeight(at.x, at.z) - 0.1, at.z, BASE_HEADING + r, origin) });
     }
@@ -282,6 +282,8 @@ function gearParts() {
 
 const SURFACE_KIND = { runway: 0, blast: 1, taxi: 2, link: 3, apron: 4, pad: 5, helipad: 6, road: 7 };
 
+const SHOULDER = 1.7;
+
 export function buildGround(origin) {
   const position = [];
   const normal = [];
@@ -297,7 +299,7 @@ export function buildGround(origin) {
     const nv = Math.max(1, Math.ceil(h / 14));
     const flag = s.kind === 'road' ? (s.along === 'v' ? 1 : 0) : s.flip || s.plain ? 1 : 0;
     const lift = s.kind === 'road' ? 0.3 : 0.36;
-    const skirt = 1.4;
+    const skirt = 0.62;
     const put = (u, v, drop) => {
       toWorld(u, v, at);
       position.push(at.x - origin.x, terrainHeight(at.x, at.z) + lift - drop - origin.y, at.z - origin.z);
@@ -312,8 +314,8 @@ export function buildGround(origin) {
     for (let j = -1; j <= nv + 1; j++) {
       for (let i = -1; i <= nu + 1; i++) {
         const edge = i < 0 || j < 0 || i > nu || j > nv;
-        const u = s.u0 + (w * Math.min(nu, Math.max(0, i))) / nu;
-        const v = s.v0 + (h * Math.min(nv, Math.max(0, j))) / nv;
+        const u = s.u0 + (w * Math.min(nu, Math.max(0, i))) / nu + (i < 0 ? -SHOULDER : i > nu ? SHOULDER : 0);
+        const v = s.v0 + (h * Math.min(nv, Math.max(0, j))) / nv + (j < 0 ? -SHOULDER : j > nv ? SHOULDER : 0);
         put(u, v, edge ? skirt : 0);
       }
     }
@@ -337,7 +339,7 @@ export function buildGround(origin) {
 }
 
 export function buildVeil(origin) {
-  const n = 64;
+  const n = 96;
   const position = [];
   const normal = [];
   const index = [];
@@ -368,7 +370,7 @@ export function buildVeil(origin) {
 const SOLID = { hangar: [67, 54], fuel: [30, 30], bunker: [66, 52], radar: [15, 15], tower: [35, 32], igloo: [30, 34], barracks: [48, 13], workshop: [56, 23], generator: [14, 8], container: [6, 3], gatehouse: [7, 5], watertower: [6, 6], watchtower: [5, 5], truck: [8, 3], tanker: [8, 3], jeep: [4, 2], helicopter: [3, 10], gun: [15, 15], sam: [20, 20] };
 
 export function buildSiteMap(structures) {
-  const n = 512;
+  const n = 768;
   const span = SITE_HALF * 2;
   const data = new Uint8Array(n * n * 4);
   const ao = new Float32Array(n * n).fill(1);
@@ -465,29 +467,31 @@ export function buildLamps(structures, origin) {
     toWorld(u, v, at);
     add(at.x, terrainHeight(at.x, at.z) + up, at.z, size, day, blink, rgb);
   };
-  const half = RUNWAY.length / 2;
-  const side = RUNWAY.width / 2 + 1.6;
   const WHITE = [7, 6.4, 5.2];
   const AMBER = [8, 4.2, 0.9];
   const BLUE = [0.5, 1.6, 8];
   const GREEN = [0.9, 7, 2.2];
   const RED = [8, 0.7, 0.35];
-  for (let u = -half; u <= half + 1; u += 30) {
-    for (const s of [-1, 1]) ground(u, RUNWAY.v + s * side, 0.7, 1.5, 0.12, Math.abs(u) > half - 130 ? AMBER : WHITE);
-  }
-  for (let i = -7; i <= 7; i++) {
-    ground(-half - 2.5, RUNWAY.v + i * 3.1, 0.6, 1.4, 0.18, GREEN);
-    ground(half + 2.5, RUNWAY.v + i * 3.1, 0.6, 1.4, 0.18, RED);
-  }
-  for (const s of [-1, 1]) {
-    for (let k = 1; k <= 6; k++) {
-      const u = s * (half + 58 + k * 26);
-      for (let i = -2; i <= 2; i++) ground(u, RUNWAY.v + i * 1.8, 1.3, 1.6, 0.2, WHITE, k % 3 === 0 && i === 0 ? 0.6 : 0);
-      if (k === 3) for (let i = 3; i <= 9; i++) for (const w of [-1, 1]) ground(u, RUNWAY.v + w * i * 1.8, 1.3, 1.6, 0.2, WHITE);
+  for (const way of RUNWAYS) {
+    const half = way.length / 2;
+    const side = way.width / 2 + 1.6;
+    for (let u = -half; u <= half + 1; u += 30) {
+      for (const s of [-1, 1]) ground(u, way.v + s * side, 0.7, 1.5, 0.12, Math.abs(u) > half - 130 ? AMBER : WHITE);
     }
-    for (let i = 0; i < 4; i++) ground(s * (half - 210), RUNWAY.v + side + 6 + i * 3, 0.9, 1.6, 0.4, i < 2 ? RED : WHITE);
+    for (let i = -7; i <= 7; i++) {
+      ground(-half - 2.5, way.v + i * 3.1, 0.6, 1.4, 0.18, GREEN);
+      ground(half + 2.5, way.v + i * 3.1, 0.6, 1.4, 0.18, RED);
+    }
+    for (const s of [-1, 1]) {
+      for (let k = 1; k <= 6; k++) {
+        const u = s * (half + 58 + k * 26);
+        for (let i = -2; i <= 2; i++) ground(u, way.v + i * 1.8, 1.3, 1.6, 0.2, WHITE, k % 3 === 0 && i === 0 ? 0.6 : 0);
+        if (k === 3) for (let i = 3; i <= 9; i++) for (const w of [-1, 1]) ground(u, way.v + w * i * 1.8, 1.3, 1.6, 0.2, WHITE);
+      }
+      for (let i = 0; i < 4; i++) ground(s * (half - 210), way.v + side + 6 + i * 3, 0.9, 1.6, 0.4, i < 2 ? RED : WHITE);
+    }
   }
-  for (let u = -half + 20; u <= half; u += 30) for (const v of [-96.4, -71.6]) ground(u, v, 0.5, 1, 0.05, BLUE);
+  for (let u = -770; u <= 770; u += 30) for (const v of [-96.4, -71.6]) ground(u, v, 0.5, 1, 0.05, BLUE);
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     ground(278 + Math.cos(a) * 18.6, 54 + Math.sin(a) * 18.6, 0.6, 1, 0.08, i % 2 ? GREEN : AMBER);

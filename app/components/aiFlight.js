@@ -48,7 +48,7 @@ export function createGuide() {
   return { at: 0, offset: 0, floor: -2, clearance: 1e4, blocked: false, ground: 0, under: 0, radius: 200 };
 }
 
-function updateSpeed(e, dt, { boosting, throttle, space, disabled }) {
+function updateSpeed(e, dt, { boosting, throttle, disabled }) {
   const fit = e.fit;
   if (e.fuel <= 0) e.dry = true;
   if (e.dry && e.fuel > 0.3) e.dry = false;
@@ -56,16 +56,16 @@ function updateSpeed(e, dt, { boosting, throttle, space, disabled }) {
   e.fuel = clamp(e.fuel + (burn ? -dt / (fit.fuel * 1.6) : (dt / (fit.fuel * 1.6)) * FUEL_REST), 0, 1);
   e.boost = damp(e.boost, burn ? 1 : 0, 3, dt);
   const cruise = fit.speed * throttle * e.traits.pace;
-  const top = space ? fit.speed * 1.25 : Math.max(fit.speed, fit.boost * e.traits.dash);
+  const top = Math.max(fit.speed, fit.boost * e.traits.dash);
   const target = (burn ? top : cruise) * (disabled ? 0.5 : 1);
   const push = burn ? 0.7 : target > e.speed ? 0.5 : 0.36;
   let accel = (target - e.speed) * push - e.speed * TURN_DRAG * e.load * e.load;
-  if (!space) accel -= GRAVITY * fwd.y;
+  accel -= GRAVITY * fwd.y;
   e.speed = clamp(e.speed + accel * dt, fit.speed * 0.3, fit.boost * 1.1);
 }
 
 export function flyJet(e, want, dt, order) {
-  const { pull = 1, upright = false, space = false, disabled = false, roll = 0, drift = 0 } = order;
+  const { pull = 1, upright = false, disabled = false, roll = 0, drift = 0 } = order;
   const q = e.quaternion;
   fwd.copy(Z_AXIS).applyQuaternion(q);
   up.copy(UP).applyQuaternion(q);
@@ -81,7 +81,7 @@ export function flyJet(e, want, dt, order) {
   lift.copy(perp).multiplyScalar(rate * speed);
   level.copy(UP).addScaledVector(fwd, -fwd.y);
   const steep = level.length();
-  if (steep > 0.02) lift.addScaledVector(level, space ? 5 : LIFT_G);
+  if (steep > 0.02) lift.addScaledVector(level, LIFT_G);
   let along = lift.dot(up);
   if (upright && steep > 0.15) {
     level.divideScalar(steep);
@@ -110,7 +110,7 @@ export function flyJet(e, want, dt, order) {
   e.pull = damp(e.pull, pitchGoal, PULL_ONSET, dt);
   e.load = clamp(e.pull / Math.max(limit, 0.05), -0.4, 1.15);
 
-  if (!space && steep > 0.02) {
+  if (steep > 0.02) {
     axis.crossVectors(UP, fwd).normalize();
     turn.setFromAxisAngle(axis, ((LIFT_G * Math.min(steep, 1)) / Math.max(speed, 45)) * dt);
     q.premultiply(turn);
@@ -122,7 +122,7 @@ export function flyJet(e, want, dt, order) {
   updateSpeed(e, dt, order);
   e.forward.copy(fwd);
   e.velocity.copy(fwd).multiplyScalar(e.speed);
-  if (disabled && !space) e.velocity.y -= 14;
+  if (disabled) e.velocity.y -= 14;
   e.position.addScaledVector(e.velocity, dt);
   up.copy(UP).applyQuaternion(q);
   left.copy(X_AXIS).applyQuaternion(q);

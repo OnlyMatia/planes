@@ -9,7 +9,7 @@ import { BASE_STAGES, energyColor, STAGE_PARTS, stageKey } from './stages.js';
 
 const CORE_IDS = [...CORE_ORDER, 'bomber'];
 
-const MODEL_VERSION = 4;
+const MODEL_VERSION = 5;
 
 export function modelUrls(suffix, extra = true) {
   const urls = {};

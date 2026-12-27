@@ -172,7 +172,7 @@ const MIXES = {
   jet: { a: 'tear', b: 'turbine' },
   rotor: { a: 'rotor', b: 'turbine' },
   space: { a: 'reactor', b: 'plasma' },
-  wings: { a: 'wingbeat', b: 'wind' },
+  wings: { a: 'tear', b: 'turbine' },
   missile: { a: 'tear', b: 'plasma' },
 };
 const slots = Array.from({ length: SLOTS }, () => ({ body: null, kind: null, near: 0, a: null, b: null, sets: {}, head: 0, count: 0, log: new Float32Array(TRACK * 8), detune: 1 }));
@@ -320,7 +320,7 @@ export function updateTraffic(list, dt = 0.016, more = null) {
     const pan = Math.max(-0.92, Math.min(0.92, ((camRight.x * x + camRight.y * y + camRight.z * z) / d) * (d / (d + 14))));
     const front = (camDir.x * x + camDir.y * y + camDir.z * z) / d;
     const tone = air * (front < 0 ? 1 + front * 0.35 : 1);
-    if (s.kind === 'jet' || s.kind === 'missile') {
+    if (s.kind === 'jet' || s.kind === 'missile' || s.kind === 'wings') {
       const missile = s.kind === 'missile';
       s.a.set(near * (missile ? 0.95 : 0.24 + 0.95 * behind + 0.3 * push), shift * s.detune * (missile ? 1.45 : 0.92 + 0.12 * push), tone, 0.045);
       s.b.set(near * (missile ? 0.3 : 0.12 + 0.5 * ahead), shift * s.detune * (missile ? 1.5 : 0.86), tone * 1.3, 0.045);

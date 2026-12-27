@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useSyncExternalStore } from 'react';
+import { Row, Slider } from './MenuControls.jsx';
 import { focusOnHover } from './menuNav.js';
 import { BackItem } from './MenuParts.jsx';
 import { DEFAULTS, onSettings, settings, updateSettings } from './settings.js';
@@ -9,6 +10,11 @@ const QUALITY_OPTIONS = [
   ['low', 'Low'],
   ['medium', 'Medium'],
   ['high', 'High'],
+];
+
+const VIEW_OPTIONS = [
+  ['chase', 'Behind the jet'],
+  ['cockpit', 'Cockpit'],
 ];
 
 const SKY_OPTIONS = [
@@ -31,37 +37,6 @@ export function useSetting(key) {
 function watchFullscreen(fn) {
   document.addEventListener('fullscreenchange', fn);
   return () => document.removeEventListener('fullscreenchange', fn);
-}
-
-function Row({ label, children }) {
-  return (
-    <div className="-ml-4 flex min-h-12 items-center gap-4 border-l-4 border-transparent pl-3 focus-within:border-(--mark) focus-within:bg-(--ink)/10">
-      <span className="w-40 shrink-0 text-lg">{label}</span>
-      <div className="flex flex-1 items-center gap-4 pr-4">{children}</div>
-    </div>
-  );
-}
-
-function Slider({ label, value, min, max, step, text, onChange }) {
-  return (
-    <Row label={label}>
-      <input
-        type="range"
-        data-nav
-        aria-label={label}
-        aria-valuetext={text}
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onMouseMove={focusOnHover}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="min-w-0 flex-1 cursor-pointer outline-none"
-        style={{ accentColor: 'var(--mark)' }}
-      />
-      <span className="w-14 text-right text-lg tabular-nums">{text}</span>
-    </Row>
-  );
 }
 
 function Toggle({ label, value, disabled, onChange }) {
@@ -120,9 +95,9 @@ function Choice({ label, options, value, onChange, columns }) {
 export default function SettingsPanel({ onBack }) {
   const sensitivity = useSetting('sensitivity');
   const invertY = useSetting('invertY');
-  const volume = useSetting('volume');
   const quality = useSetting('quality');
   const sky = useSetting('sky');
+  const view = useSetting('view');
   const [failed, setFailed] = useState(false);
   const fullscreen = useSyncExternalStore(
     watchFullscreen,
@@ -152,16 +127,8 @@ export default function SettingsPanel({ onBack }) {
         onChange={(v) => updateSettings({ sensitivity: v })}
       />
       <Toggle label="Invert up and down" value={invertY} onChange={(v) => updateSettings({ invertY: v })} />
-      <Slider
-        label="Volume"
-        value={Math.round(volume * 100)}
-        min={0}
-        max={100}
-        step={5}
-        text={`${Math.round(volume * 100)}%`}
-        onChange={(v) => updateSettings({ volume: v / 100 })}
-      />
       <Choice label="Quality" options={QUALITY_OPTIONS} value={quality} onChange={(v) => updateSettings({ quality: v })} />
+      <Choice label="Camera" options={VIEW_OPTIONS} value={view} onChange={(v) => updateSettings({ view: v })} />
       <Choice label="Time and weather" options={SKY_OPTIONS} value={sky} columns={3} onChange={(v) => updateSettings({ sky: v })} />
       <Toggle label="Full screen" value={fullscreen} disabled={!document.fullscreenEnabled} onChange={toggleFullscreen} />
       {failed && (

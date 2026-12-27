@@ -1,5 +1,5 @@
 import { CLASS_ORDER, CORE_ORDER, DEFAULT_CLASS, SHIP_CLASSES } from './classes.js';
-import { defaultJet, FALLBACK, isUnlocked, MAX_LEVEL, PARTS, PATTERNS, upgradePrice } from './loadout.js';
+import { defaultJet, FALLBACK, isUnlocked, levelsCost, MAX_LEVEL, PARTS, PATTERNS } from './loadout.js';
 
 const KEY = 'storm-wings-profile-1';
 export const START_COINS = 1e14;
@@ -55,6 +55,7 @@ function cleanJet(from, jet, owned) {
   if (TRAIL_IDS.includes(from.trail?.id)) jet.trail = { id: from.trail.id, color: isColor(from.trail.color) ? from.trail.color : jet.trail.color };
   if (Array.isArray(from.builds)) jet.builds = BUILD_NAMES.map((_, i) => cleanBuild(from.builds[i], jet, owned));
   if (BUILD_NAMES[from.build]) jet.build = from.build;
+  if (Number.isInteger(from.look) && from.look >= 0 && from.look <= 3) jet.look = from.look;
 }
 
 function clean(saved) {
@@ -131,6 +132,11 @@ export function setPaint(classId, paint) {
   commit(withJet(classId, { paint: { ...paint } }));
 }
 
+export function setLook(classId, look) {
+  if (!Number.isInteger(look) || look < 0 || look > 3) return;
+  commit(withJet(classId, { look }));
+}
+
 export function setTrail(classId, trail) {
   if (!TRAIL_IDS.includes(trail?.id)) return;
   commit(withJet(classId, { trail: { id: trail.id, color: isColor(trail.color) ? trail.color : TRAIL_COLORS.orange } }));
@@ -154,12 +160,25 @@ export function equipPart(classId, slot, partId) {
   return true;
 }
 
-export function buyUpgrade(classId, trackId) {
+export function buyLevels(classId, trackId, target) {
   const jet = state.jets[classId];
-  const level = jet?.bought[trackId];
-  const price = level === undefined || !owns(classId) ? null : upgradePrice(trackId, level);
-  if (price === null || state.coins < price) return false;
-  const next = withJet(classId, { levels: { ...jet.levels, [trackId]: level + 1 }, bought: { ...jet.bought, [trackId]: level + 1 } });
+  const have = jet?.bought[trackId];
+  if (have === undefined || !owns(classId) || target <= have || target > MAX_LEVEL) return false;
+  const price = levelsCost(trackId, have, target);
+  if (state.coins < price) return false;
+  const next = withJet(classId, { levels: { ...jet.levels, [trackId]: target }, bought: { ...jet.bought, [trackId]: target } });
+  commit({ ...next, coins: state.coins - price });
+  return true;
+}
+
+export function maxOut(classId) {
+  const jet = state.jets[classId];
+  if (!jet || !owns(classId)) return false;
+  const ids = Object.keys(jet.bought);
+  const price = ids.reduce((sum, id) => sum + levelsCost(id, jet.bought[id], MAX_LEVEL), 0);
+  if (state.coins < price) return false;
+  const top = Object.fromEntries(ids.map((id) => [id, MAX_LEVEL]));
+  const next = withJet(classId, { levels: { ...top }, bought: { ...top } });
   commit({ ...next, coins: state.coins - price });
   return true;
 }

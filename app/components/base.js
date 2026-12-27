@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { resetArsenal, updateArsenal } from './arsenal.js';
-import { BASE_HEADING, BUNKER, planBase, routePoint, RUNWAY, toLocal, toWorld } from './baseLayout.js';
+import { BASE_HEADING, BUNKER, planBase, routePoint, RUNWAYS, toLocal, toWorld } from './baseLayout.js';
 import { enemyBolts, fireBolt, friendInLine, playerHit } from './bolts.js';
 import { bombHooks, sight } from './bombs.js';
 import { canSee } from './cloudField.js';
@@ -14,15 +14,20 @@ import { playExplosion, playLaser } from './sfx.js';
 import { playBigBlast, playDoors, playSamLock, playSiren } from './sfxBase.js';
 import { flashes } from './storm.js';
 import { BASE_SITE, terrainHeight, terrainState } from './terrain.js';
+import { threatLevel } from './threat.js';
 
 export const BASE_REACH = 6500;
-const GUN_RANGE = 1950;
-const GUN_SPEED = 640;
+const GUN_RANGE = 2200;
+const GUN_SPEED = 720;
 const GUN_PIVOT = 2.95;
 const SAM_PIVOT = 3.2;
 const SAM_RANGE = 4800;
 const SAM_LOCK = 3.6;
-const HANGARS = 3;
+const HANGARS = 5;
+const TOUGH = 1.7;
+const TOUGHER = 3.6;
+const FIERCE = 2.4;
+const BOMB_HURT = 0.34;
 const ALLY_WASTE = 0.36;
 const PLAYER_BONUS = 0.8;
 const BUNKER_WASTE = 0.8;
@@ -68,7 +73,7 @@ export const base = {
   bunkerTop: new THREE.Vector3(),
   doors: 0,
   doorsOpen: false,
-  runwayFreeAt: 0,
+  runwayFreeAt: [0, 0],
   tickets: 0,
   hits: 0,
   playerDown: false,
@@ -105,19 +110,20 @@ function rand(min, max) {
   return min + Math.random() * (max - min);
 }
 
-function samFit() {
+function samFit(threat) {
   const fit = computeFit('f35');
   const spec = PARTS.missile.radar || Object.values(PARTS.missile).find((m) => m.count);
   return {
     ...fit,
     barrier: 0,
-    missile: { ...spec, count: 2, salvo: 1, lockTime: SAM_LOCK, range: SAM_RANGE * 1.1, speed: 590, turn: 2.35, damage: 0.72, reload: 26, cooldown: 14, life: 11 },
+    missile: { ...spec, count: 2, salvo: 1, lockTime: SAM_LOCK, range: SAM_RANGE * 1.1, speed: 590, turn: 2.35, damage: 0.72 * (1 + 1.6 * threat), reload: 26 - 8 * threat, cooldown: 14 - 5 * threat, life: 11 },
     aux: { ...fit.aux, count: 0 },
     flares: { ...fit.flares, count: 0 },
   };
 }
 
 function createBody(t, index) {
+  const threat = threatLevel();
   const k = KINDS[t.kind];
   const body = {
     id: -100 - index,
@@ -141,7 +147,8 @@ function createBody(t, index) {
     health: 1,
     seenHealth: 1,
     hurtAt: -100,
-    armor: k.armor,
+    armor: k.armor * (TOUGH + TOUGHER * threat),
+    power: 1 + FIERCE * threat,
     hitRadius: k.hitRadius,
     reward: k.reward,
     appeal: k.appeal,
@@ -163,7 +170,7 @@ function createBody(t, index) {
     skill: rand(0.7, 1),
   };
   if (t.kind === 'sam') {
-    body.fit = samFit();
+    body.fit = samFit(threat);
     body.pylons = [new THREE.Vector3(-0.9, -0.55, 4.6), new THREE.Vector3(0.9, 1.05, 4.6), new THREE.Vector3(-0.9, 1.05, 4.6), new THREE.Vector3(0.9, -0.55, 4.6)];
     body.position.y = t.y + SAM_PIVOT;
     resetArsenal(body);
@@ -220,7 +227,7 @@ export function startAssault() {
   base.tickets = ASSAULT.tickets;
   base.playerDown = false;
   base.awayFor = 0;
-  base.runwayFreeAt = 1.5;
+  base.runwayFreeAt = RUNWAYS.map((_, i) => 1.5 + i * 2);
   base.samLock = 0;
   base.bunkerBody = null;
   setBombHooks();
@@ -319,13 +326,14 @@ export function assaultJetSpawn(enemy, outPosition, outDirection) {
     enemy.respawnAt = t + wait;
     return null;
   }
-  if (t < base.runwayFreeAt) {
-    enemy.respawnAt = base.runwayFreeAt + rand(0.05, 0.6);
+  const strip = base.runwayFreeAt[0] <= base.runwayFreeAt[1] ? 0 : 1;
+  if (t < base.runwayFreeAt[strip]) {
+    enemy.respawnAt = base.runwayFreeAt[strip] + rand(0.05, 0.6);
     return null;
   }
-  base.runwayFreeAt = t + 4.2;
+  base.runwayFreeAt[strip] = t + 4.2;
   const lane = enemy.id % 2 ? 9 : -9;
-  toWorld(-RUNWAY.length / 2 + 26, RUNWAY.v + lane, outPosition);
+  toWorld(-RUNWAYS[strip].length / 2 + 26, RUNWAYS[strip].v + lane, outPosition);
   outPosition.y = terrainHeight(outPosition.x, outPosition.z) + 3.2;
   outDirection.set(Math.cos(BASE_HEADING), 0, -Math.sin(BASE_HEADING));
   return 'runway';
@@ -431,7 +439,7 @@ function updateGun(body, dt) {
   step.x += rand(-0.0035, 0.0035);
   step.y += rand(-0.0035, 0.0035);
   step.z += rand(-0.0035, 0.0035);
-  fireBolt(enemyBolts, muzzle, step.normalize(), GUN_SPEED, 3.1, body.id, 0.055, 1.45, body.team);
+  fireBolt(enemyBolts, muzzle, step.normalize(), GUN_SPEED, 3.1, body.id, 0.055 * body.power, 1.45, body.team);
   if (body.side > 0) playLaser(true, muzzle, 1.5, 'cannon30');
   if (body.burstLeft > 0) {
     body.burstLeft -= 1;
@@ -623,7 +631,7 @@ function updateMission() {
   else mission.warning = null;
   const phase = mission.phase === 'defenses' ? 0 : mission.phase === 'bomb' ? 1 : 2;
   const returnIn = base.awayFor > 0 ? Math.ceil(ASSAULT.leashTime - base.awayFor) : 0;
-  const key = ((((phase * 40 + left) * 40 + mission.tickets) * 40 + mission.jets) * 40 + returnIn) * 101 + hull;
+  const key = ((((phase * 64 + left) * 64 + mission.tickets) * 64 + mission.jets) * 64 + returnIn) * 101 + hull;
   if (key === words.key && mission.text) return;
   words.key = key;
   if (phase === 2) {
@@ -682,7 +690,7 @@ function bombHit(position) {
     award(perfect ? 'Perfect bomb hit' : 'Direct bomb hit', perfect ? 7500 : 5000);
     burst(position, 3, 18, 5, 0.1, 1.2);
   }
-  body.health -= direct ? 0.51 : 0.2;
+  body.health -= direct ? BOMB_HURT : BOMB_HURT * 0.4;
   body.seenHealth = body.health;
   body.hurtAt = game.time;
   if (body.health <= 0) {
@@ -708,7 +716,7 @@ function startFinale() {
   playBigBlast(base.bunkerTop);
   base.finaleQueue = base.structures
     .filter((s) => !s.wreck && FINALE_SIZE[s.kind || s.type])
-    .map((s) => ({ s, at: 0.5 + (Math.hypot(s.x - bunker.x, s.z - bunker.z) / 520) * 3.4 + rand(0, 0.5) }))
+    .map((s) => ({ s, at: 0.5 + (Math.hypot(s.x - bunker.x, s.z - bunker.z) / 900) * 3.6 + rand(0, 0.5) }))
     .sort((a, b) => a.at - b.at);
 }
 

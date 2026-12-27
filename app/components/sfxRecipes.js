@@ -1,4 +1,5 @@
 import { between, drift, drive, ease, Filter, finish, gauss, lognormal, noiseInto, plate, pulse, read, ring, rmsOf, rng, scale, settle, shaped, shock, steepen, sweep, TAU } from './sfxDsp.js';
+import { FOOT_RECIPES } from './sfxFoot.js';
 
 const SOUND_SPEED = 343;
 
@@ -746,56 +747,6 @@ function night(rate, seed) {
   return settle(x, { rms: 0.2 });
 }
 
-const MOUTH = [[560, 0.7, 5], [1420, 0.55, 7], [2650, 0.35, 8]];
-
-function breath(rate, seed, strain) {
-  const n = Math.floor((strain ? 5.4 : 6.2) * rate);
-  const r = rng(seed);
-  const raw = noiseInto(n, r);
-  const out = new Float32Array(n);
-  const parts = MOUTH.map(([f, k, q]) => [new Filter(rate, f, q), k, f]);
-  const base = new Filter(rate, 900, 0.6);
-  const span = strain ? 1.8 : 3.1;
-  const puffs = [];
-  for (let k = 0; k < Math.round(n / rate / span); k++) {
-    const t = k * span + between(r, 0, 0.12);
-    if (strain) puffs.push([t + 0.12, 0.34, 1, 0.84], [t + 0.54, 0.46, 0.92, 1.2]);
-    else puffs.push([t + 0.1, 1.05, 0.8, 1.16], [t + 1.5, 1.25, 0.7, 0.8]);
-  }
-  for (let i = 0; i < n; i++) {
-    const t = i / rate;
-    let v = 0;
-    let tone = 1;
-    for (const [at, length, amp, pitch] of puffs) {
-      const x = (t - at) / length;
-      if (x < 0 || x > 1) continue;
-      v = amp * Math.sin(Math.PI * x ** 0.62) ** 1.3;
-      tone = pitch;
-    }
-    if (i % 64 === 0) for (const p of parts) p[0].set(p[2] * tone, p[0].q);
-    base.run(raw[i]);
-    let y = base.band * 0.3;
-    for (const [f, k] of parts) {
-      f.run(raw[i]);
-      y += f.band * k;
-    }
-    out[i] = y * v;
-  }
-  if (strain) {
-    for (const [at, length] of puffs) {
-      if (length > 0.4) {
-        let g = at + length + 0.05;
-        while (g < at + length + 0.72) {
-          ring(out, rate, g, [[610, 0.009, 0.5], [1180, 0.006, 0.3], [2400, 0.003, 0.14], [150, 0.012, 0.5]], 0.3 * lognormal(r, 0.3));
-          g += (1 / 82) * lognormal(r, 0.09);
-        }
-      }
-    }
-  }
-  for (const [at, length] of puffs) ring(out, rate, at + length, plate(r, 900, 3600, 4, 0.002, 0.008), 0.12);
-  return settle(out, { rms: 0.12, ceiling: 0.9 });
-}
-
 function heart(rate, seed) {
   const n = Math.floor(0.75 * rate);
   const out = new Float32Array(n);
@@ -1002,8 +953,6 @@ export const RECIPES = {
   creak0: [24000, (rate) => groan(rate, 97, { seconds: 0.9, from: 34, to: 74, low: 170, high: 1500, grain: 0.16 })],
   creak1: [24000, (rate) => groan(rate, 98, { seconds: 1.2, from: 88, to: 41, low: 120, high: 1100, grain: 0.12 })],
   heart: [8000, (rate) => heart(rate, 13)],
-  breath: [16000, (rate) => breath(rate, 14, false)],
-  strain: [16000, (rate) => breath(rate, 15, true)],
   ringing: [24000, (rate) => ringing(rate, 16)],
   stall: [16000, (rate) => stallHorn(rate)],
   pullup: [16000, (rate) => pullUp(rate)],
@@ -1027,9 +976,10 @@ export const RECIPES = {
   rail: [32000, (rate) => rail(rate, 83)],
   powerdown: [24000, (rate) => powerDown(rate, 84)],
   reboot: [24000, (rate) => reboot(rate, 85)],
+  ...FOOT_RECIPES,
 };
 
-export const LOOPS = ['roar', 'rumble', 'tear', 'turbine', 'wind', 'rip', 'rattle', 'buffet', 'growl', 'lockTone', 'rainBed', 'drops', 'howl', 'night', 'rotor', 'reactor', 'plasma', 'wingbeat', 'breath', 'strain'];
+export const LOOPS = ['roar', 'rumble', 'tear', 'turbine', 'wind', 'rip', 'rattle', 'buffet', 'growl', 'lockTone', 'rainBed', 'drops', 'howl', 'night', 'rotor', 'reactor', 'plasma', 'wingbeat'];
 
 export const ECHO = 'valley';
 

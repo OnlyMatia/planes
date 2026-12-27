@@ -1,39 +1,15 @@
 'use client';
 
-import { BackItem } from './MenuParts.jsx';
-import { focusOnHover } from './menuNav.js';
+import { Strip } from './MenuParts.jsx';
 import { MODE_ORDER, MODES } from './modes.js';
 
-export default function ModePanel({ mode, onMode, onBack }) {
+const OPTIONS = MODE_ORDER.map((id) => ({ id, name: MODES[id].name }));
+
+export default function ModePanel({ mode, onMode }) {
   return (
-    <>
-      <div role="radiogroup" aria-label="Game mode" className="flex flex-col gap-3">
-        {MODE_ORDER.map((id) => {
-          const active = id === mode;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              data-nav
-              data-autofocus={active || undefined}
-              onMouseMove={focusOnHover}
-              onClick={() => {
-                if (!active) onMode(id);
-              }}
-              className={`cursor-pointer border-2 px-4 py-3 text-left outline-offset-2 outline-(--mark) focus:outline-3 ${active ? 'border-(--ink) bg-(--ink) text-(--haze)' : 'border-(--ink)/40'}`}
-            >
-              <span className="flex items-baseline justify-between text-xl font-bold">
-                {MODES[id].name}
-                {active && <span className="text-base font-normal">Selected</span>}
-              </span>
-              <span className="mt-1 block text-base leading-snug">{MODES[id].description}</span>
-            </button>
-          );
-        })}
-      </div>
-      <BackItem onBack={onBack} />
-    </>
+    <div className="mt-2 mb-3">
+      <Strip label="Game mode" options={OPTIONS} value={mode} onChange={onMode} columns={3} />
+      <p className="mt-1.5 min-h-[2lh] text-base leading-snug">{MODES[mode].description}</p>
+    </div>
   );
 }

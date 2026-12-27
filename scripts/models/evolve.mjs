@@ -190,9 +190,10 @@ export function blades(k, Z, stations, { cuts = [], gap = 0.09, stagger = 0, edg
       const p = turn(q, vertical);
       return { ...p, z: Z(q.s), chord: q.end - q.s };
     }), { points: options.points ?? points, vertical, uvScale: UV }), undefined, { uv: 'keep', crease: 30, hit: options.hit ?? false, slices: options.slices ?? null });
+  const lap = Math.min(0.03, gap * 0.25);
   for (let i = 0; i < marks.length - 1; i++) {
-    const a = marks[i] + (i ? gap / 2 : 0);
-    const b = marks[i + 1] - (i < marks.length - 2 ? gap / 2 : 0);
+    const a = marks[i] - (i ? lap : 0);
+    const b = marks[i + 1];
     const shift = (q) => ({ ...q, s: q.s + stagger * i, end: q.end + stagger * i });
     const list = [between(stations, a), ...stations.filter((q) => q.x > a + 0.02 && q.x < b - 0.02), between(stations, b)].map(shift);
     out.push(lift(list, material, { hit, slices }));
@@ -200,12 +201,13 @@ export function blades(k, Z, stations, { cuts = [], gap = 0.09, stagger = 0, edg
       lift(list.map((q) => ({ ...q, s: q.s - edge * 0.55, end: q.s + edge * 1.1, t: 0.34 })), glow === true || glow === 'edge' ? 'glow' : 'metal', { points: 3 });
     }
     if (i && glow) {
-      const inner = [between(stations, marks[i] - gap * 0.7), between(stations, marks[i] + gap * 0.7)].map((q) => {
+      const band = (half, from, to, over) => [between(stations, marks[i] - half), between(stations, marks[i] + half)].map((q) => {
         const c = q.end - q.s;
         const m = stagger * (i - 0.5);
-        return { ...q, s: q.s + c * 0.14 + m, end: q.end - c * 0.2 + m, t: q.t * 0.72 };
+        return { ...q, s: q.s + c * from + m, end: q.end - c * to + m, t: q.t * over };
       });
-      lift(inner, glow === 'edge' ? 'dark' : 'glow', { points: 5 });
+      lift(band(gap * 0.62, 0.03, 0.05, 1.36), 'dark', { points });
+      if (glow !== 'edge') lift(band(gap * 0.22, 0.07, 0.1, 1.72), 'glow', { points: 9 });
     }
   }
   return out;

@@ -258,7 +258,12 @@ export function buildHelion() {
   const R = 2.75;
   revolve(k, 'plate', [0, cy, 0], [[0.96, Z(8.4)], [1.04, Z(8.9)], [0.94, Z(9.3)], [0.6, Z(9.5)]], { segments: 34 });
   revolve(k, 'dark', [0, cy, 0], [[0.62, Z(9.48)], [0.5, Z(9.2)], [0.2, Z(9.1)]], { segments: 34 });
-  k.add('engine', sphere(0.34, 24, 14), T([0, cy, Z(9.35)]), { hit: false });
+  revolve(k, 'hull', [0, cy, 0], [[0.98, Z(8.3)], [1.5, Z(9.1)], [1.98, Z(10.2)], [2.16, Z(11.4)], [2.08, Z(12.5)], [1.78, Z(13.9)], [1.52, Z(14.9)]], { segments: 40 });
+  revolve(k, 'plate', [0, cy, 0], [[1.5, Z(14.7)], [1.62, Z(14.8)], [1.56, Z(15.3)], [1.42, Z(15.34)]], { segments: 40 });
+  revolve(k, 'dark', [0, cy, 0], [[1.42, Z(15.34)], [1.4, Z(14.6)], [1.24, Z(13.6)]], { segments: 40, inward: true });
+  revolve(k, 'dark', [0, cy, 0], [[1.3, Z(13.52)], [0.001, Z(13.52)]], { segments: 40 });
+  k.add('engine', cylinder(1.02, 1.02, 0.05, 32), T([0, cy, Z(13.62)]), { hit: false });
+  ringBand(k, 'glow', [0, cy, Z(12.5)], 2.06, 0.09, 0.04, { segments: 40 });
   lamp(k, 'strobe', [0, 1.1, Z(6.6)], 0.05);
   mark('drop', 0, -1.7, 6.4);
   const claw = [
@@ -299,7 +304,7 @@ export function buildHelion() {
         k.marker('engine', [0, 0, -len - 0.3]);
       });
     });
-    k.marker('engine', [0, cy, Z(rs + 0.6)]);
+    k.marker('engine', [0, cy, Z(15.2)]);
   }));
 
   const wings = [
@@ -409,23 +414,34 @@ export function buildEidolon() {
     ].map((v) => ({ ...v, e: 2.2 })), { segments: 26, uvScale: UV }), undefined, { uv: 'keep' });
     q.add('glow', sphere(0.16, 18, 10), T([0, 0.05, -0.74], [0, 0, 0], [1.6, 1, 0.5]), { hit: false });
   });
-  k.add('glow', sphere(0.1, 16, 10), T([0, 0.06, Z(2.02)], [0, 0, 0], [1.4, 1, 1]), { hit: false });
+  k.add('dark', superLoft([
+    { z: Z(1.3), w: 0.2, h: 0.12, y: 0.05 },
+    { z: Z(1.75), w: 0.31, h: 0.18, y: 0.06 },
+    { z: Z(2.3), w: 0.3, h: 0.19, y: 0.07 },
+    { z: Z(3.0), w: 0.3, h: 0.2, y: 0.08 },
+  ].map((v) => ({ ...v, e: 2.2 })), { segments: 26, uvScale: UV }), undefined, { hit: false });
+  k.add('hull', superLoft([
+    { z: Z(1.86), w: 0.33, h: 0.2, y: 0.06 },
+    { z: Z(2.2), w: 0.37, h: 0.22, y: 0.07 },
+    { z: Z(2.8), w: 0.42, h: 0.27, y: 0.08 },
+    { z: Z(3.5), w: 0.48, h: 0.32, y: 0.09 },
+  ].map((v) => ({ ...v, e: 2.2 })), { segments: 26, uvScale: UV }), undefined, { hit: false });
 
   const spread = (g, up, lag) => [
-    [[1.05, 0.06, 4.7, 7.0, 0.13], [2.3, 0.2, 4.9, 7.0, 0.12], [3.9 * g, 0.62 * up, 6.2 + lag, 7.9 + lag, 0.09], [5.2 * g, 1.3 * up, 8.4 + lag, 9.6 + lag, 0.05], [5.9 * g, 1.85 * up, 10.4 + lag, 11.0 + lag, 0.015]],
-    [[1.15, 0.02, 7.6, 9.6, 0.12], [2.5, 0.1, 7.7, 9.7, 0.11], [4.2 * g, 0.36 * up, 9.0 + lag, 10.7 + lag, 0.085], [5.6 * g, 0.78 * up, 11.2 + lag, 12.4 + lag, 0.05], [6.4 * g, 1.1 * up, 13.4 + lag, 14.0 + lag, 0.015]],
-    [[1.0, -0.04, 10.2, 12.0, 0.1], [2.2, -0.04, 10.4, 12.1, 0.09], [3.6 * g, 0.02, 11.7 + lag, 13.2 + lag, 0.07], [4.7 * g, 0.14 * up, 13.8 + lag, 14.8 + lag, 0.04], [5.3 * g, 0.24 * up, 15.8 + lag, 16.4 + lag, 0.012]],
+    [[0.45, 0.02, 4.5, 7.2, 0.13], [2.3, 0.2, 4.9, 7.0, 0.12], [3.9 * g, 0.62 * up, 6.2 + lag, 7.9 + lag, 0.09], [5.2 * g, 1.3 * up, 8.4 + lag, 9.6 + lag, 0.05], [5.9 * g, 1.85 * up, 10.4 + lag, 11.0 + lag, 0.015]],
+    [[0.45, 0.0, 7.4, 9.9, 0.12], [2.5, 0.1, 7.7, 9.7, 0.11], [4.2 * g, 0.36 * up, 9.0 + lag, 10.7 + lag, 0.085], [5.6 * g, 0.78 * up, 11.2 + lag, 12.4 + lag, 0.05], [6.4 * g, 1.1 * up, 13.4 + lag, 14.0 + lag, 0.015]],
+    [[0.3, -0.02, 9.9, 12.0, 0.1], [2.2, -0.04, 10.4, 12.1, 0.09], [3.6 * g, 0.02, 11.7 + lag, 13.2 + lag, 0.07], [4.7 * g, 0.14 * up, 13.8 + lag, 14.8 + lag, 0.04], [5.3 * g, 0.24 * up, 15.8 + lag, 16.4 + lag, 0.012]],
   ];
-  const crest = (h, a) => [[0.2, 0.0, a, a + 3.0, 0.1], [h * 0.4, 0.05, a + 0.8, a + 3.5, 0.085], [h * 0.75, 0.16, a + 2.4, a + 4.4, 0.05], [h, 0.34, a + 4.4, a + 5.2, 0.012]];
+  const crest = (h, a) => [[-0.2, 0.0, a - 0.2, a + 2.8, 0.1], [h * 0.4, 0.05, a + 0.8, a + 3.5, 0.085], [h * 0.75, 0.16, a + 2.4, a + 4.4, 0.05], [h, 0.34, a + 4.4, a + 5.2, 0.012]];
   const forms = [
     { g: 1, up: 1, lag: 0, edge: 0.05, fins: 1.9 },
     { g: 1.12, up: 1.1, lag: 0.4, edge: 0.055, fins: 2.3, fourth: true },
-    { g: 1.24, up: 1.25, lag: 0.9, edge: 0.065, fins: 2.7, fourth: true, shards: 2 },
-    { g: 1.4, up: 1.5, lag: 1.5, edge: 0.08, fins: 3.3, fourth: true, shards: 4, halo: true },
+    { g: 1.24, up: 1.25, lag: 0.9, edge: 0.065, fins: 2.7, fourth: true },
+    { g: 1.4, up: 1.5, lag: 1.5, edge: 0.08, fins: 3.3, fourth: true, halo: true },
   ];
   forms.forEach((q, stage) => k.on(`wings${stage}`, () => {
     const petals = spread(q.g, q.up, q.lag);
-    if (q.fourth) petals.push([[1.0, -0.34, 6.0, 7.8, 0.09], [2.2, -0.62, 6.6, 8.3, 0.08], [3.4 * q.g, -1.08, 8.4 + q.lag, 9.6 + q.lag, 0.05], [4.2 * q.g, -1.46, 10.6 + q.lag, 11.2 + q.lag, 0.012]]);
+    if (q.fourth) petals.push([[0.4, -0.2, 5.8, 7.9, 0.09], [2.2, -0.62, 6.6, 8.3, 0.08], [3.4 * q.g, -1.08, 8.4 + q.lag, 9.6 + q.lag, 0.05], [4.2 * q.g, -1.46, 10.6 + q.lag, 11.2 + q.lag, 0.012]]);
     petals.forEach((rows, i) => {
       const mid = rows[1];
       const pivot = [mid[0], mid[1], (mid[2] + mid[3]) / 2];
@@ -442,17 +458,13 @@ export function buildEidolon() {
       });
     });
     for (const [sign, tag] of [[1, 'L'], [-1, 'R']]) k.limb(`floatT${tag}`, [sign * 0.55, 0.75, Z(10.4)], null, (limb) => limb.within(T([0, 0, 0], [0, 0, 0], [sign, 1, 1]), () => limb.within(T([0, 0, 0], [0, 0, 1.0]), () => sickle(limb, crest(q.fins, 8.6).map(([x, y, a, b, h]) => [x, -y, a, b, h]), [0, 0, 10.4], { edge: q.edge }))));
-    for (let i = 0; i < (q.shards || 0); i++) for (const sign of [1, -1]) k.limb(`floatS${i}${sign > 0 ? 'L' : 'R'}`, [sign * (2.6 + i * 0.95), 0.95 + i * 0.34, Z(9.2 + i * 1.5)], null, (limb) => {
-      limb.add('plate', superLoft([{ z: 0.8, w: 0.01, h: 0.01 }, { z: 0.1, w: 0.16, h: 0.07 }, { z: -0.6, w: 0.01, h: 0.01 }].map((v) => ({ ...v, e: 2 })), { segments: 8 }), undefined, { hit: false, crease: 10 });
-      limb.add('glow', sphere(0.05, 8, 6), T([0, 0.02, -0.55]), { hit: false });
-    });
     if (q.halo) energyRing(k, 'ringD_0', 0.05, Z(7.6), { R: 1.75, tube: 0.05, blocks: 14, glow: 0.9, material: 'metal' });
   }));
 
   [[0.4, 1.5, 0.95], [0.46, 1.9, 1.08], [0.52, 2.3, 1.22], [0.6, 3.0, 1.4]].forEach(([r, len, halo], stage) => k.on(`engine${stage}`, () => {
     drive(k, Z, 0, 0.06, 11.8, r, len, stage + 1);
-    energyRing(k, `ringA_${stage}`, 0.06, Z(13.6 + stage * 0.2), { R: halo, tube: 0.075 + stage * 0.012, blocks: 9 + stage * 3, glow: 0.8 });
-    if (stage > 1) energyRing(k, `ringB_${stage}`, 0.06, Z(14.8 + stage * 0.3), { R: halo * 0.74, tube: 0.06, blocks: 8, glow: 0.8, material: 'metal' });
+    for (let i = 0; i < 3; i++) around(k, 0.06, PI / 2 + (i / 3) * TAU, () => k.add('plate', roundedBox(0.09, halo - r + 0.1, 0.7, 0.03, 1), T([0, (halo + r) / 2, Z(13.2 + stage * 0.2)]), { hit: false }));
+    energyRing(k, `ringA_${stage}`, 0.06, Z(13.2 + stage * 0.2), { R: halo, tube: 0.075 + stage * 0.012, blocks: 9 + stage * 3, glow: 0.8 });
     if (stage) k.mirror(() => {
       const x = 0.78 + stage * 0.05;
       pod(k, 'plate', x, -0.34, [[Z(8.6), 0.03, 0.03], [Z(9.4), 0.13 + stage * 0.02, 0.13 + stage * 0.02], [Z(11.2), 0.16 + stage * 0.03, 0.16 + stage * 0.03]], { e: 2.4 });
@@ -468,7 +480,7 @@ export function buildEidolon() {
   ];
   for (const stage of [1, 2, 3]) k.on(`armor${stage}`, () => {
     armorSet(k, stage, zones, { spine: stage === 3 ? [{ f, path: [[7.7, 0.02], [11.7, 0.02]] }] : [] });
-    if (stage > 1) for (const sign of [1, -1]) for (const [i, s] of [[0, 4.2], [1, 6.6], [2, 9.0]].slice(0, stage)) k.limb(`floatP${i}${sign > 0 ? 'L' : 'R'}`, [sign * 1.12, -0.52, Z(s)], null, (limb) => {
+    if (stage > 1) for (const sign of [1, -1]) for (const [i, s] of [[0, 4.2], [1, 6.6], [2, 9.0]].slice(0, stage)) k.limb(`floatP${i}${sign > 0 ? 'L' : 'R'}`, [sign * 0.88, -0.42, Z(s)], null, (limb) => {
       limb.add('hull', superLoft([{ z: 1.05, w: 0.03, h: 0.03 }, { z: 0.6, w: 0.1, h: 0.22 }, { z: -0.6, w: 0.12, h: 0.27 }, { z: -1.05, w: 0.03, h: 0.05 }].map((v) => ({ ...v, e: 4 })), { segments: 14 }), T([0, 0, 0], [0, 0, sign * 0.7]), { hit: false });
       if (stage === 3) limb.add('glow', box(0.03, 0.04, 1.3), T([sign * 0.14, 0.03, 0], [0, 0, sign * 0.7]), { hit: false });
     });
@@ -520,6 +532,10 @@ export function buildQuasar() {
   revolve(k, 'plate', [0, cy, 0], [[0.92, Z(11.6)], [1.06, Z(12.2)], [0.98, Z(12.6)], [0.7, Z(12.8)]], { segments: 34 });
   revolve(k, 'dark', [0, cy, 0], [[0.72, Z(12.78)], [0.5, Z(12.5)], [0.02, Z(12.4)]], { segments: 34 });
   k.add('metal', cylinder(0.05, 0.16, 1.2, 14), T([0, cy, Z(13.2)], [0, PI, 0]), { hit: false });
+  revolve(k, 'hull', [0, cy, 0], [[0.98, Z(9.4)], [1.5, Z(10.8)], [2.05, Z(12.2)], [2.5, Z(13.8)], [2.72, Z(15.6)], [2.72, Z(17.2)], [2.58, Z(18.4)]], { segments: 48 });
+  revolve(k, 'plate', [0, cy, 0], [[2.56, Z(18.2)], [2.7, Z(18.3)], [2.6, Z(18.9)], [2.46, Z(18.94)]], { segments: 48 });
+  revolve(k, 'dark', [0, cy, 0], [[2.46, Z(18.94)], [2.58, Z(17.2)], [2.58, Z(15.6)], [2.36, Z(13.9)], [1.9, Z(12.6)], [0.9, Z(12.3)]], { segments: 48, inward: true });
+  ringBand(k, 'glow', [0, cy, Z(18.0)], 2.62, 0.08, 0.05, { segments: 48 });
   const petal = [
     [0.9, 9.6, 0.7, 0.3],
     [1.75, 11.2, 1.25, 0.46],
@@ -583,7 +599,8 @@ export function buildQuasar() {
     { rows: [[2.5, -0.2, 9.8, 19.2], [4.3, -0.26, 11.6, 20.4], [6.6, -0.26, 14.4, 21.2], [8.8, 0.08, 17.8, 23.4], [10.8, 0.9, 21.8, 26.0], [11.4, 1.3, 24.4, 27.0]], cuts: [4.2, 6.4, 8.6], edge: 0.09, stagger: 0.14, canard: [[1.0, 0, 2.2, 7.8], [2.6, 0.08, 4.4, 8.6], [4.8, 0.5, 8.2, 10.6]], fin: 4.2 },
   ];
   wings.forEach((q, stage) => k.on(`wings${stage}`, () => k.mirror((side) => {
-    const list = blades(k, Z, q.rows.map(([x, y, a, b], i) => ({ x, y, s: a, end: b, t: 0.05 - i * 0.004 })), { cuts: q.cuts, edge: q.edge, glow: stage === 3 ? true : 'edge', gap: 0.14, stagger: q.stagger || 0, slices: 3 });
+    const root = q.rows[0];
+    const list = blades(k, Z, [{ x: 1.1, y: root[1] * 0.4, s: root[2] - 1.6, end: 13.2, t: 0.05 }, ...q.rows.map(([x, y, a, b], i) => ({ x, y, s: a, end: b, t: 0.05 - i * 0.004 }))], { cuts: q.cuts, edge: q.edge, glow: stage === 3 ? true : 'edge', gap: 0.14, stagger: q.stagger || 0, slices: 3 });
     jet.both([list[0]], [[2.9, q.rows[0][3] - 0.9], [4.0, q.rows[1][3] - 0.8]]);
     jet.both([list[0]], [[3.0, q.rows[0][2] + 1.2], [3.9, q.rows[0][2] + 2.2]]);
     jet.both([list[0]], [[3.2, 14.6], [3.8, 15.2], [3.8, 17.0], [3.2, 17.4], [3.2, 14.6]], { width: 0.03 });
@@ -591,7 +608,7 @@ export function buildQuasar() {
     const e = q.rows.at(-1);
     nav(k, side, e[0] - 0.05, e[1] + 0.04, Z(lerp(e[2], e[3], 0.4)));
     k.marker('wingtip', [e[0], e[1], Z(e[3] + (q.stagger || 0) * 3)]);
-    blades(k, Z, q.canard.map(([x, y, a, b]) => ({ x, y, s: a, end: b, t: 0.045 })), { edge: q.edge * 0.8, glow: 'edge', cuts: stage === 3 ? [2.9] : [], slices: 2 });
+    blades(k, Z, [{ x: 0.2, y: 0, s: q.canard[0][2] - 0.6, end: q.canard[0][3] - 0.1, t: 0.045 }, ...q.canard.map(([x, y, a, b]) => ({ x, y, s: a, end: b, t: 0.045 }))], { edge: q.edge * 0.8, glow: 'edge', cuts: stage === 3 ? [2.9] : [], slices: 2 });
     if (q.fin) k.within(T([1.7, 2.7, 0], [0, 0, -0.42]), () => blades(k, Z, [
       { x: -0.2, s: 13.6, end: 19.4, t: 0.045 },
       { x: q.fin * 0.6, s: 17.0, end: 21.0, t: 0.036 },

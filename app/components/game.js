@@ -48,6 +48,7 @@ export const game = {
     barrier: 0,
     barrierAt: -10,
     gLoad: 1,
+    rush: 0,
     position: new THREE.Vector3(),
     quaternion: new THREE.Quaternion(),
     forward: new THREE.Vector3(0, 0, 1),

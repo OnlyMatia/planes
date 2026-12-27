@@ -10,9 +10,10 @@ const BIG = '[@media(min-width:1600px)_and_(min-height:900px)]:[zoom:1.25]';
 const CUT = 'polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%)';
 const GLOW = '0 1px 2px #0a131c, 0 0 5px #0a131c';
 const PLATE = 'color-mix(in srgb, var(--haze) 84%, transparent)';
-const TITLES = { ffa: 'Mountains', fleet: 'Open space', assault: 'Enemy base' };
+const TITLES = { ffa: 'Mountains', fleet: 'Open space', assault: 'Enemy base', race: 'Race course' };
 const FILTER_NAMES = {
   ffa: [['enemies', 'Enemies']],
+  race: [['enemies', 'Racers']],
   fleet: [['allies', 'Allies'], ['enemies', 'Enemies'], ['objectives', 'Ships']],
   assault: [['allies', 'Allies'], ['enemies', 'Enemies'], ['objectives', 'Targets']],
 };

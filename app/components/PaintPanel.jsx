@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useId } from 'react';
 import { defaultJet, PATTERNS } from './loadout.js';
-import { focusOnHover, focusStart, useMenuBack } from './menuNav.js';
-import { BackItem, ConfirmPanel, NavItem, Notice } from './MenuParts.jsx';
-import { setPaint, setTrail, TRAIL_COLORS } from './profile.js';
+import { focusOnHover } from './menuNav.js';
+import { NavItem, Strip } from './MenuParts.jsx';
+import { setLook, setPaint, setTrail, TRAIL_COLORS } from './profile.js';
+import { stagesFromLevels, topStage } from './stages.js';
 import { useProfile } from './useProfile.js';
 
 const PALETTE = [
@@ -60,7 +61,7 @@ function PatternPreview({ pattern, primary, secondary }) {
 
 function ColorRow({ label, value, onChange }) {
   const custom = !PALETTE.some(([hex]) => hex === value);
-  const tile = 'h-8 flex-1 basis-6 cursor-pointer -skew-x-[14deg] border-2 outline-offset-2 outline-(--mark) focus:outline-3';
+  const tile = 'h-8 flex-1 basis-4 cursor-pointer -skew-x-[14deg] border-2 outline-offset-2 outline-(--mark) focus:outline-3';
   return (
     <div className="mt-3">
       <p className="mb-1.5 flex items-baseline justify-between text-lg leading-tight">
@@ -83,13 +84,13 @@ function ColorRow({ label, value, onChange }) {
               onMouseMove={focusOnHover}
               onClick={() => onChange(hex)}
               style={{ background: hex }}
-              className={`${tile} flex min-w-6 items-end justify-center ${active ? 'border-(--ink)' : 'border-(--ink)/25'}`}
+              className={`${tile} flex min-w-4 items-end justify-center ${active ? 'border-(--ink)' : 'border-(--ink)/25'}`}
             >
               {active && <span className="h-1.5 w-full bg-(--ink) ring-2 ring-(--haze)" />}
             </button>
           );
         })}
-        <span className="relative flex w-20 shrink-0">
+        <span className="relative flex w-16 shrink-0">
           <input
             type="color"
             role="radio"
@@ -173,78 +174,34 @@ function TrailRow({ value, onChange }) {
   );
 }
 
-export default function PaintPanel({ classId, onPreviewPaint, onBack, backRef }) {
-  const { paint: saved, trail: savedTrail } = useProfile().jets[classId];
-  const [draft, setDraft] = useState(saved);
-  const [trail, setDraftTrail] = useState(savedTrail);
-  const [asking, setAsking] = useState(false);
-  const [message, setMessage] = useState('');
+const SHAPES_BY_STAGE = ['Original', 'Prototype', 'Experimental', 'Space-age'];
+
+function ShapeRow({ classId, jet }) {
+  const top = topStage(stagesFromLevels(jet.levels));
+  if (!top) return null;
+  return (
+    <div className="mb-3">
+      <p className="mb-1.5 flex items-baseline justify-between gap-3 text-lg leading-tight">
+        <span className="font-bold">Shape</span>
+        <span className="text-base">Looks only, all upgrades stay on</span>
+      </p>
+      <Strip label="Shape" options={SHAPES_BY_STAGE.slice(0, top + 1).map((name, id) => ({ id, name }))} value={Math.min(jet.look, top)} onChange={(look) => setLook(classId, look === top ? 3 : look)} />
+    </div>
+  );
+}
+
+export default function PaintPanel({ classId }) {
+  const jet = useProfile().jets[classId];
+  const { paint, trail } = jet;
   const factory = defaultJet(classId).paint;
-  const root = useRef(null);
-  const preview = useRef(onPreviewPaint);
-  const trailChanged = trail.id !== savedTrail.id || (trail.id === 'custom' && trail.color !== savedTrail.color);
-  const dirty = !same(draft, saved) || trailChanged;
-
-  useEffect(() => {
-    preview.current = onPreviewPaint;
-  });
-  useEffect(() => {
-    preview.current?.(classId, dirty ? draft : null, dirty ? trail : null);
-  }, [classId, dirty, draft, trail]);
-  useEffect(() => () => preview.current?.(classId, null, null), [classId]);
-  useEffect(() => {
-    focusStart(root.current);
-  }, [asking]);
-
-  const change = (patch) => {
-    setDraft((d) => ({ ...d, ...patch }));
-    setMessage('');
-  };
-  const keep = () => {
-    setPaint(classId, draft);
-    setTrail(classId, trail);
-  };
-  const save = () => {
-    if (!dirty) return;
-    keep();
-    setMessage('Paint saved.');
-  };
-  const leave = () => {
-    if (dirty) setAsking(true);
-    else onBack();
-  };
-  const onEscape = useCallback(() => {
-    if (!asking && !dirty) return false;
-    setAsking(!asking);
-    return true;
-  }, [asking, dirty]);
-  useMenuBack(backRef, onEscape);
-
-  if (asking) {
-    return (
-      <div ref={root}>
-        <p className="mb-1 text-3xl font-bold">Save paint?</p>
-        <ConfirmPanel
-          title="Save paint?"
-          text="You changed the paint but did not save it."
-          confirm="Save"
-          cancel="Discard"
-          focusConfirm
-          onConfirm={() => {
-            keep();
-            onBack();
-          }}
-          onCancel={onBack}
-        />
-      </div>
-    );
-  }
+  const change = (patch) => setPaint(classId, { ...paint, ...patch });
 
   return (
-    <div ref={root}>
+    <div className="px-1 pt-1">
+      <ShapeRow classId={classId} jet={jet} />
       <div role="radiogroup" aria-label="Pattern" className="grid grid-cols-4 gap-2">
         {PATTERNS.map(({ id, name }) => {
-          const active = id === draft.pattern;
+          const active = id === paint.pattern;
           return (
             <button
               key={id}
@@ -252,37 +209,25 @@ export default function PaintPanel({ classId, onPreviewPaint, onBack, backRef })
               role="radio"
               aria-checked={active}
               data-nav
-              data-autofocus={active || undefined}
               tabIndex={active ? 0 : -1}
               onMouseMove={focusOnHover}
               onClick={() => change({ pattern: id })}
               className={`cursor-pointer overflow-hidden border-2 text-left outline-offset-2 outline-(--mark) focus:outline-3 ${active ? 'border-(--ink) bg-(--ink) text-(--haze)' : 'border-(--ink)/30 bg-(--haze)'}`}
             >
-              <PatternPreview pattern={id} primary={draft.primary} secondary={draft.secondary} />
+              <PatternPreview pattern={id} primary={paint.primary} secondary={paint.secondary} />
               <span className="block px-2 py-0.5 text-base leading-tight">{name}</span>
             </button>
           );
         })}
       </div>
-      <ColorRow label="Primary color" value={draft.primary} onChange={(primary) => change({ primary })} />
-      <ColorRow label="Secondary color" value={draft.secondary} onChange={(secondary) => change({ secondary })} />
-      <TrailRow
-        value={trail}
-        onChange={(next) => {
-          setDraftTrail(next);
-          setMessage('');
-        }}
-      />
-      <div className="mt-3">
-        <NavItem primary disabled={!dirty} onClick={save}>
-          Save paint
+      <ColorRow label="Main color" value={paint.primary} onChange={(primary) => change({ primary })} />
+      <ColorRow label="Second color" value={paint.secondary} onChange={(secondary) => change({ secondary })} />
+      <TrailRow value={trail} onChange={(next) => setTrail(classId, next)} />
+      <div className="mt-3 pl-4">
+        <NavItem disabled={same(paint, factory)} onClick={() => change(factory)}>
+          Factory colors
         </NavItem>
-        <NavItem disabled={same(draft, factory)} onClick={() => change(factory)}>
-          Reset to factory colors
-        </NavItem>
-        <NavItem onClick={leave}>Back</NavItem>
       </div>
-      <Notice className="mt-1">{message || (dirty ? 'Not saved yet.' : '')}</Notice>
     </div>
   );
 }

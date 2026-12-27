@@ -2,6 +2,10 @@ import { BASE_SITE, terrainHeight } from './terrain.js';
 
 export const BASE_HEADING = 0.42;
 export const RUNWAY = { u: 0, v: -170, length: 840, width: 45 };
+export const RUNWAY_TWO = { u: 0, v: -430, length: 1000, width: 45 };
+export const RUNWAYS = [RUNWAY, RUNWAY_TWO];
+export const PERIMETER = { u: 810, v0: -520, v1: 520 };
+export const WALL_GAPS = [[80, 120], [-60, -30], [210, 240]];
 export const BUNKER = { u: 0, v: 215, radius: 45, height: 13.5 };
 const COS = Math.cos(BASE_HEADING);
 const SIN = Math.sin(BASE_HEADING);
@@ -20,6 +24,10 @@ export function toLocal(x, z, out) {
   return out;
 }
 
+export function wallGap(u) {
+  return WALL_GAPS.some(([a, b]) => u > a && u < b);
+}
+
 const spot = { x: 0, z: 0 };
 
 export function heightAt(u, v) {
@@ -31,6 +39,22 @@ export const SURFACES = [
   { kind: 'runway', u0: -420, u1: 420, v0: -192.5, v1: -147.5 },
   { kind: 'blast', u0: -478, u1: -420, v0: -192.5, v1: -147.5 },
   { kind: 'blast', u0: 420, u1: 478, v0: -192.5, v1: -147.5, flip: true },
+  { kind: 'runway', u0: -500, u1: 500, v0: -452.5, v1: -407.5 },
+  { kind: 'blast', u0: -558, u1: -500, v0: -452.5, v1: -407.5 },
+  { kind: 'blast', u0: 500, u1: 558, v0: -452.5, v1: -407.5, flip: true },
+  { kind: 'link', u0: -416, u1: -394, v0: -407.5, v1: -192.5 },
+  { kind: 'link', u0: 394, u1: 416, v0: -407.5, v1: -192.5 },
+  { kind: 'taxi', u0: 420, u1: 772, v0: -95, v1: -73 },
+  { kind: 'taxi', u0: -772, u1: -420, v0: -95, v1: -73 },
+  { kind: 'apron', u0: 512, u1: 772, v0: -73, v1: 70 },
+  { kind: 'apron', u0: -772, u1: -540, v0: -73, v1: 48 },
+  { kind: 'pad', u0: 546, u1: 720, v0: 70, v1: 126 },
+  { kind: 'road', u0: 330, u1: 780, v0: 134, v1: 143, along: 'u' },
+  { kind: 'road', u0: -780, u1: -344, v0: 134, v1: 143, along: 'u' },
+  { kind: 'road', u0: 498, u1: 507, v0: 143, v1: 400, along: 'v' },
+  { kind: 'road', u0: -507, u1: -498, v0: 143, v1: 400, along: 'v' },
+  { kind: 'road', u0: 420, u1: 498, v0: 287, v1: 296, along: 'u' },
+  { kind: 'road', u0: -498, u1: -344, v0: 287, v1: 296, along: 'u' },
   { kind: 'link', u0: -416, u1: -394, v0: -147.5, v1: -95 },
   { kind: 'link', u0: -161, u1: -139, v0: -147.5, v1: -95 },
   { kind: 'link', u0: 139, u1: 161, v0: -147.5, v1: -95 },
@@ -74,15 +98,41 @@ export const SCENERY = [
   { type: 'watertower', u: -202, v: 250, r: 0.4, size: [9, 9] },
   { type: 'antenna', u: -104, v: 236, r: 0.2, size: [4, 4] },
   { type: 'generator', u: 190, v: 258, r: 0, size: [15, 9] },
-  { type: 'gatehouse', u: 88, v: 322, r: 0, size: [8, 6] },
+  { type: 'gatehouse', u: 88, v: 510, r: 0, size: [8, 6] },
   { type: 'windsock', u: -80, v: -122, r: 0.7, size: [2, 2] },
   { type: 'windsock', u: 330, v: -122, r: 0.7, size: [2, 2] },
   { type: 'helicopter', u: 278, v: 54, r: 0.6, size: [8, 14] },
-  { type: 'watchtower', u: -505, v: -236, r: 0.8, size: [6, 6] },
-  { type: 'watchtower', u: 505, v: -236, r: -0.8, size: [6, 6] },
-  { type: 'watchtower', u: -505, v: 322, r: 2.3, size: [6, 6] },
-  { type: 'watchtower', u: 505, v: 322, r: -2.3, size: [6, 6] },
-  { type: 'watchtower', u: 124, v: 322, r: 3.1, size: [6, 6] },
+  { type: 'watchtower', u: -800, v: -510, r: 0.8, size: [6, 6] },
+  { type: 'watchtower', u: 800, v: -510, r: -0.8, size: [6, 6] },
+  { type: 'watchtower', u: -800, v: 510, r: 2.3, size: [6, 6] },
+  { type: 'watchtower', u: 800, v: 510, r: -2.3, size: [6, 6] },
+  { type: 'watchtower', u: 124, v: 510, r: 3.1, size: [6, 6] },
+  { type: 'watchtower', u: -800, v: 0, r: 1.57, size: [6, 6] },
+  { type: 'watchtower', u: 800, v: 0, r: -1.57, size: [6, 6] },
+  { type: 'tower', u: -470, v: -300, r: 0, size: [36, 32] },
+  { type: 'barracks', u: 560, v: 180, r: 0, size: [48, 13] },
+  { type: 'barracks', u: 560, v: 214, r: 0, size: [48, 13] },
+  { type: 'barracks', u: 560, v: 248, r: 0, size: [48, 13] },
+  { type: 'barracks', u: 628, v: 180, r: 0, size: [48, 13] },
+  { type: 'barracks', u: 628, v: 214, r: 0, size: [48, 13] },
+  { type: 'barracks', u: 628, v: 248, r: 0, size: [48, 13] },
+  { type: 'workshop', u: 730, v: 186, r: 0, size: [56, 24] },
+  { type: 'workshop', u: -580, v: 176, r: 0, size: [56, 24] },
+  { type: 'workshop', u: -580, v: 222, r: 0, size: [56, 24] },
+  { type: 'igloo', u: -470, v: 330, r: 0, size: [34, 38] },
+  { type: 'igloo', u: -416, v: 330, r: 0, size: [34, 38] },
+  { type: 'igloo', u: -362, v: 330, r: 0, size: [34, 38] },
+  { type: 'igloo', u: -470, v: 400, r: 0, size: [34, 38] },
+  { type: 'igloo', u: -416, v: 400, r: 0, size: [34, 38] },
+  { type: 'igloo', u: -362, v: 400, r: 0, size: [34, 38] },
+  { type: 'watertower', u: 700, v: 262, r: 0.8, size: [9, 9] },
+  { type: 'antenna', u: -720, v: 330, r: 0.4, size: [4, 4] },
+  { type: 'generator', u: -664, v: 172, r: 0, size: [15, 9] },
+  { type: 'generator', u: 728, v: 230, r: 0, size: [15, 9] },
+  { type: 'windsock', u: -80, v: -372, r: 0.7, size: [2, 2] },
+  { type: 'container', u: 528, v: 120, r: 1.5, size: [6, 3], tint: 1 },
+  { type: 'container', u: 533, v: 121, r: 1.6, size: [6, 3], tint: 2 },
+  { type: 'container', u: -560, v: 62, r: 0.1, size: [6, 3] },
   { type: 'container', u: 60, v: 134 - 8, r: 0, size: [6, 3] },
   { type: 'container', u: 68, v: 134 - 8, r: 0.06, size: [6, 3], tint: 1 },
   { type: 'container', u: 214, v: 120, r: 1.5, size: [6, 3], tint: 2 },
@@ -98,6 +148,7 @@ const TRUCKS = [
   ['truck', 180, 178, 0.1], ['truck', 180, 186, 0], ['jeep', 170, 196, 2.4], ['tanker', -212, 30, 0.3], ['truck', -96, 58, 2.9],
   ['jeep', -18, 32, 0.8], ['tanker', 214, -10, 3], ['jeep', 72, 60, 1.3], ['truck', 40, 139, 0], ['truck', 24, 139.4, 0.02],
   ['jeep', 102.5, 60, 1.57], ['truck', 102.6, 262, 1.57], ['jeep', -44, 160, 0.6], ['truck', 50, 166, 1.9], ['truck', -300, 291.5, 0], ['jeep', 102.5, 350, 1.57],
+  ['truck', 502.5, 200, 1.57], ['truck', 502.6, 330, 1.57], ['tanker', 640, -14, 0.2], ['truck', -620, 34, 2.8], ['jeep', -502.4, 240, 1.57], ['tanker', -700, -40, 0.4],
 ];
 for (const [type, u, v, r] of TRUCKS) SCENERY.push({ type, u, v, r, size: [8, 3] });
 
@@ -113,11 +164,20 @@ export const PARKED = [
   { jet: 'su35', u: 220, v: -34, r: Math.PI },
   { jet: 'su35', u: -152, v: 92, r: Math.PI, inside: true },
   { jet: 'f15e', u: -56, v: 94, r: Math.PI, inside: true },
+  { jet: 'su35', u: 584, v: 92, r: Math.PI, inside: true },
+  { jet: 'f15e', u: 680, v: 94, r: Math.PI, inside: true },
+  { jet: 'f15e', u: 560, v: -30, r: Math.PI },
+  { jet: 'f15e', u: 590, v: -30, r: Math.PI },
+  { jet: 'su35', u: 712, v: -30, r: Math.PI },
+  { jet: 'su35', u: 740, v: -30, r: Math.PI },
+  { jet: 'su35', u: -740, v: -24, r: Math.PI },
+  { jet: 'su35', u: -712, v: -24, r: Math.PI },
 ];
 
 export const FLOODS = [
   [-316, -66], [-316, 60], [-200, 62], [-103, 62], [-6, 64], [92, -66], [92, 66], [122, 10], [232, 12], [342, -66], [342, 10],
   [-72, 148], [72, 148], [-72, 276], [72, 276], [200, 146], [-170, 262], [240, 128], [366, 240],
+  [506, -66], [778, -66], [506, 60], [778, 60], [632, 62], [-778, -66], [-534, -66], [-778, 46], [-534, 46], [536, 160], [660, 160], [-536, 150], [-440, 364],
 ];
 
 export const TARGETS = [
@@ -129,14 +189,24 @@ export const TARGETS = [
   { id: 'gun-6', kind: 'gun', name: 'Canyon gun 1', outer: 0 },
   { id: 'gun-7', kind: 'gun', name: 'Canyon gun 2', outer: 1 },
   { id: 'gun-8', kind: 'gun', name: 'Canyon gun 3', outer: 2 },
+  { id: 'gun-9', kind: 'gun', name: 'AA gun 6', u: -752, v: -300, r: 0 },
+  { id: 'gun-10', kind: 'gun', name: 'AA gun 7', u: 752, v: -300, r: 0 },
+  { id: 'gun-11', kind: 'gun', name: 'AA gun 8', u: -740, v: 440, r: 0 },
+  { id: 'gun-12', kind: 'gun', name: 'AA gun 9', u: 740, v: 440, r: 0 },
   { id: 'sam-1', kind: 'sam', name: 'SAM site 1', u: -430, v: 88, r: -HALF },
   { id: 'sam-2', kind: 'sam', name: 'SAM site 2', u: 416, v: 90, r: HALF },
   { id: 'sam-3', kind: 'sam', name: 'Canyon SAM', outer: 3 },
-  { id: 'radar', kind: 'radar', name: 'Radar', u: 236, v: 262, r: 0.3 },
+  { id: 'sam-4', kind: 'sam', name: 'SAM site 3', u: 0, v: -300, r: Math.PI },
+  { id: 'sam-5', kind: 'sam', name: 'SAM site 4', u: -690, v: 236, r: -HALF },
+  { id: 'radar', kind: 'radar', name: 'Radar 1', u: 236, v: 262, r: 0.3 },
+  { id: 'radar-2', kind: 'radar', name: 'Radar 2', u: -610, v: 380, r: -0.6 },
   { id: 'hangar-1', kind: 'hangar', name: 'Hangar 1', u: -248, v: 98, r: 0 },
   { id: 'hangar-2', kind: 'hangar', name: 'Hangar 2', u: -152, v: 98, r: 0 },
   { id: 'hangar-3', kind: 'hangar', name: 'Hangar 3', u: -56, v: 98, r: 0 },
-  { id: 'fuel', kind: 'fuel', name: 'Fuel depot', u: 300, v: 190, r: 0 },
+  { id: 'hangar-4', kind: 'hangar', name: 'Hangar 4', u: 584, v: 98, r: 0 },
+  { id: 'hangar-5', kind: 'hangar', name: 'Hangar 5', u: 680, v: 98, r: 0 },
+  { id: 'fuel', kind: 'fuel', name: 'Fuel depot 1', u: 300, v: 190, r: 0 },
+  { id: 'fuel-2', kind: 'fuel', name: 'Fuel depot 2', u: 610, v: 380, r: 0 },
   { id: 'bunker', kind: 'bunker', name: 'Command bunker', u: BUNKER.u, v: BUNKER.v, r: 0 },
 ];
 

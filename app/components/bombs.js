@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { deny } from './arsenal.js';
+import { enemyCapital, strikeCapital } from './capitals.js';
 import { spawnExplosion } from './explosions.js';
-import { damageTarget, game } from './game.js';
+import { award, damageTarget, game } from './game.js';
 import { crater } from './groundHits.js';
+import { insideCapital } from './hull.js';
 import { playExplosion } from './sfx.js';
 import { playBombRelease } from './sfxBase.js';
 import { flashes } from './storm.js';
@@ -15,6 +17,11 @@ const STEP = 0.12;
 const GLIDE = 34;
 const SEEK = 260;
 const RADIUS = 78;
+const SPACE_REACH = 3400;
+const SPACE_CONE = 0.94;
+const SPACE_PUSH = 160;
+const SPACE_TURN = 2.4;
+const SPACE_LIFE = 14;
 const clamp = THREE.MathUtils.clamp;
 
 export const bombs = Array.from({ length: BOMB_SLOTS }, () => ({ active: false, age: 0, mark: null, position: new THREE.Vector3(), previous: new THREE.Vector3(), velocity: new THREE.Vector3() }));
@@ -23,6 +30,9 @@ export const bombHooks = { surface: null, marks: null, hit: null };
 
 const impactPoint = new THREE.Vector3();
 const eye = new THREE.Vector3();
+const heading = new THREE.Vector3();
+const wish = new THREE.Vector3();
+const axis = new THREE.Vector3();
 let readyAt = 0;
 
 export function clearBombs() {
@@ -91,6 +101,50 @@ function reachOf(time) {
   return Math.min(SEEK, 30 + GLIDE * 0.32 * time * time);
 }
 
+function pickSpaceMark() {
+  const p = game.player;
+  let best = null;
+  let bestScore = Infinity;
+  const consider = (position, bias) => {
+    eye.subVectors(position, p.position);
+    const d = eye.length();
+    const nose = eye.divideScalar(Math.max(d, 1)).dot(p.aim);
+    if (d > SPACE_REACH || nose < SPACE_CONE) return;
+    const score = (1 - nose) * 26 * bias + d / SPACE_REACH;
+    if (score >= bestScore) return;
+    bestScore = score;
+    best = position;
+  };
+  const foe = enemyCapital(p.team);
+  if (foe && !foe.destroyed) consider(foe.weakPoint, 0.8);
+  for (const tu of game.turrets) if (tu.alive && tu.team !== p.team) consider(tu.position, 1);
+  return best;
+}
+
+function flyBomb(b, dt) {
+  const speed = b.velocity.length();
+  heading.copy(b.velocity).divideScalar(Math.max(speed, 1));
+  if (b.mark) {
+    wish.subVectors(b.mark, b.position);
+    const d = wish.length();
+    if (d < Math.max(34, speed * dt * 1.2)) {
+      b.position.copy(b.mark);
+      explode(b);
+      return;
+    }
+    wish.divideScalar(d);
+    const angle = heading.angleTo(wish);
+    if (angle > 1e-4) {
+      axis.crossVectors(heading, wish);
+      if (axis.lengthSq() > 1e-10) heading.applyAxisAngle(axis.normalize(), Math.min(angle, SPACE_TURN * dt));
+    }
+    b.velocity.copy(heading).multiplyScalar(speed);
+  }
+  b.position.addScaledVector(b.velocity, dt);
+  if (insideCapital(b.position, 0)) explode(b);
+  else if (b.age > SPACE_LIFE) b.active = false;
+}
+
 function release() {
   const b = bombs.find((x) => !x.active);
   if (!b) return false;
@@ -102,6 +156,7 @@ function release() {
   b.position.y -= 2;
   b.previous.copy(b.position);
   b.velocity.copy(p.velocity);
+  if (game.mode === 'fleet') b.velocity.addScaledVector(p.forward, SPACE_PUSH);
   readyAt = game.time + BOMB_RELOAD;
   playBombRelease();
   return true;
@@ -113,7 +168,7 @@ function hurtAround(position) {
     const d = Math.max(0, target.position.distanceTo(position) - (target.hitRadius || 6) * 0.6);
     if (d > RADIUS) return;
     const near = 1 - d / RADIUS;
-    damageTarget(target, own ? Math.min(0.5, near) : target.kind === 'turret' ? 3.2 * Math.sqrt(near) : 2.4 * near, -1, target.position);
+    damageTarget(target, own ? Math.min(0.5, near) : target.kind === 'turret' ? 3.2 * Math.max(1, target.armor * 0.32) * Math.sqrt(near) : 2.4 * near, -1, target.position);
   };
   if (!p.dead) each(p, true);
   for (const e of game.enemies) if (e.alive) each(e, false);
@@ -134,6 +189,10 @@ function explode(b) {
   flash(b.position, 7);
   crater(b.position, 27, 10);
   hurtAround(b.position);
+  if (game.mode === 'fleet') {
+    const left = strikeCapital(b.position);
+    if (left >= 0) award(left ? `Reactor hit: ${left} more to breach it` : 'Reactor breached', 2500);
+  }
   if (bombHooks.hit) bombHooks.hit(b.position);
 }
 
@@ -154,6 +213,10 @@ function fall(dt) {
     if (!b.active) continue;
     b.age += dt;
     b.previous.copy(b.position);
+    if (game.mode === 'fleet') {
+      flyBomb(b, dt);
+      continue;
+    }
     steer(b, dt);
     b.position.addScaledVector(b.velocity, dt);
     b.position.y -= 0.5 * GRAVITY * dt * dt;
@@ -172,7 +235,7 @@ function fall(dt) {
 export function updateBombs(dt) {
   const p = game.player;
   const input = game.input;
-  sight.active = game.mode !== 'fleet' && game.ready;
+  sight.active = game.ready;
   if (!sight.active) {
     if (input.bomb) deny(p, 'aux');
     input.bomb = false;
@@ -183,8 +246,13 @@ export function updateBombs(dt) {
   const wait = readyAt - game.time;
   sight.ready = wait <= 0 && !p.dead;
   sight.reload = clamp(1 - wait / BOMB_RELOAD, 0, 1);
-  sight.impact = p.dead ? null : predict();
-  sight.mark = sight.impact ? nearestMark(sight.impact.x, sight.impact.z, reachOf(sight.time)) : null;
+  if (game.mode === 'fleet') {
+    sight.mark = p.dead ? null : pickSpaceMark();
+    sight.impact = sight.mark;
+  } else {
+    sight.impact = p.dead ? null : predict();
+    sight.mark = sight.impact ? nearestMark(sight.impact.x, sight.impact.z, reachOf(sight.time)) : null;
+  }
   sight.onTarget = !!sight.mark;
   sight.show = !!sight.impact && (sight.onTarget || game.mission?.phase === 'bomb' || (p.forward.y < -0.1 && eye.copy(p.position).distanceTo(sight.impact) < 1500));
   if (input.bomb && !p.dead) {

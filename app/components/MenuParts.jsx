@@ -16,11 +16,11 @@ export const THEME = {
 export const menuPanel = { width: 480 };
 
 const WING = 'polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%)';
-const HINT = 'Arrow keys to move, Enter to choose, Esc to go back';
+const HINT = 'Everything saves by itself. Esc goes back.';
 
 const shade = (amount) => `color-mix(in srgb, var(--haze) ${amount}%, transparent)`;
 
-export function MenuShell({ view, title, coins = false, width = '30rem', footer = HINT, children }) {
+export function MenuShell({ view, title, coins = false, width = '30rem', footer = HINT, tall = false, hint = null, children }) {
   const root = useRef(null);
   const column = useRef(null);
   useMenuNav(root, view);
@@ -36,21 +36,26 @@ export function MenuShell({ view, title, coins = false, width = '30rem', footer 
     return () => watcher.disconnect();
   }, []);
   return (
-    <div ref={root} style={{ ...THEME, '--col': `min(100vw, ${width})` }} className="absolute inset-0 z-10 overflow-hidden text-(--ink) select-none [@media(min-width:1600px)_and_(min-height:900px)]:[zoom:1.25]">
+    <div ref={root} data-menu style={{ ...THEME, '--col': `min(100vw, ${width})` }} className="absolute inset-0 z-10 touch-none overflow-hidden text-(--ink) select-none [@media(min-width:1600px)_and_(min-height:900px)]:[zoom:1.25]">
       <div
         className="absolute inset-0 transition-opacity duration-700 starting:opacity-0 motion-reduce:transition-none"
         style={{
           background: `linear-gradient(90deg, ${shade(97)} 0, ${shade(95)} calc(var(--col) * 0.6), ${shade(84)} var(--col), ${shade(34)} calc(var(--col) + 7rem), transparent calc(var(--col) + 15rem))`,
         }}
       />
-      <div ref={column} className="absolute inset-y-0 left-0 flex w-(--col) flex-col justify-center px-6 py-6 sm:pl-10 lg:pl-14">
+      {hint && (
+        <p className="pointer-events-none absolute right-8 bottom-6 hidden text-lg sm:block" style={{ textShadow: '0 1px 6px rgb(0 0 0 / 0.75)' }}>
+          {hint}
+        </p>
+      )}
+      <div ref={column} data-panel className="absolute inset-y-0 left-0 flex touch-auto w-(--col) flex-col justify-center px-6 py-6 sm:pl-10 lg:pl-14">
         {(title || coins) && (
           <header className="mb-4 flex shrink-0 items-center justify-between gap-6">
             {title && <h2 className="text-4xl leading-none font-bold">{title}</h2>}
             {coins && <CoinBalance />}
           </header>
         )}
-        <div data-scroll className="-mx-4 min-h-0 overflow-x-hidden overflow-y-auto px-4 py-1.5 [scrollbar-color:var(--ink)_transparent] [scrollbar-width:thin]">
+        <div data-scroll className={`-mx-4 min-h-0 px-4 py-1.5 ${tall ? 'flex-1 overflow-hidden' : 'overflow-x-hidden overflow-y-auto [scrollbar-color:var(--ink)_transparent] [scrollbar-width:thin]'}`}>
           {children}
         </div>
         {footer && <p className="mt-4 shrink-0 text-sm text-(--ink)/80">{footer}</p>}
@@ -78,9 +83,9 @@ export function NavItem({ children, value, primary = false, autoFocus = false, d
   );
 }
 
-export function Strip({ label, options, value, onChange, autoFocus = false }) {
+export function Strip({ label, options, value, onChange, autoFocus = false, columns = 0 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex gap-1">
+    <div role="radiogroup" aria-label={label} className={columns ? 'grid gap-1' : 'flex gap-1'} style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}>
       {options.map(({ id, name }) => {
         const active = id === value;
         const choose = () => {
@@ -108,34 +113,31 @@ export function Strip({ label, options, value, onChange, autoFocus = false }) {
   );
 }
 
-export function Pips({ value, total, label }) {
+export function Meter({ value }) {
   return (
-    <span role="img" aria-label={label} className="flex gap-1">
-      {Array.from({ length: total }, (_, i) => (
-        <span key={i} className={`h-3 min-w-1.5 flex-1 -skew-x-[24deg] ${i < value ? 'bg-(--mark)' : 'bg-(--ink)/20'}`} />
-      ))}
+    <span aria-hidden="true" className="mt-1 block h-2 -skew-x-[24deg] bg-(--ink)/20">
+      <span className="block h-full bg-(--mark)" style={{ width: `${Math.max(3, Math.min(100, value * 100))}%` }} />
     </span>
   );
 }
 
-export function LevelPicker({ name, level, bought, max = 15, onPick, onFocus }) {
+export function LevelPicker({ name, level, bought, max = 15, onPick, onLook, onFocus }) {
   const pip = (value) => {
     const on = value <= level && value > 0;
     const mine = value <= bought;
     const gate = value > 0 && value % 5 === 0;
-    const tone = on ? 'bg-(--mark)' : value === 0 ? (level === 0 ? 'bg-(--mark)' : 'bg-(--ink)/45') : mine ? 'bg-(--ink)/45' : 'bg-(--ink)/15';
+    const tone = on ? 'bg-(--mark)' : mine ? 'bg-(--ink)/45' : 'bg-(--ink)/15';
     return (
       <button
         key={value}
         type="button"
         tabIndex={-1}
         aria-hidden="true"
-        title={mine ? `Equip level ${value}` : `Level ${value} is not bought`}
-        disabled={!mine}
+        onMouseEnter={() => onLook?.(value)}
         onClick={() => onPick(value)}
-        className={`h-5 py-1 ${value ? 'flex-1' : 'mr-1 w-2 shrink-0'} ${mine ? 'cursor-pointer hover:opacity-75' : 'cursor-default'}`}
+        className={`h-7 cursor-pointer py-1.5 hover:opacity-75 ${value ? 'flex-1' : 'mr-1 w-2.5 shrink-0'}`}
       >
-        <span className={`block h-3 -skew-x-[24deg] ${tone} ${gate ? 'ring-1 ring-(--ink)/70' : ''}`} />
+        <span className={`block h-4 -skew-x-[24deg] ${tone} ${gate ? 'ring-1 ring-(--ink)/70' : ''}`} />
       </button>
     );
   };
@@ -149,8 +151,8 @@ export function LevelPicker({ name, level, bought, max = 15, onPick, onFocus }) 
         value={level}
         data-nav
         data-level={name}
-        aria-label={`${name}, equipped level`}
-        aria-valuetext={`Level ${level} equipped, ${bought} of ${max} bought`}
+        aria-label={`${name}, fitted level`}
+        aria-valuetext={`Level ${level} fitted, ${bought} of ${max} bought`}
         onFocus={onFocus}
         onChange={(e) => onPick(Math.min(bought, Number(e.target.value)))}
         className="peer pointer-events-none absolute inset-0 h-full w-full opacity-0"

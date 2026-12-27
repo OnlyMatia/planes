@@ -1,7 +1,7 @@
 'use client';
 
 import { useFrame, useThree } from '@react-three/fiber';
-import { BloomEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
+import { BloomEffect, EdgeDetectionMode, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { CameraHistory } from './cameraHistory.js';
@@ -9,7 +9,7 @@ import { ExposureEffect, MeterPass, MotionBlurPass } from './cameraEffects.js';
 import { CloudPass } from './CloudPass.js';
 import { cloudState } from './cloudParams.js';
 import { env } from './environment.js';
-import { GradeEffect, LightShaftsEffect, SharpenEffect } from './effects.js';
+import { DecodeEffect, EncodeEffect, GradeEffect, LightShaftsEffect, SharpenEffect } from './effects.js';
 import { game } from './game.js';
 import { createCloudNoise } from './noise.js';
 import { ParticlePass } from './particles.js';
@@ -75,10 +75,16 @@ export default function Effects({ mode = 'ffa' }) {
       new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }),
       grade,
       new VignetteEffect({ offset: 0.3, darkness: clouds ? 0.45 : 0.7 }),
+      new EncodeEffect(),
     ];
     composer.addPass(new EffectPass(camera, ...finish.filter(Boolean)));
-    composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
-    composer.addPass(new EffectPass(camera, new SharpenEffect(0.35)));
+    composer.addPass(new EffectPass(camera, new SharpenEffect(0.3)));
+    const outline = new SMAAEffect({ preset: SMAAPreset.HIGH, edgeDetectionMode: EdgeDetectionMode.DEPTH });
+    outline.edgeDetectionMaterial.edgeDetectionThreshold = 0.02;
+    composer.addPass(new EffectPass(camera, outline));
+    const smooth = new SMAAEffect({ preset: SMAAPreset.HIGH });
+    smooth.edgeDetectionMaterial.edgeDetectionThreshold = 0.05;
+    composer.addPass(new EffectPass(camera, smooth, new DecodeEffect()));
     composer.setSize();
 
     composerRef.current = composer;
@@ -110,9 +116,10 @@ export default function Effects({ mode = 'ffa' }) {
     camera.updateMatrixWorld();
     passes.history.update(camera);
     passes.motionBlur.update({
-      allowed: quality().motionBlur && !game.paused && !game.player.dead,
+      allowed: mode !== 'ground' && quality().motionBlur && !game.paused && !game.player.dead,
       delta,
       boost: game.player.boost,
+      rush: (game.player.rush || 0) * (1 - 0.8 * game.player.zoom),
     });
 
     if (shafts) {

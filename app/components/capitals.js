@@ -5,12 +5,15 @@ import { game, setResult } from './game.js';
 import { FLEET } from './modes.js';
 import { playExplosion, playLaser } from './sfx.js';
 import { flashes } from './storm.js';
+import { threatLevel } from './threat.js';
 
-const TURRET_RANGE = 2600;
+const TURRET_RANGE = 3800;
 const TURRET_HEAD = 26;
-const TURRET_MUZZLE = 54;
-const TURRET_BOLT_SPEED = 560;
-const BOMB_SPEED = 170;
+const TURRET_MUZZLE = 54 * FLEET.turretScale;
+const TURRET_BOLT_SPEED = 760;
+const BOMB_SPEED = 260;
+const BOMB_REACH = 48;
+const CHIP = 0.34;
 const toTarget = new THREE.Vector3();
 const aim = new THREE.Vector3();
 const muzzle = new THREE.Vector3();
@@ -33,6 +36,7 @@ function rand(min, max) {
 export function setupCapitals(models) {
   game.capitals = [];
   game.turrets = [];
+  const threat = threatLevel();
   FLEET.capitals.forEach((def, ci) => {
     const { info, reactorMaterial, reactorBase } = models[ci];
     const offset = def.position;
@@ -41,6 +45,7 @@ export function setupCapitals(models) {
       design: def.design,
       position: offset.clone(),
       hits: 0,
+      chip: 0,
       destroyed: false,
       destroyedAt: 0,
       nextBlast: 0,
@@ -66,8 +71,9 @@ export function setupCapitals(models) {
         aim: n.clone(),
         alive: true,
         health: 1,
-        armor: 1.6,
-        hitRadius: 24,
+        armor: 2.8 + 4 * threat,
+        power: 1 + 1.8 * threat,
+        hitRadius: 24 * FLEET.turretScale,
         respawnAt: 0,
         nextShot: rand(1, 4),
         burstLeft: 0,
@@ -103,7 +109,7 @@ export function fireBomb(from, velocity, team) {
 
 function hitCapital(capital) {
   capital.hits += 1;
-  spawnExplosion(capital.weakPoint, 5);
+  spawnExplosion(capital.weakPoint, 7);
   playExplosion(capital.weakPoint, 3);
   const flash = flashes[2];
   flash.position.copy(capital.weakPoint);
@@ -117,6 +123,18 @@ function hitCapital(capital) {
     }
     setResult(capital.team === 0 ? 'lose' : 'win');
   }
+}
+
+export function strikeCapital(position) {
+  for (const c of game.capitals) {
+    if (c.destroyed || c.team === game.player.team || position.distanceTo(c.weakPoint) > BOMB_REACH * 3.4) continue;
+    c.chip += CHIP;
+    if (c.chip < 1) return Math.ceil((1 - c.chip) / CHIP);
+    c.chip = 0;
+    hitCapital(c);
+    return 0;
+  }
+  return -1;
 }
 
 function turretCandidates(turret, visit) {
@@ -173,7 +191,7 @@ function updateTurret(turret, dt) {
     aim.z += (Math.random() - 0.5) * spread;
     muzzle.copy(turret.position).addScaledVector(turret.aim, TURRET_MUZZLE);
     dir.subVectors(aim, muzzle).normalize();
-    fireBolt(teamPool(turret.team), muzzle, dir, TURRET_BOLT_SPEED, 5.5, turret.id, target.role === 'heavy' ? 0.18 : 0.09, 1.5, turret.team);
+    fireBolt(teamPool(turret.team), muzzle, dir, TURRET_BOLT_SPEED, 5.5, turret.id, target.role === 'heavy' ? 0.18 : 0.09 * turret.power, 1.7, turret.team);
     if (Math.random() < 0.5) playLaser(true, muzzle);
     if (turret.burstLeft > 0) {
       turret.burstLeft -= 1;
@@ -193,13 +211,13 @@ function updateBomb(b, dt) {
   }
   toTarget.subVectors(target.weakPoint, b.position);
   const d = toTarget.length();
-  if (d < 30) {
+  if (d < BOMB_REACH) {
     b.active = false;
     hitCapital(target);
     return;
   }
   dir.copy(b.velocity);
-  const speed = Math.min(BOMB_SPEED, dir.length() + 120 * dt);
+  const speed = Math.min(BOMB_SPEED, dir.length() + 160 * dt);
   dir.normalize();
   desired.copy(toTarget).divideScalar(d);
   const angle = dir.angleTo(desired);

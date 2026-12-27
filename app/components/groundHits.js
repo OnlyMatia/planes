@@ -2,11 +2,11 @@ import { carveCrater, scorchGround } from './craters.js';
 import { game } from './game.js';
 import { BASE_SITE, terrainHeight, waterAt } from './terrain.js';
 
-const PAD = 520;
+const PAD = 960;
 const heading = { x: 0, z: 0 };
 
 function onPad(x, z) {
-  return game.mode === 'assault' && Math.hypot(x - BASE_SITE.x, z - BASE_SITE.z) < PAD;
+  return (game.mode === 'assault' || game.mode === 'ground') && Math.hypot(x - BASE_SITE.x, z - BASE_SITE.z) < PAD;
 }
 
 export function crater(position, radius, depth, options = {}) {

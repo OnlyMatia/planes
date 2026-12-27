@@ -113,6 +113,12 @@ export function upgradePrice(trackId, level) {
   return Math.round(raw / step) * step;
 }
 
+export function levelsCost(trackId, from, to) {
+  let sum = 0;
+  for (let level = from; level < to; level++) sum += upgradePrice(trackId, level) || 0;
+  return sum;
+}
+
 export function isUnlocked(part, levels) {
   return !part.needs || (levels?.[part.needs.track] || 0) >= part.needs.level;
 }
@@ -147,6 +153,7 @@ const noLevels = () => ({ gun: 0, missile: 0, engine: 0, fuel: 0, armor: 0, hand
 export function defaultJet(classId) {
   return {
     paint: { ...(DEFAULT_PAINT[classId] || SHIP_CLASSES[classId]?.paint || DEFAULT_PAINT.f35) },
+    look: 3,
     trail: { id: 'off', color: '#ff6a00' },
     gun: 'rotary20',
     missile: 'heat',

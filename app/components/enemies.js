@@ -11,14 +11,14 @@ import { turnLimit } from './flight.js';
 import { destroyEnemy, ENEMY_BOLT_SPEED, game, isDisabled } from './game.js';
 import { crashCrater } from './groundHits.js';
 import { capitalAvoidance } from './hull.js';
-import { computeFit, MAX_LEVEL, rivalJet } from './loadout.js';
+import { computeFit, rivalJet } from './loadout.js';
 import { isTailing, maneuverPose, MANEUVERS, movesFor } from './maneuvers.js';
 import { fireEnemyMissile, lockTimeFor, missiles } from './missiles.js';
 import { ARENA, FLEET } from './modes.js';
 import { auxUseful, useAux as triggerAux } from './ordnance.js';
-import { getProfile } from './profile.js';
 import { playLaser } from './sfx.js';
 import { terrainHeight } from './terrain.js';
+import { threatLevel } from './threat.js';
 import { followTrack, recordTrack } from './trackLog.js';
 
 const DEFAULT_AI = { evade: 1, weave: 1, breakRange: 1, range: 1 };
@@ -57,19 +57,6 @@ const clamp = THREE.MathUtils.clamp;
 
 function rand(min, max) {
   return min + Math.random() * (max - min);
-}
-
-export function threatLevel() {
-  const profile = getProfile();
-  const jet = profile.jets[game.playerClass] || profile.jets[profile.selected];
-  if (!jet || !jet.levels) return 0;
-  let sum = 0;
-  let count = 0;
-  for (const key in jet.levels) {
-    sum += jet.levels[key];
-    count += 1;
-  }
-  return count ? clamp(sum / (count * MAX_LEVEL), 0, 1) : 0;
 }
 
 export function updateArena(dt) {
@@ -193,7 +180,7 @@ function randomJet(classId) {
 
 function randomTraits(cls, fit, heavy, team = -1) {
   if (heavy) {
-    return { speed: rand(100, 115), turn: 0.75, accuracy: 0, burst: 0, cooldown: 99, weave: 0.1, weaveFreq: 0.4, breakRange: 0, sight: 0, skill: 1, gap: 1, pace: 1, dash: 1, grip: 1, gain: 1 };
+    return { speed: rand(190, 210), turn: 0.75, accuracy: 0, burst: 0, cooldown: 99, weave: 0.1, weaveFreq: 0.4, breakRange: 0, sight: 0, skill: 1, gap: 1, pace: 1, dash: 1, grip: 1, gain: 1 };
   }
   const ai = cls.ai || DEFAULT_AI;
   const gap = Math.max(0.09, fit.gun.interval);
@@ -220,7 +207,7 @@ function randomTraits(cls, fit, heavy, team = -1) {
     breakRange: rand(110, 210) * ai.breakRange,
     range: ai.range * (fit.gun.speed > 1500 ? 1.4 : 1),
     evade: ai.evade,
-    sight: game.mode === 'fleet' ? rand(2200, 3200) : rand(2700, 4300),
+    sight: game.mode === 'fleet' ? rand(3400, 5000) : rand(2700, 4300),
     height: rand(65, 210),
   };
 }
@@ -340,25 +327,25 @@ function pickWaypoint(enemy) {
     if (enemy.duty === 'attack' && foe && !foe.destroyed) {
       const turret = randomTurret(enemy.team);
       enemy.waypoint.copy(turret ? turret.position : foe.position);
-      enemy.waypoint.add(away.randomDirection().multiplyScalar(rand(400, 800)));
-      enemy.waypoint.addScaledVector(foe.facing, rand(200, 600));
+      enemy.waypoint.add(away.randomDirection().multiplyScalar(rand(600, 1300)));
+      enemy.waypoint.addScaledVector(foe.facing, rand(400, 1100));
       return;
     }
     if (enemy.duty === 'defend' && home) {
       enemy.waypoint.copy(home.position);
-      enemy.waypoint.x += rand(-3200, 3200);
-      enemy.waypoint.y += rand(-900, 1400);
-      enemy.waypoint.addScaledVector(home.facing, rand(1300, 3000));
+      enemy.waypoint.x += rand(-5200, 5200);
+      enemy.waypoint.y += rand(-1500, 2300);
+      enemy.waypoint.addScaledVector(home.facing, rand(2400, 5200));
       return;
     }
     if (enemy.duty === 'escort' && home && foe) {
       enemy.waypoint.lerpVectors(home.position, foe.position, rand(0.25, 0.5));
-      enemy.waypoint.x += rand(-2500, 2500);
-      enemy.waypoint.y += rand(-900, 1200);
+      enemy.waypoint.x += rand(-4200, 4200);
+      enemy.waypoint.y += rand(-1500, 2000);
       return;
     }
     const bias = foe ? foe.position.z * rand(0.1, 0.7) : 0;
-    enemy.waypoint.set(rand(-4500, 4500), rand(-1400, 1600), bias + rand(-2000, 2000));
+    enemy.waypoint.set(rand(-7500, 7500), rand(-2300, 2600), bias + rand(-3400, 3400));
     return;
   }
   const assault = game.mode === 'assault';
@@ -428,8 +415,8 @@ export function spawnEnemy(enemy) {
       return;
     }
     enemy.position.copy(home.spawn);
-    enemy.position.x += rand(-1200, 1200);
-    enemy.position.y += rand(-100, 250);
+    enemy.position.x += rand(-2600, 2600);
+    enemy.position.y += rand(-100, 450);
     enemy.position.z += home.facing.z * rand(0, 300);
     desired.copy(home.facing);
     desired.x += rand(-0.3, 0.3);
@@ -522,7 +509,7 @@ function dutyWeight(enemy, c, d, home) {
   const heavy = c.role === 'heavy';
   const turret = c.kind === 'turret';
   if (!enemy.duty) {
-    const threat = heavy && home && c.position.distanceTo(home.position) < 4500;
+    const threat = heavy && home && c.position.distanceTo(home.position) < 7600;
     return heavy ? (threat ? 0.3 : 0.6) : turret ? 1.3 : 1;
   }
   const close = d < 700 && (c.kind === 'player' || c.target === enemy);
@@ -533,16 +520,16 @@ function dutyWeight(enemy, c, d, home) {
   }
   if (enemy.duty === 'escort') {
     const ward = enemy.escortee;
-    if (turret) return ward && c.position.distanceTo(ward.position) < 1500 ? 0.8 : -1;
+    if (turret) return ward && c.position.distanceTo(ward.position) < 2300 ? 0.8 : -1;
     if (heavy) return 1.1;
-    if (ward) return c.position.distanceTo(ward.position) < 1800 ? 0.35 : close ? 1 : 2.2;
+    if (ward) return c.position.distanceTo(ward.position) < 2600 ? 0.35 : close ? 1 : 2.2;
     return 1;
   }
   if (turret) return -1;
   const homeDist = home ? c.position.distanceTo(home.position) : 0;
-  if (heavy) return homeDist < 5500 ? 0.2 : 0.7;
-  if (homeDist > 6500 && !close) return -1;
-  return homeDist < 4000 ? 0.6 : 1.4;
+  if (heavy) return homeDist < 9200 ? 0.2 : 0.7;
+  if (homeDist > 10800 && !close) return -1;
+  return homeDist < 6800 ? 0.6 : 1.4;
 }
 
 function hunters(c, self) {
@@ -821,7 +808,8 @@ function flyStrike(enemy, distance, space) {
   const t = game.time;
   if (space) {
     desired.copy(toTarget);
-    order.boosting = distance > 2400;
+    order.boosting = distance > 3000;
+    order.throttle = distance < 1600 ? 0.9 : 1;
     return;
   }
   const level = Math.hypot(target.position.x - enemy.position.x, target.position.z - enemy.position.z);
@@ -1092,10 +1080,10 @@ function updateHeavy(enemy, dt) {
   forward.set(0, 0, 1).applyQuaternion(enemy.quaternion);
   if (enemy.bombState === 'approach') {
     goal.copy(target.weakPoint);
-    goal.y += 420;
-    goal.z -= target.facing.z * 250;
+    goal.y += 420 * FLEET.scale;
+    goal.z -= target.facing.z * 250 * FLEET.scale;
     desired.subVectors(goal, enemy.position);
-    if (enemy.position.distanceTo(target.weakPoint) < 700) {
+    if (enemy.position.distanceTo(target.weakPoint) < 1250) {
       fireBomb(origin.copy(enemy.position).addScaledVector(UP, -12), enemy.velocity, enemy.team);
       enemy.bombState = 'egress';
       enemy.bombAt = t;
@@ -1303,7 +1291,7 @@ export function updateEnemy(enemy, dt) {
 
   if (enemy.mode === 'hunt' && enemy.target) {
     if (enemy.target.kind === 'turret') {
-      const reach = space ? 330 : 300 + enemy.speed * 0.9;
+      const reach = 300 + enemy.speed * 0.9;
       const level = Math.hypot(enemy.target.position.x - enemy.position.x, enemy.target.position.z - enemy.position.z);
       if (distance < reach || (level < 420 && enemy.position.y - enemy.target.position.y > 260)) {
         enemy.mode = 'evade';

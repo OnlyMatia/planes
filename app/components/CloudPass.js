@@ -295,6 +295,7 @@ void main() {
   float depth = texture2D(depthBuffer, vUv).r;
   bool isSky = depth >= 0.9999999;
   vec3 scene = texture2D(inputBuffer, vUv).rgb;
+  if (!(dot(scene, vec3(1.0)) < 60000.0)) scene = vec3(0.0);
   vec3 bg = isSky ? skyColor(worldDir(vUv)) : scene;
   float dist = sceneDistance(depthBuffer, vUv);
 

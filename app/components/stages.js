@@ -40,3 +40,12 @@ export function stageKey(stages) {
 export function isEvolved(stages) {
   return !!stages && STAGE_PARTS.some((p) => stages[p] > 0);
 }
+
+export function capStages(stages, look = 3) {
+  if (look >= 3) return stages;
+  return Object.fromEntries(STAGE_PARTS.map((p) => [p, Math.min(stages[p] || 0, look)]));
+}
+
+export function topStage(stages) {
+  return Math.max(...STAGE_PARTS.map((p) => stages[p] || 0));
+}

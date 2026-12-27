@@ -22,7 +22,7 @@ const LOD_NEAR = 2600;
 const FAR_LIMIT = 26000;
 const JET_IDS = [...new Set(PARKED.map((p) => p.jet))].filter((id) => SHIP_LOD_URLS[id]);
 const URLS = [...BASE_MODEL_URLS, ...JET_IDS.map((id) => SHIP_LOD_URLS[id])];
-const SHADOW_SIZE = { low: 1024, medium: 2048, high: 2048 };
+const SHADOW_SIZE = { low: 1024, medium: 2048, high: 3072 };
 const DOOR_TRAVEL = 11.6;
 
 const matrix = new THREE.Matrix4();
@@ -83,11 +83,13 @@ function createWorld(gltfs) {
     return mesh;
   };
   const heads = { gunYaw: part('gunYaw', guns), gunPitch: part('gunPitch', guns), samYaw: part('samYaw', sams), samPitch: part('samPitch', sams) };
-  const radarIndex = list.findIndex((s) => s.kind === 'radar');
   const bunkerIndex = list.findIndex((s) => s.kind === 'bunker');
-  const dish = new THREE.Mesh(partGeometry(protos, 'radarHead', radarIndex), structure);
-  const r = list[radarIndex];
-  dish.position.set(r.x, r.y + 17.1, r.z);
+  const dishes = list.flatMap((s, i) => {
+    if (s.kind !== 'radar') return [];
+    const mesh = new THREE.Mesh(partGeometry(protos, 'radarHead', i), structure);
+    mesh.position.set(s.x, s.y + 17.1, s.z);
+    return [mesh];
+  });
   const doorGeometry = partGeometry(protos, 'bunkerDoor', bunkerIndex);
   const b = list[bunkerIndex];
   const doors = [0, Math.PI].map((turn) => {
@@ -101,9 +103,9 @@ function createWorld(gltfs) {
   caster.add(make(near.geometry, createShadowMaterial()), make(ruins.geometry, createShadowMaterial(true)));
   baseUniforms.baseSite.value = buildSiteMap(list);
   const root = new THREE.Group();
-  root.add(ground, near, far, ruins, veil, lamps, ...Object.values(heads), dish, ...doors);
+  root.add(ground, near, far, ruins, veil, lamps, ...Object.values(heads), ...dishes, ...doors);
   far.visible = false;
-  return { root, near, far, ruins, ground, veil, lamps, lampMaterial, heads, dish, doors, caster, structure, wreck, instanced, origin };
+  return { root, near, far, ruins, ground, veil, lamps, lampMaterial, heads, dishes, doors, caster, structure, wreck, instanced, origin };
 }
 
 const sunFrom = new THREE.Vector3();
@@ -125,7 +127,7 @@ function sunAt(dx, dz) {
 }
 
 function createShadow() {
-  const camera = new THREE.OrthographicCamera(-SHADOW_HALF, SHADOW_HALF, SHADOW_HALF, -SHADOW_HALF, 10, 2600);
+  const camera = new THREE.OrthographicCamera(-SHADOW_HALF, SHADOW_HALF, SHADOW_HALF, -SHADOW_HALF, 10, 3200);
   return { camera, target: null, size: 0, dir: new THREE.Vector3(), serial: -1 };
 }
 
@@ -145,7 +147,7 @@ function renderShadow(gl, world, shadow, serial) {
   spot.copy(env.lightDir);
   spot.y = Math.max(spot.y, 0.08);
   spot.normalize();
-  camera.position.copy(world.origin).addScaledVector(spot, 1300);
+  camera.position.copy(world.origin).addScaledVector(spot, 1600);
   camera.up.set(Math.abs(spot.y) > 0.98 ? 1 : 0, Math.abs(spot.y) > 0.98 ? 0 : 1, 0);
   camera.lookAt(world.origin);
   camera.updateMatrixWorld();
@@ -194,6 +196,7 @@ function poseHeads(world) {
 
 export default function Base({ mode = 'ffa' }) {
   const active = mode === 'assault';
+  const onFoot = mode === 'ground';
   useLoader(HeightLoader, TERRAIN.heightUrl);
   const gltfs = useGLTF(URLS, false, true);
   const gl = useThree((s) => s.gl);
@@ -232,6 +235,14 @@ export default function Base({ mode = 'ffa' }) {
       baseUniforms.baseShadow.value = null;
     };
   }, [world, shadow]);
+
+  useEffect(() => {
+    if (!onFoot) return;
+    world.root.traverse((m) => {
+      if (m.isMesh && (m === world.near || m.material === world.ground.material || m.material === world.instanced)) m.receiveShadow = true;
+    });
+    world.near.castShadow = true;
+  }, [world, onFoot]);
 
   useFrame(({ camera, size: view }, delta) => {
     if (!base.ready || !terrainState.active) return;
@@ -279,7 +290,9 @@ export default function Base({ mode = 'ffa' }) {
     world.ruins.visible = wrecks > 0;
     world.veil.visible = distance < 9000;
     renderShadow(gl, world, shadow, serial.current.value);
-    world.dish.rotation.y = t * 0.75;
+    world.dishes.forEach((mesh, i) => {
+      mesh.rotation.y = t * 0.75 + i * 1.9;
+    });
     const travel = base.doors * base.doors * (3 - 2 * base.doors) * DOOR_TRAVEL;
     world.doors.forEach((mesh) => {
       const a = mesh.rotation.y;

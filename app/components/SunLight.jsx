@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { cloudDensity, cloudTransmittance } from './cloudField.js';
 import { env } from './environment.js';
+import { dropFieldShadow, shareFieldShadow } from './fieldShadow.js';
 import { game } from './game.js';
 import { QUALITY } from './settings.js';
 import { SPACE_SUN_COLOR, SPACE_SUN_DIR } from './spaceSky.js';
@@ -12,8 +13,22 @@ import { atmosphere } from './storm.js';
 import { terrainLightAt } from './terrainShadow.js';
 
 const end = new THREE.Vector3();
+const heart = new THREE.Vector3();
+const across = new THREE.Vector3();
+const along = new THREE.Vector3();
+const FIELD_HALF = 38;
+const FIELD_REACH = 150;
 
-export default function SunLight({ mode = 'ffa', quality = 'high' }) {
+function steady(p, dir, texel) {
+  across.set(dir.z, 0, -dir.x).normalize();
+  along.crossVectors(dir, across);
+  const a = p.dot(across);
+  const b = p.dot(along);
+  heart.copy(p).addScaledVector(across, Math.round(a / texel) * texel - a).addScaledVector(along, Math.round(b / texel) * texel - b);
+  return heart;
+}
+
+export default function SunLight({ mode = 'ffa', quality = 'high', onFoot = false }) {
   const shadowSize = QUALITY[quality].shadow;
   const space = mode === 'fleet';
   const dirVec = space ? SPACE_SUN_DIR : env.lightDir;
@@ -31,15 +46,31 @@ export default function SunLight({ mode = 'ffa', quality = 'high' }) {
     };
   }, [scene, target, shadowSize]);
 
+  useEffect(() => dropFieldShadow, [onFoot]);
+
   useFrame((_, delta) => {
     const l = light.current;
     const h = hemi.current;
     if (!l || !h) return;
     const p = game.player.position;
     const s = state.current;
-    l.position.copy(p).addScaledVector(dirVec, 40);
-    target.position.copy(p);
+    const half = onFoot ? FIELD_HALF : Math.max(10, Math.ceil((game.player.hit?.radius || 9) * 1.12));
+    const reach = onFoot ? FIELD_REACH : 40;
+    const middle = onFoot ? steady(p, dirVec, (half * 2) / shadowSize) : p;
+    l.position.copy(middle).addScaledVector(dirVec, reach);
+    target.position.copy(middle);
     target.updateMatrixWorld();
+    if (onFoot) shareFieldShadow(l);
+    const box = l.shadow.camera;
+    if (box.right !== half) {
+      box.far = onFoot ? FIELD_REACH * 2 : 90;
+      l.shadow.normalBias = onFoot ? 0.05 : 0.03;
+      box.left = -half;
+      box.right = half;
+      box.top = half;
+      box.bottom = -half;
+      box.updateProjectionMatrix();
+    }
 
     if (game.time >= s.next) {
       s.next = game.time + 0.15;
@@ -60,7 +91,7 @@ export default function SunLight({ mode = 'ffa', quality = 'high' }) {
     l.color.copy(env.lightColor);
     h.intensity = flash * 2;
     scene.environmentIntensity = (0.75 + 0.25 * s.sun) * (1 - 0.3 * s.inside) * (1 + 0.5 * env.night) + flash;
-  });
+  }, 0.3);
 
   return (
     <>
