@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { game } from './game.js';
-import { eyeOf, field, heightOf, place, sectorNow, zoneCount } from './infantry.js';
+import { eyeOf, field, heightOf, place, SCAN, sectorNow, zoneCount } from './infantry.js';
+import { heightNow, supply } from './infantrySupply.js';
 import { angleGap } from './infantryAi.js';
 import { bag } from './footBag.js';
 import { bodies } from './infantryBodies.js';
@@ -15,7 +16,8 @@ import { road } from './infantryRoad.js';
 import { leftOf, nameOf } from './infantryNature.js';
 import { meds } from './infantryMeds.js';
 import { clearLine, nav } from './infantryNav.js';
-import { held, kit, onFriend } from './infantryPlayer.js';
+import { held, kit, onFriend, watched } from './infantryPlayer.js';
+import { reasonNot, SHOP, wallet } from './roundShop.js';
 import { TANK, tankHint, tankPrompt } from './infantryTank.js';
 import { createProjection, fade, fill, move, number, paint, present, project, show, text } from './mapHud.js';
 import { playMark, playRinging, playSector } from './sfxInfantry.js';
@@ -38,6 +40,31 @@ function syncFeed() {
   if (list.length === feed.list.length && list.every((x, i) => x === feed.list[i])) return;
   feed.list = [...list];
   for (const fn of feed.watchers) fn();
+}
+
+const CLOSED = { open: false, cash: 0, why: [] };
+export const shop = { now: CLOSED, watchers: new Set() };
+
+export function watchShop(fn) {
+  shop.watchers.add(fn);
+  return () => shop.watchers.delete(fn);
+}
+
+export const readShop = () => shop.now;
+
+function syncShop() {
+  const { task, me } = field;
+  const open = !!task?.squads && task.round > 0 && task.frozen() && me.alive && !field.over && !bag.open;
+  const before = shop.now;
+  if (!open) {
+    if (!before.open) return;
+    shop.now = CLOSED;
+  } else {
+    const why = SHOP.map((x) => reasonNot(kit, x));
+    if (before.open && before.cash === wallet.cash && why.every((x, i) => x === before.why[i])) return;
+    shop.now = { open, cash: wallet.cash, why };
+  }
+  for (const fn of shop.watchers) fn();
 }
 
 export const MATES = 14;
@@ -107,6 +134,14 @@ function syncSector(hud) {
     const now = task?.steps ? i === done : i === field.at - 1;
     paint(el, 'background', now ? WHITE : held ? FRIEND : 'rgba(255,255,255,0.22)');
   });
+  const squads = task?.squads?.();
+  present(hud.squads, !!squads);
+  if (squads) {
+    [...hud.squads.children].forEach((row, team) => {
+      [...row.children].forEach((el, i) => paint(el, 'background', i < squads[team] ? (team ? FOE : FRIEND) : 'rgba(255,255,255,0.16)'));
+    });
+  }
+  paint(hud.sector, 'color', task?.urgent?.() && !field.over ? FOE : WHITE);
   const mark = field.at * 10 + field.attacker;
   if (mark !== seen.sector) {
     if (seen.sector) playSector();
@@ -153,6 +188,71 @@ function syncFlags(hud, camera, size) {
   }
 }
 
+function syncSites(hud, camera, size) {
+  const { task, me } = field;
+  const sites = task?.sites;
+  const eye = me.alive ? me : watched();
+  for (let i = 0; i < 3; i++) {
+    const el = hud.sites[i];
+    const bomb = task?.bomb;
+    const spot = i < 2 ? sites?.[i] : bomb;
+    const knows = i < 2 || (bomb && (bomb.state === 'planted' || (field.attacker === 0 && (bomb.state === 'dropped' || (bomb.state === 'carried' && bomb.by !== me)))));
+    const off = !sites || !eye || field.over || !knows || (i < 2 && bomb.state === 'planted' && bomb.site === i);
+    if (off) {
+      show(el, false);
+      continue;
+    }
+    const d = Math.hypot(spot.u - eye.u, spot.v - eye.v);
+    if (i < 2 && d < 5) {
+      show(el, false);
+      continue;
+    }
+    const y = i < 2 ? eye.y + 2.6 : (bomb.by ? bomb.by.y + 2.3 : bomb.y + 0.9);
+    place(spot.u, y + d * 0.03, spot.v, point);
+    const at = project(point, camera, size, view);
+    move(el, at.sx, at.sy);
+    fade(el, (i < 2 ? 0.85 : 1) - 0.5 * kit.aim);
+    text(el.children[1], `${Math.round(d)} m`);
+    if (i === 2) paint(el, 'color', bomb.state === 'planted' ? FOE : AMBER);
+  }
+}
+
+function syncScan(hud, camera, size) {
+  const { me } = field;
+  const on = me.alive && !field.over && field.time < field.scanUntil && field.time > field.scanUntil - SCAN.time - 1;
+  let n = 0;
+  if (on) {
+    for (const s of field.soldiers) {
+      if (!s.alive || s.team === me.team || s.air || s.inside || n >= hud.scans.length) continue;
+      place(s.u, eyeOf(s) + 0.45, s.v, point);
+      const at = project(point, camera, size, view);
+      if (!at.onScreen) continue;
+      const el = hud.scans[n];
+      n += 1;
+      move(el, at.sx, at.sy);
+      fade(el, Math.min(0.9, field.scanUntil - field.time) * (1 - 0.6 * kit.aim));
+    }
+  }
+  for (; n < hud.scans.length; n++) show(hud.scans[n], false);
+}
+
+function syncSupply(hud, camera, size) {
+  const { me } = field;
+  hud.supplies.forEach((el, i) => {
+    const c = supply.list[i];
+    if (!c || c.looted || !me.alive || me.air || field.over) {
+      show(el, false);
+      return;
+    }
+    const d = Math.hypot(c.u - me.u, c.v - me.v);
+    place(c.u, c.y + heightNow(c) + 2 + d * 0.03, c.v, point);
+    const at = project(point, camera, size, view);
+    move(el, at.sx, at.sy);
+    fade(el, d < 3 ? 0 : 0.95 - 0.5 * kit.aim);
+    text(el.children[1], c.landed ? `${Math.round(d / 5) * 5} m` : `Lands in ${Math.max(1, Math.ceil(c.land - field.time))}`);
+  });
+}
+
 const MARK_TONE = 'rgb(96,216,255)';
 
 function syncTags(hud, camera, size) {
@@ -179,10 +279,9 @@ function syncTags(hud, camera, size) {
 function syncGoal(hud, camera, size) {
   const me = field.me;
   const target = field.task?.target?.();
-  const escort = battle.mission.id === 'escort' && field.tank ? field.tank : null;
   const flying = me.alive && me.air && drop.stage;
-  const goal = flying ? { u: drop.tu, v: drop.tv, radius: 0 } : target ? { u: target.u, v: target.v, radius: 2 } : escort ? { u: escort.u, v: escort.v, radius: 6 } : sectorNow();
-  if (field.over || !me.alive || (escort && me.seat) || field.task?.flags) {
+  const goal = flying ? { u: drop.tu, v: drop.tv, radius: 0 } : target ? { u: target.u, v: target.v, radius: 2 } : sectorNow();
+  if (field.over || !me.alive || field.task?.flags || field.task?.sites) {
     show(hud.goal, false);
     return;
   }
@@ -194,7 +293,7 @@ function syncGoal(hud, camera, size) {
   fade(hud.goal, d < goal.radius * 0.7 ? 0 : 0.95 - 0.5 * kit.aim);
   move(hud.goal, at.sx, at.sy);
   const m = Math.round(Math.max(0, d - goal.radius) / 5) * 5;
-  text(hud.goalText, flying ? `Land here ${Math.round(d)} m` : target ? (m > 0 ? `Fuel ${m} m` : 'Fuel') : escort ? (m > 0 ? `Tank ${m} m` : 'Tank') : m > 0 ? `${m} m` : 'Zone');
+  text(hud.goalText, flying ? `Land here ${Math.round(d)} m` : target ? (m > 0 ? `Fuel ${m} m` : 'Fuel') : m > 0 ? `${m} m` : 'Zone');
 }
 
 function syncMates(hud, camera, size) {
@@ -244,6 +343,7 @@ function syncMates(hud, camera, size) {
 function spotFoes() {
   const me = field.me;
   const t = field.time;
+  if (t < field.scanUntil && t > field.scanUntil - SCAN.time - 1) for (const s of field.soldiers) if (s.alive && s.team !== me.team && !s.air) s.spottedAt = t;
   if (t - seen.spotAt < 0.25 && seen.spotAt <= t) return;
   seen.spotAt = t;
   if (!me.alive) return;
@@ -330,7 +430,7 @@ function syncTank(hud) {
   const tank = field.tank;
   const { seat } = me;
   show(hud.tank, !!seat);
-  show(hud.kit, !seat && !bag.open && !me.air);
+  show(hud.kit, !seat && !bag.open && !me.air && !shop.now.open);
   if (!seat || !tank) return;
   fill(hud.tankBar, tank.hp / TANK.hp);
   paint(hud.tankBar, 'background', tank.hp > TANK.hp * 0.4 ? 'rgb(143,211,166)' : FOE);
@@ -338,7 +438,7 @@ function syncTank(hud) {
   hud.seats.forEach((el, i) => {
     const own = tank.seats[i];
     const mine = own === seat;
-    const who = mine ? 'You' : own.who ? 'Squad' : tank.guide && i === 0 ? 'Squad' : 'Empty';
+    const who = mine ? 'You' : own.who ? 'Squad' : 'Empty';
     text(el.children[1], who);
     paint(el, 'background', mine ? 'rgba(255,255,255,0.9)' : 'rgba(9,13,18,0.6)');
     paint(el, 'color', mine ? '#0b131a' : '#ffffff');
@@ -461,8 +561,8 @@ function syncKit(hud) {
     else if (kit.healing > 0) hint = 'Healing';
     else if (field.time < me.burnUntil) hint = 'You are on fire! Get away from the flames';
     else if (kit.patient) hint = kit.helping > 0 ? `Helping ${kit.patient.human || 'your friend'} up` : `F to help ${kit.patient.human || 'your friend'} up`;
-    else if (kit.search > 0) hint = 'Setting the charge';
-    else if (kit.chest) hint = kit.chest.type === 'fuel' ? 'F to set a charge' : kit.chest.type === 'body' ? 'F to search the soldier' : kit.chest.looted ? 'F to open the empty chest' : 'F to open the chest';
+    else if (kit.search > 0) hint = kit.chest?.type === 'set' ? 'Setting the bomb. Stand still' : kit.chest?.type === 'stop' ? 'Stopping the bomb. Stand still' : 'Setting the charge';
+    else if (kit.chest) hint = kit.chest.type === 'set' ? 'F to set the bomb' : kit.chest.type === 'stop' ? 'F to stop the bomb' : kit.chest.type === 'fuel' ? 'F to set a charge' : kit.chest.type === 'supply' ? 'F to open the supply crate' : kit.chest.type === 'body' ? 'F to search the soldier' : kit.chest.looted ? 'F to open the empty chest' : 'F to open the chest';
     else if (prompt) hint = prompt;
     else if (kit.holding) hint = kit.toss !== 'mine' ? 'Let go to throw' : kit.spot?.ok ? 'Let go to place the mine' : 'The mine does not fit here';
     else if (kit.lob && kit.throwing === 0) hint = 'Hold left click to aim · Scroll to change';
@@ -509,7 +609,10 @@ function syncKit(hud) {
       fill(hud.liftBar, kit.selfUp);
     }
   } else if (down) text(hud.downTitle, missed ? 'You missed the landing zone' : 'You are out');
-  if (down) text(hud.downText, (field.task?.canReturn ? battle.mission.id !== 'survive' || field.tickets > 0 : field.attacker === 1 || field.tickets > 0) ? `${missed ? 'Jump again' : jumps(me.team) ? `Back at the ${checkpoint().name.toLowerCase()}` : 'Back'} in ${Math.max(1, Math.ceil(me.respawnAt - field.time))}` : 'No reinforcements left');
+  if (down && field.task?.squads) {
+    const mate = watched();
+    text(hud.downText, mate ? `Watching ${mate.human || 'a friend'} · Click for the next one` : 'You play again in the next round');
+  } else if (down) text(hud.downText, (field.task?.canReturn ? battle.mission.id !== 'survive' || field.tickets > 0 : field.attacker === 1 || field.tickets > 0) ? `${missed ? 'Jump again' : jumps(me.team) ? `Back at the ${checkpoint().name.toLowerCase()}` : 'Back'} in ${Math.max(1, Math.ceil(me.respawnAt - field.time))}` : 'No reinforcements left');
 }
 
 function syncLines(hud) {
@@ -533,6 +636,48 @@ function syncLines(hud) {
   }
 }
 
+const PLATE_REACH = MAP_REACH * 1.05 + 26;
+const plateNow = { canvas: null, u: 0, v: 0, scale: 0, id: -1, changes: -1, at: -10 };
+
+function mapPlate(scale) {
+  const p = plateNow;
+  const me = field.me;
+  const t = field.time;
+  const stale = p.changes !== nav.changes && (t - p.at > 0.8 || t < p.at);
+  if (p.canvas && p.id === battle.id && p.scale === scale && !stale && Math.abs(me.u - p.u) < 24 && Math.abs(me.v - p.v) < 24) return p;
+  p.canvas ??= document.createElement('canvas');
+  const wide = Math.ceil(PLATE_REACH * 2 * scale);
+  p.canvas.width = wide;
+  p.canvas.height = wide;
+  Object.assign(p, { u: me.u, v: me.v, scale, id: battle.id, changes: nav.changes, at: t });
+  const ctx = p.canvas.getContext('2d');
+  const X = (u) => (u - p.u + PLATE_REACH) * scale;
+  const Y = (v) => (v - p.v + PLATE_REACH) * scale;
+  if (road.points.length) {
+    ctx.beginPath();
+    road.points.forEach((q, i) => (i ? ctx.lineTo(X(q.u), Y(q.v)) : ctx.moveTo(X(q.u), Y(q.v))));
+    ctx.lineWidth = Math.max(2.4, 4.6 * scale);
+    ctx.strokeStyle = 'rgba(178,146,104,0.5)';
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(196,206,204,0.62)';
+  ctx.beginPath();
+  for (const b of nav.solids) {
+    if (b.h < 0.6 || b.gone || b.exact || b.veil || b.bush || b.low > 1.7 || Math.abs(b.u - p.u) - b.hw - b.hd > PLATE_REACH || Math.abs(b.v - p.v) - b.hw - b.hd > PLATE_REACH) continue;
+    for (let i = 0; i < 4; i++) {
+      const x = i === 0 || i === 3 ? -b.hw : b.hw;
+      const z = i < 2 ? -b.hd : b.hd;
+      const u = b.u + x * b.c + z * b.s;
+      const v = b.v - x * b.s + z * b.c;
+      if (i) ctx.lineTo(X(u), Y(v));
+      else ctx.moveTo(X(u), Y(v));
+    }
+    ctx.closePath();
+  }
+  ctx.fill();
+  return p;
+}
+
 function drawMap(canvas) {
   const size = canvas.mapSize;
   if (!size) return;
@@ -554,7 +699,7 @@ function drawMap(canvas) {
   const X = (u, v) => half - ((u - me.u) * cos - (v - me.v) * sin) * k;
   const Y = (u, v) => half - ((u - me.u) * sin + (v - me.v) * cos) * k;
   const goal = me.air && drop.stage ? { u: drop.tu, v: drop.tv, radius: RING } : sectorNow();
-  if (!field.over && !field.task?.flags) {
+  if (!field.over && !field.task?.flags && !field.task?.sites) {
     ctx.beginPath();
     ctx.arc(X(goal.u, goal.v), Y(goal.u, goal.v), goal.radius * k, 0, TAU);
     ctx.fillStyle = 'rgba(255,205,96,0.16)';
@@ -563,35 +708,13 @@ function drawMap(canvas) {
     ctx.strokeStyle = 'rgba(255,211,107,0.85)';
     ctx.stroke();
   }
-  const reach = MAP_REACH * 1.05;
-  if (road.points.length) {
-    ctx.beginPath();
-    let drawn = false;
-    for (const q of road.points) {
-      const close = Math.abs(q.u - me.u) < reach + 4 && Math.abs(q.v - me.v) < reach + 4;
-      if (close && drawn) ctx.lineTo(X(q.u, q.v), Y(q.u, q.v));
-      else if (close) ctx.moveTo(X(q.u, q.v), Y(q.u, q.v));
-      drawn = close;
-    }
-    ctx.lineWidth = Math.max(2.4, 4.6 * k);
-    ctx.strokeStyle = 'rgba(178,146,104,0.5)';
-    ctx.stroke();
-  }
-  ctx.fillStyle = 'rgba(196,206,204,0.62)';
-  ctx.beginPath();
-  for (const b of nav.solids) {
-    if (b.h < 0.6 || b.gone || b.exact || b.veil || b.bush || b.low > 1.7 || Math.abs(b.u - me.u) - b.hw - b.hd > reach || Math.abs(b.v - me.v) - b.hw - b.hd > reach) continue;
-    for (let i = 0; i < 4; i++) {
-      const x = i === 0 || i === 3 ? -b.hw : b.hw;
-      const z = i < 2 ? -b.hd : b.hd;
-      const u = b.u + x * b.c + z * b.s;
-      const v = b.v - x * b.s + z * b.c;
-      if (i) ctx.lineTo(X(u, v), Y(u, v));
-      else ctx.moveTo(X(u, v), Y(u, v));
-    }
-    ctx.closePath();
-  }
-  ctx.fill();
+  const plate = mapPlate(k * dpr);
+  const du = plate.u - PLATE_REACH - me.u;
+  const dv = plate.v - PLATE_REACH - me.v;
+  ctx.save();
+  ctx.transform((-cos * k) / plate.scale, (-sin * k) / plate.scale, (sin * k) / plate.scale, (-cos * k) / plate.scale, half + k * (sin * dv - cos * du), half - k * (sin * du + cos * dv));
+  ctx.drawImage(plate.canvas, 0, 0);
+  ctx.restore();
   const tank = field.tank;
   if (tank && !tank.dead) {
     const x = X(tank.u, tank.v);
@@ -655,6 +778,20 @@ function drawMap(canvas) {
     ctx.fillStyle = '#8fd0ff';
     ctx.fill();
   }
+  for (const c of supply.list) {
+    if (c.looted) continue;
+    let x = X(c.u, c.v) - half;
+    let y = Y(c.u, c.v) - half;
+    const off = Math.hypot(x, y);
+    const pull = off > half - 8 ? (half - 8) / off : 1;
+    x = half + x * pull;
+    y = half + y * pull;
+    ctx.fillStyle = TIERS.gold.tone;
+    ctx.fillRect(x - 4, y - 4, 8, 8);
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#1a1406';
+    ctx.strokeRect(x - 4, y - 4, 8, 8);
+  }
   for (const s of field.soldiers) {
     if (!s.alive || s === me || s.inside) continue;
     const foe = s.team !== me.team;
@@ -666,6 +803,40 @@ function drawMap(canvas) {
     ctx.arc(x, y, foe ? 3.4 : 2.8, 0, TAU);
     ctx.fillStyle = foe ? FOE : FRIEND;
     ctx.fill();
+  }
+  field.task?.sites?.forEach((q) => {
+    let x = X(q.u, q.v) - half;
+    let y = Y(q.u, q.v) - half;
+    const off = Math.hypot(x, y);
+    const pull = off > half - 12 ? (half - 12) / off : 1;
+    x = half + x * pull;
+    y = half + y * pull;
+    ctx.beginPath();
+    ctx.arc(x, y, 8, 0, TAU);
+    ctx.fillStyle = 'rgba(9,13,18,0.75)';
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = AMBER;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(q.letter, x, y + 0.5);
+  });
+  const bomb = field.task?.bomb;
+  if (bomb && bomb.by !== me && (bomb.state === 'planted' || (field.attacker === 0 && bomb.state !== 'gone'))) {
+    let x = X(bomb.u, bomb.v) - half;
+    let y = Y(bomb.u, bomb.v) - half;
+    const off = Math.hypot(x, y);
+    const pull = off > half - 8 ? (half - 8) / off : 1;
+    x = half + x * pull;
+    y = half + y * pull;
+    ctx.fillStyle = bomb.state === 'planted' ? FOE : AMBER;
+    ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#ffffff';
+    ctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
   }
   field.task?.flags?.forEach((f, i) => {
     let x = X(f.u, f.v) - half;
@@ -699,7 +870,7 @@ function drawMap(canvas) {
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = 'rgba(255,255,255,0.45)';
   ctx.stroke();
-  if (!field.over && !field.task?.flags) {
+  if (!field.over && !field.task?.flags && !field.task?.sites) {
     const du = X(goal.u, goal.v) - half;
     const dv = Y(goal.u, goal.v) - half;
     const d = Math.hypot(du, dv);
@@ -721,6 +892,10 @@ export function syncInfantryHud(camera, size, dt) {
   syncSector(hud);
   syncGoal(hud, camera, size);
   syncFlags(hud, camera, size);
+  syncSites(hud, camera, size);
+  syncShop();
+  syncScan(hud, camera, size);
+  syncSupply(hud, camera, size);
   syncTags(hud, camera, size);
   syncMates(hud, camera, size);
   spotFoes();

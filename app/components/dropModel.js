@@ -80,7 +80,7 @@ function foil(b, { x0, x1, z0, z1, y0, y1, chord0, chord1, thick, hex }) {
   b.poly(side > 0 ? c.slice().reverse() : c, hex, METAL, 0.9);
 }
 
-function planeShape() {
+export function planeShape() {
   const b = builder();
   hull(b, 0, true);
   hull(b, 0.09, false);
@@ -141,7 +141,7 @@ function propShape() {
   return finish(b.parts());
 }
 
-function canopyShape() {
+export function canopyShape() {
   const b = builder();
   const cells = 9;
   const deep = 2.7;

@@ -17,7 +17,9 @@ import { battle, otherSide } from './infantryMaps.js';
 import { nav } from './infantryNav.js';
 import { breakProp, burnProp, debris, fell, markTree, squash, updateNature, wear } from './infantryNature.js';
 import { backInAction, kit } from './infantryPlayer.js';
+import { renewField } from './infantryRenew.js';
 import { SITE } from './infantrySite.js';
+import { addSupply } from './infantrySupply.js';
 import { createTask } from './infantryTasks.js';
 import { battleKey, closeBattle, openBattle, say } from './netClient.js';
 import { cm, mm, net } from './netState.js';
@@ -117,6 +119,10 @@ const HISTORY = {
     if (until > field.time) addTag(who, u, y, v, until, men);
   },
   untag: ([who]) => dropTag(who),
+  renew: () => renewField(),
+  supply([id, u, v, y, at, items]) {
+    addSupply(id, u, v, y, at, items);
+  },
   smoke([id, u, y, v, at, until]) {
     addSmoke(id, u, y, v, at, until);
   },
@@ -252,6 +258,7 @@ const EVENTS = {
   },
   name([id, name]) {
     field.soldiers[id].human = name;
+    field.soldiers[id].downs = 0;
   },
   worn: ([i, left]) => wear(nav.props[i], left),
   ...HISTORY,
@@ -300,6 +307,7 @@ function enter(w) {
   for (const name of ['debris', 'puffs', 'cracks', 'thuds', 'fell', 'shatter']) field.fx[name].length = 0;
   for (const s of field.soldiers) s.human = '';
   for (const [id, name] of w.names) field.soldiers[id].human = name;
+  for (const s of field.soldiers) s.downs = w.downs[s.id] || 0;
   setState(w.state);
   field.notice.text = battle.mission.order;
   field.notice.at = field.time;

@@ -2,12 +2,14 @@ import { ARENA_PROPS } from './arenaModel.js';
 import { FIELD_PROPS } from './fieldModels.js';
 import { HOUSE_PROPS } from './houseModels.js';
 import { planArena } from './infantryArena.js';
+import { planYard } from './infantryYard.js';
 import { carveTrenches, clearDig, depthAt, finishDig, levelPad, paintAt, paintBox, paintLine, sealGround, shellHole } from './infantryDig.js';
 import { battle, FIELD, WOODS } from './infantryMaps.js';
 import { clearRoad, onRoad, paintRoad, planRoad, roadDistance } from './infantryRoad.js';
 import { SITE, toWorld } from './infantrySite.js';
 import { terrainHeight } from './terrain.js';
 import { TOWN_PROPS } from './townModel.js';
+import { YARD_PROPS } from './yardModel.js';
 
 const PROPS = {
   sandbags: { w: 3.3, d: 0.95, h: 1.12, cover: 'low' },
@@ -32,6 +34,7 @@ const PROPS = {
   ...TOWN_PROPS,
   ...HOUSE_PROPS,
   ...ARENA_PROPS,
+  ...YARD_PROPS,
 };
 
 const SOLIDS = {
@@ -54,7 +57,7 @@ const SOLIDS = {
   antenna: [[0, 0, 2.6, 2.6, 40]],
   generator: [[0, 0, 12.4, 5.8, 3]],
 };
-for (const [type, def] of Object.entries({ ...FIELD_PROPS, ...TOWN_PROPS, ...HOUSE_PROPS, ...ARENA_PROPS })) SOLIDS[type] = def.solids;
+for (const [type, def] of Object.entries({ ...FIELD_PROPS, ...TOWN_PROPS, ...HOUSE_PROPS, ...ARENA_PROPS, ...YARD_PROPS })) SOLIDS[type] = def.solids;
 
 const KITS = {
   camp: [['truck', -38, 12, 0.5], ['truck', 34, 8, -0.35], ['jeep', -18, 14, 1.2], ['tent', -28, -12, 0.3], ['tent', 30, -10, -0.4], ['crates', 10, 12, 0.4], ['crates', -10, -11, 0.1]],
@@ -99,8 +102,31 @@ function addSolids(list, type, u, v, r, prop) {
   }
 }
 
+const TILE = 8;
+const SPREAD = 5;
+const maps = new WeakMap();
+const tileOf = (u, v) => Math.floor(u / TILE) * 4096 + Math.floor(v / TILE);
+
+function nearby(solids, u, v) {
+  let map = maps.get(solids);
+  if (!map) maps.set(solids, (map = { n: 0, tiles: new Map() }));
+  for (; map.n < solids.length; map.n++) {
+    const b = solids[map.n];
+    const eu = Math.abs(b.c) * b.hw + Math.abs(b.s) * b.hd + SPREAD;
+    const ev = Math.abs(b.s) * b.hw + Math.abs(b.c) * b.hd + SPREAD;
+    for (let j = Math.floor((b.v - ev) / TILE); j <= Math.floor((b.v + ev) / TILE); j++) {
+      for (let i = Math.floor((b.u - eu) / TILE); i <= Math.floor((b.u + eu) / TILE); i++) {
+        const key = i * 4096 + j;
+        if (map.tiles.has(key)) map.tiles.get(key).push(b);
+        else map.tiles.set(key, [b]);
+      }
+    }
+  }
+  return map.tiles.get(tileOf(u, v)) || [];
+}
+
 function clearOf(solids, u, v, reach) {
-  for (const b of solids) {
+  for (const b of reach > SPREAD ? solids : nearby(solids, u, v)) {
     const du = u - b.u;
     const dv = v - b.v;
     if (Math.abs(du) > 14 + reach || Math.abs(dv) > 14 + reach) continue;
@@ -280,7 +306,7 @@ class Planner {
     addSolids(this.solids, type, u, v, a, prop);
     if (SITS.has(type) || PROPS[type].h > 3.4) {
       const { w, d } = PROPS[type];
-      levelPad(u, v, w / 2 + 0.3, d / 2 + 0.3, a, battle.map.type === 'forest' ? 3.4 : 2.2, naturalAt(u, v), naturalAt);
+      levelPad(u, v, w / 2 + 0.3, d / 2 + 0.3, a, battle.map.type === 'forest' ? 3.4 : 2.2, this.level ?? naturalAt(u, v), naturalAt);
     }
     return prop;
   }
@@ -663,8 +689,7 @@ function coverSpots(p, r, trees) {
 function park(p, r) {
   const { chain, mission } = battle;
   const last = chain.length - 2;
-  const escort = mission.id === 'escort';
-  const at = escort || mission.id === 'survive' ? 1 : mission.id === 'defend' ? Math.max(1, last - 1) : Math.min(3, last);
+  const at = mission.id === 'survive' ? 1 : mission.id === 'defend' ? Math.max(1, last - 1) : Math.min(3, last);
   const a = chain[at - 1];
   const b = chain[at];
   const l = Math.hypot(b.u - a.u, b.v - a.v);
@@ -672,8 +697,8 @@ function park(p, r) {
   const sv = (b.v - a.v) / l;
   const best = { u: a.u + su * 20, v: a.v + sv * 20, yaw: Math.atan2(su, sv), room: 0 };
   for (let k = 0; k < 160; k++) {
-    const along = escort ? r(8, 22 + k * 0.1) : r(0.12, 0.62) * l;
-    const side = (k % 2 ? 1 : -1) * (escort ? r(0, 6 + k * 0.1) : r(9, 26 + k * 0.2));
+    const along = r(0.12, 0.62) * l;
+    const side = (k % 2 ? 1 : -1) * r(9, 26 + k * 0.2);
     const u = a.u + su * along - sv * side;
     const v = a.v + sv * along + su * side;
     if (!p.inside(u, v) || !clearOf(p.solids, u, v, 4.6)) continue;
@@ -695,7 +720,8 @@ export function planGround() {
   SITE.y = naturalAt(0, 0);
   const p = new Planner(r);
   const { type } = battle.map;
-  if (battle.map.arena) planArena(p);
+  if (battle.map.yard) planYard(p, naturalAt);
+  else if (battle.map.arena) planArena(p);
   else if (type === 'trench') planTrenches(p);
   else if (type === 'town') planTown(p);
   else planForest(p);

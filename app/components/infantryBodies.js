@@ -2,6 +2,7 @@ import { heroOf } from './heroTones.js';
 import { field, rand } from './infantry.js';
 import { emptied, newGun } from './infantryLoot.js';
 import { nav } from './infantryNav.js';
+import { supply } from './infantrySupply.js';
 import { cm, mm, tell } from './netState.js';
 
 export const BODIES = 18;
@@ -58,4 +59,4 @@ export function updateBodies() {
 }
 
 export const sunk = (b) => Math.max(0, field.time - (b.until - SINK)) * 0.4;
-export const containerOf = (id) => (id < 0 ? bodies.list.find((b) => b.id === id) : nav.props[id]) || null;
+export const containerOf = (id) => (id < 0 ? bodies.list.find((b) => b.id === id) || supply.list.find((c) => c.id === id) : nav.props[id]) || null;

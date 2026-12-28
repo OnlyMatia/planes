@@ -67,10 +67,11 @@ function GroundOptions({ task, online }) {
 
 export function ModeDetails({ mode }) {
   const saved = useSetting('task');
+  const room = useSetting('room');
   const online = useSetting('online');
   const task = MISSIONS[saved] ? saved : 'random';
   const ground = mode === 'ground';
-  const text = !ground ? MODE_INFO[mode].text : online ? 'Everyone plays in one battle. The server picks it.' : task === 'random' ? MODE_INFO.ground.text : MISSIONS[task].order;
+  const text = !ground ? MODE_INFO[mode].text : online ? (MISSIONS[room] || MISSIONS.bomb).order : task === 'random' ? MODE_INFO.ground.text : MISSIONS[task].order;
   return (
     <>
       {ground && <GroundOptions task={task} online={online} />}

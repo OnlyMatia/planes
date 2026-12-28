@@ -122,6 +122,7 @@ function choose(u, v, reach, want, count) {
 function plan() {
   const { id } = battle.mission;
   duty.sides = [[], []];
+  if (id === 'bomb') return;
   if (id === 'ctf') {
     [battle.home, battle.far].forEach((home, team) => {
       duty.sides[team] = choose(home.u, home.v, 52, team === 0 ? Math.PI : 0, 2);

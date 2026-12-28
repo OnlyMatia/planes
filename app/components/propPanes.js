@@ -74,7 +74,13 @@ export class Panes {
       local.setPosition((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2);
       this.mesh.setMatrixAt(i, matrix.fromArray(p.body.m).multiply(local));
     });
+    this.first = this.mesh.instanceMatrix.array.slice();
     group.add(this.mesh);
+  }
+
+  renew() {
+    this.mesh.instanceMatrix.array.set(this.first);
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 
   show(p) {

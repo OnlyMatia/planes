@@ -17,7 +17,8 @@ export function placeMeds() {
   meds.length = 0;
   const spots = [];
   const { edge } = battle;
-  if (edge) for (let i = 0; i < MEDS; i++) spots.push({ u: 0, v: 0, su: edge.u - 6, sv: edge.v - 12 });
+  const most = battle.map.yard ? 4 : MEDS;
+  if (edge) for (let i = 0; i < most; i++) spots.push({ u: 0, v: 0, su: edge.u - 6, sv: edge.v - 12 });
   else {
     for (const z of battle.zones) for (let i = 0; i < 3; i++) spots.push({ u: z.u, v: z.v, su: z.radius, sv: z.radius });
     while (spots.length < MEDS) spots.push({ u: 0, v: 0, su: 95, sv: FIELD.v1 - 40 });

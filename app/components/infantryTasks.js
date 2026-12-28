@@ -1,3 +1,4 @@
+import { bombTask } from './bombTask.js';
 import { LANES } from './infantryArena.js';
 import { clamp, clearSpot, field, finish, notice, rand, reward, sectorNow, shuffle, startPush, zoneCount } from './infantry.js';
 import { blast } from './infantryFight.js';
@@ -8,39 +9,6 @@ import { cm } from './netState.js';
 import { playFuse } from './sfxInfantry.js';
 
 const alive = (team) => field.soldiers.reduce((n, s) => n + (s.alive && s.team === team ? 1 : 0), 0);
-
-function escort() {
-  const spot = { u: 0, v: 0, radius: 24 };
-  return {
-    focus() {
-      const tank = field.tank;
-      if (!tank) return null;
-      const zone = sectorNow();
-      const l = Math.hypot(zone.u - tank.u, zone.v - tank.v) || 1;
-      const ahead = Math.min(l, 11);
-      spot.u = tank.u + ((zone.u - tank.u) / l) * ahead;
-      spot.v = tank.v + ((zone.v - tank.v) / l) * ahead;
-      return spot;
-    },
-    step() {
-      const tank = field.tank;
-      if (!tank) return true;
-      field.progress = clamp(1 - tank.leftToGo() / Math.max(1, tank.leg), 0, 1);
-      if (tank.arrived) {
-        tank.arrived = false;
-        startPush();
-      }
-      return true;
-    },
-    state() {
-      const tank = field.tank;
-      if (!tank) return '';
-      if (field.attacker === 1) return tank.broken ? 'The enemy tank is broken. Keep them away from it' : tank.moving ? 'The enemy tank is rolling. Stop it!' : 'The enemy tank stands still';
-      if (tank.broken) return `Tank is broken. Stay close to repair it: ${Math.round(tank.repair * 100)}%`;
-      return tank.moving ? 'The tank is rolling' : 'Stay near the tank to move it';
-    },
-  };
-}
 
 const WAVES = 8;
 const REST = 14;
@@ -466,7 +434,7 @@ function ctf() {
   return task;
 }
 
-const MAKERS = { escort, survive, hunt, raid, ctf };
+const MAKERS = { bomb: bombTask, survive, hunt, raid, ctf };
 
 export function createTask() {
   return MAKERS[battle.mission.id]?.() || null;

@@ -19,6 +19,55 @@ export const TERRAIN_QUALITY = {
   high: { finest: 0.25, levels: 10, relief: 13, range: 420, reflect: 12, crags: true, blend: true, anisotropy: 8, shadow: 1024, strips: 48 },
 };
 
+const SECTORS = 24;
+const SLICE = (Math.PI * 2) / SECTORS;
+const MARGIN = 0.24;
+const ray = new THREE.Vector3();
+const nose = new THREE.Vector3();
+
+function sliced(ring) {
+  const pos = ring.attributes.position;
+  const src = ring.index.array;
+  const bins = Array.from({ length: SECTORS }, () => []);
+  for (let i = 0; i < src.length; i += 3) {
+    let x = 0;
+    let y = 0;
+    for (let k = 0; k < 3; k++) {
+      x += pos.getX(src[i + k]);
+      y -= pos.getY(src[i + k]);
+    }
+    const a = (Math.atan2(y, x) + Math.PI * 2) % (Math.PI * 2);
+    bins[Math.min(SECTORS - 1, Math.floor(a / SLICE))].push(src[i], src[i + 1], src[i + 2]);
+  }
+  const starts = [0];
+  for (const list of [...bins, ...bins]) starts.push(starts[starts.length - 1] + list.length);
+  ring.setIndex([...bins, ...bins].flat());
+  ring.userData.starts = starts;
+  ring.setDrawRange(0, starts[SECTORS]);
+}
+
+function facing(camera) {
+  const { elements: e } = camera.matrixWorld;
+  const p = camera.projectionMatrix.elements;
+  const tx = 1 / p[0];
+  const ty = 1 / p[5];
+  nose.set(-e[8], -e[9], -e[10]);
+  for (const way of [1, -1]) {
+    const depth = nose.y * way;
+    if (depth > 0.02 && Math.abs(e[1]) / depth < tx * 1.25 && Math.abs(e[5]) / depth < ty * 1.25) return null;
+  }
+  const middle = Math.atan2(nose.z, nose.x);
+  let most = 0;
+  for (const sx of [-1, 0, 1]) {
+    for (const sy of [-1, 0, 1]) {
+      ray.set(nose.x + e[0] * sx * tx + e[4] * sy * ty, 0, nose.z + e[2] * sx * tx + e[6] * sy * ty);
+      const d = Math.atan2(ray.z, ray.x) - middle;
+      most = Math.max(most, Math.abs(d - Math.round(d / (Math.PI * 2)) * Math.PI * 2));
+    }
+  }
+  return [middle, most + MARGIN];
+}
+
 function ringGeometry(full) {
   const hole = GRID / 4 - 3;
   const pos = full.attributes.position;
@@ -79,6 +128,7 @@ export class TerrainMesh {
     this.group = new THREE.Group();
     const full = new THREE.PlaneGeometry(GRID, GRID, GRID, GRID);
     const ring = ringGeometry(full);
+    sliced(ring);
     this.geometries = [full, ring];
     const defines = { RELIEF_STEPS: relief ? quality.relief : 0, RELIEF_RANGE: quality.range.toFixed(1), REFLECT_STEPS: quality.reflect };
     if (quality.crags) defines.CRAGS = 1;
@@ -124,7 +174,24 @@ export class TerrainMesh {
     });
   }
 
+  aim(camera) {
+    const ring = this.geometries[1];
+    const { starts } = ring.userData;
+    camera.updateMatrixWorld();
+    const view = facing(camera);
+    if (!view || view[1] * 2 > Math.PI * 2 - SLICE * 2) {
+      ring.setDrawRange(0, starts[SECTORS]);
+      return;
+    }
+    const turn = Math.PI * 2;
+    const from = (((view[0] - view[1]) % turn) + turn) % turn;
+    const first = Math.floor(from / SLICE);
+    const count = Math.min(SECTORS, Math.ceil((from - first * SLICE + view[1] * 2) / SLICE));
+    ring.setDrawRange(starts[first], starts[first + count] - starts[first]);
+  }
+
   update(camera, pixels) {
+    this.aim(camera);
     this.closeUp(digUniforms.digOn.value > 0.5);
     const first = this.near ? 0 : this.extra;
     this.shared.pixelAngle.value = 2 / (camera.projectionMatrix.elements[5] * Math.max(pixels, 1));

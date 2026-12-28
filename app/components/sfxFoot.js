@@ -19,19 +19,23 @@ function shot(rate, seed, { seconds = 0.7, crack = 1, body = 1, deep = 70, tail 
   return finish(out, rate, { peak: 0.95, fadeOut: seconds * 0.4, bottom: 34 });
 }
 
-function hushed(rate, seed, { deep = 120, low = 1500, seconds = 0.26 }) {
+function hushed(rate, seed, { deep = 128, low = 1900, seconds = 0.3, tube = 610, bolt = 0.056 }) {
   const n = Math.floor(seconds * rate);
   const r = rng(seed);
-  const puff = sweep(noiseInto(n, r), rate, (t) => 320 + low * Math.exp(-t / 0.02), { q: 0.7 });
+  const puff = sweep(noiseInto(n, r), rate, (t) => 420 + low * Math.exp(-t / 0.024), { q: 0.8 });
   const out = new Float32Array(n);
   let phase = 0;
+  let hum = 0;
   for (let i = 0; i < n; i++) {
     const t = i / rate;
-    phase += (TAU * (deep + deep * Math.exp(-t / 0.01))) / rate;
-    out[i] = puff[i] * (1.5 * Math.exp(-t / 0.02) + 0.35 * Math.exp(-t / 0.07)) * Math.min(1, t / 0.0012) + Math.sin(phase) * Math.exp(-t / 0.022) * 0.5;
+    phase += (TAU * (deep * 0.82 + deep * 0.9 * Math.exp(-t / 0.012))) / rate;
+    hum += (TAU * tube * (1 + 0.12 * Math.exp(-t / 0.02))) / rate;
+    const start = Math.min(1, t / 0.0009);
+    out[i] = start * (puff[i] * (1.35 * Math.exp(-t / 0.026) + 0.3 * Math.exp(-t / 0.085)) + Math.sin(phase) * Math.exp(-t / 0.034) * 0.72 + Math.sin(hum) * Math.exp(-t / 0.03) * 0.13);
   }
-  ring(out, rate, 0.03, plate(r, 1300, 4200, 6, 0.004, 0.012), 0.12);
-  return finish(out, rate, { peak: 0.8, fadeOut: seconds * 0.4, bottom: 60 });
+  ring(out, rate, 0.004, plate(r, 1500, 3400, 5, 0.005, 0.014), 0.09);
+  ring(out, rate, bolt, plate(r, 1900, 4600, 6, 0.006, 0.018), 0.13);
+  return finish(out, rate, { peak: 0.85, fadeOut: seconds * 0.35, bottom: 60 });
 }
 
 function flames(rate, seed) {
@@ -157,7 +161,7 @@ export const FOOT_RECIPES = {
   shotHeavy1: [48000, (rate) => shot(rate, 619, { body: 1.3, deep: 59, bright: 5300, tail: 0.14 })],
   shotSniper: [48000, (rate) => shot(rate, 631, { seconds: 2, crack: 1.4, body: 1.9, deep: 47, bright: 8200, tail: 0.34, gear: 0.03 })],
   shotHush0: [32000, (rate) => hushed(rate, 647, {})],
-  shotHush1: [32000, (rate) => hushed(rate, 649, { deep: 104, low: 1200, seconds: 0.34 })],
+  shotHush1: [32000, (rate) => hushed(rate, 649, { deep: 98, low: 1500, seconds: 0.42, tube: 430, bolt: 0.12 })],
   flames0: [24000, (rate) => flames(rate, 655)],
   flames1: [24000, (rate) => flames(rate, 657)],
   shotFar0: [16000, (rate) => far(rate, 641)],

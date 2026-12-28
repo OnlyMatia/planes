@@ -101,12 +101,6 @@ export class Tank {
     this.block = null;
     this.jams = [];
     this.side = 0;
-    this.guide = battle.mission.id === 'escort';
-    this.moving = false;
-    this.arrived = false;
-    this.broken = false;
-    this.repair = 0;
-    this.leg = 1;
     this.skin = null;
     this.pose = new THREE.Matrix4();
     this.back = new THREE.Matrix4();
@@ -384,16 +378,16 @@ export class Tank {
   }
 
   active() {
-    return !this.dead && (this.guide || !!this.seats[0].who || !!this.seats[1].who || !!this.seats[2].who);
+    return !this.dead && (!!this.seats[0].who || !!this.seats[1].who || !!this.seats[2].who);
   }
 
   enter(s, place) {
-    if (this.dead || !s.alive || (this.guide && (place.id === 'driver' || s.team !== this.side)) || this.held(s.team)) return false;
+    if (this.dead || !s.alive || this.held(s.team)) return false;
     if (follows()) {
       ask('seat', this.seats.indexOf(place));
       return false;
     }
-    if (!this.guide && !this.crew()) this.side = s.team;
+    if (!this.crew()) this.side = s.team;
     const guest = place.who;
     leaveSeat(s);
     if (guest && guest !== s) {
@@ -451,7 +445,7 @@ export class Tank {
     this.musterAt = field.time + 2.5;
     const player = this.seats.some((q) => q.who?.player);
     for (const q of this.seats) {
-      if (q.who || (this.guide && q.id === 'driver') || field.soldiers.some((s) => s.board === q && s.alive)) continue;
+      if (q.who || field.soldiers.some((s) => s.board === q && s.alive)) continue;
       if (!player && q.id === 'rider') continue;
       let best = q.id === 'rider' ? 45 : 400;
       let found = null;
@@ -608,8 +602,7 @@ export class Tank {
         if (t > this.burst && Math.abs(gap(yaw, this.mgYaw)) < 0.05 && this.rattle(mg.who, 15, 0.022) && Math.random() < 0.09) this.burst = t + rand(0.7, 1.6);
       } else this.mgYaw = toward(this.mgYaw, this.yaw + Math.sin(t * 0.5) * 0.7, 0.8 * dt);
     }
-    if (this.guide) this.guideAlong(dt);
-    else if (driver.who && !driver.who.player) this.autopilot(dt);
+    if (driver.who && !driver.who.player) this.autopilot(dt);
     else if (!driver.who) this.drive(dt, 0, 0);
     else if (net.role === 'server') this.drive(dt, driver.who.gas || 0, driver.who.steer || 0);
     if (net.role === 'server' && gunner.who?.player) this.turn(dt, gunner.who.aimYaw ?? this.turret, gunner.who.aimPitch ?? this.gun);
@@ -617,57 +610,6 @@ export class Tank {
       this.mgYaw = mg.who.aimYaw ?? this.mgYaw;
       this.mgPitch = mg.who.aimPitch ?? this.mgPitch;
     }
-  }
-
-  leftToGo() {
-    let left = 0;
-    let u = this.u;
-    let v = this.v;
-    for (let i = this.step; i < this.path.length; i += 2) {
-      left += Math.hypot(this.path[i] - u, this.path[i + 1] - v);
-      u = this.path[i];
-      v = this.path[i + 1];
-    }
-    return left;
-  }
-
-  guideAlong(dt) {
-    let friends = 0;
-    let foes = 0;
-    for (const s of field.soldiers) {
-      if (!s.alive || s.down || s.post) continue;
-      const d = Math.hypot(s.u - this.u, s.v - this.v);
-      if (s.team === this.side && (d < 24 || s.seat)) friends += s.player ? 2 : 1;
-      if (s.team !== this.side && d < 11) foes += 1;
-    }
-    if (this.broken) {
-      this.moving = false;
-      this.repair = clamp(this.repair + (friends > 0 && foes === 0 ? dt * (friends > 1 ? 0.13 : 0.08) : 0), 0, 1);
-      this.drive(dt, 0, 0);
-      if (this.repair >= 1) {
-        this.broken = false;
-        this.hp = TANK.hp * 0.75;
-        notice('The tank is ready again', 'The enemy tank is ready again');
-      }
-      return;
-    }
-    const goal = sectorNow();
-    if (this.goal !== goal) {
-      this.routeAt = 0;
-      findPath(this.u, this.v, goal.u, goal.v, this.path, 0, nav.heavy);
-      this.step = 0;
-      this.leg = this.leftToGo();
-    }
-    this.moving = friends > 1 && foes === 0;
-    if (Math.hypot(goal.u - this.u, goal.v - this.v) < goal.radius * 0.68 || (this.path.length && this.step >= this.path.length)) {
-      if (this.goal === goal) this.arrived = true;
-      this.drive(dt, 0, 0);
-      this.goal = goal;
-      return;
-    }
-    if (this.moving) this.autopilot(dt, 0.29);
-    else this.drive(dt, 0, 0);
-    this.goal = goal;
   }
 
   autopilot(dt, pace = 0.72) {
@@ -771,12 +713,7 @@ export class Tank {
     this.bump(1);
     this.rock += rand(-0.06, 0.06);
     if (this.hp > 0) return;
-    if (this.guide) {
-      this.hp = 0;
-      if (!this.broken) notice('The tank is broken. Stay close to repair it', 'The enemy tank is broken. Keep them away!');
-      this.broken = true;
-      this.repair = 0;
-    } else this.wreck(by);
+    this.wreck(by);
   }
 
   wreck() {
@@ -825,10 +762,7 @@ export class Tank {
       this.hot = !!(b.flags & 32);
     }
     this.hp = b.hp;
-    this.repair = b.repair;
     this.dead = !!(b.flags & 1);
-    this.broken = !!(b.flags & 2);
-    this.moving = !!(b.flags & 4);
     this.used = !!(b.flags & 8);
     this.side = ((b.flags & 16) >> 4) ^ net.side;
     this.seats.forEach((q, i) => {
@@ -878,7 +812,7 @@ export class Tank {
     if (this.hot && this.heat < 0.12) this.hot = false;
     if (this.dead) return;
     if (field.time - this.lastHurt > 9 && this.hp < TANK.hp * 0.6 && this.used) this.hp += 22 * dt;
-    if (this.crew() || this.guide) this.bots(dt);
+    if (this.crew()) this.bots(dt);
     else if (Math.abs(this.speed) + Math.abs(this.spin) > 0.01) this.drive(dt, 0, 0);
     this.hold();
     this.muster();
@@ -928,14 +862,13 @@ export function parkTank() {
 
 export function firstSeat(tank) {
   const [driver, gunner] = tank.seats;
-  if (tank.guide) return gunner;
   return !driver.who ? driver : !gunner.who ? gunner : driver;
 }
 
 export function tankNear(me) {
   const tank = field.tank;
   if (!tank || tank.dead || me.seat || !me.alive) return null;
-  if (tank.held(me.team) || (tank.guide && me.team !== tank.side)) return null;
+  if (tank.held(me.team)) return null;
   return Math.hypot(tank.u - me.u, tank.v - me.v) < TANK.reach ? tank : null;
 }
 
@@ -959,7 +892,7 @@ export function rideTank(dt, keys, input, press, kit) {
     kit.readyAt = field.time + 0.5;
     return;
   }
-  if (press.slot >= 0 && press.slot < 3 && tank.seats[press.slot] !== place && !(tank.guide && press.slot === 0)) {
+  if (press.slot >= 0 && press.slot < 3 && tank.seats[press.slot] !== place) {
     tank.enter(me, tank.seats[press.slot]);
     return;
   }

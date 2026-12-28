@@ -23,7 +23,7 @@ export const DRAG = 6.4;
 export const SELF = 2.6;
 
 export function canFall(s, head = false) {
-  if (s.knocks >= CHANCES) return false;
+  if (s.knocks >= CHANCES || field.task?.squads) return false;
   if (s.player && s.spare && !s.seat && !field.over) return true;
   if (s.seat || s.post || field.over || (!s.player && (head || Math.random() > KNOCK))) return false;
   const far = s.player ? HELP : BUDDY;

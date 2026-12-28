@@ -34,6 +34,20 @@ function Figure({ label, children }) {
   );
 }
 
+function Board({ list }) {
+  return (
+    <ol className="mb-7 w-full max-w-[24rem]" aria-label="Best soldiers">
+      {list.map((x, i) => (
+        <li key={x.id} className={`flex h-9 items-center gap-3 px-3 text-xl ${x.mine ? 'bg-(--ink) font-bold text-(--haze)' : 'bg-(--ink)/10'} ${i ? 'mt-1' : ''}`}>
+          <span className="w-5 tabular-nums">{i + 1}</span>
+          <span className={`flex-1 truncate ${x.friend ? '' : 'text-(--mark)'}`}>{x.name}</span>
+          <b className="tabular-nums">{x.downs}</b>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export default function ResultScreen({ mode, result, ...actions }) {
   if (result.race) return <RaceResult race={result.race} coins={result.coins} {...actions} />;
   const win = result.outcome === 'win';
@@ -49,6 +63,7 @@ export default function ResultScreen({ mode, result, ...actions }) {
           <Coins amount={result.coins} />
         </Figure>
       </dl>
+      {result.board?.length > 1 && <Board list={result.board} />}
       <ResultActions again="Play again" {...actions} />
     </MenuShell>
   );

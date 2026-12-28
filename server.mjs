@@ -14,6 +14,9 @@ const port = Number(process.env.PORT) || 3000;
 const PATH = '/battle';
 const MAX_TEXT = 4096;
 const MESSAGES = 90;
+const ONLINE = ['bomb', 'ctf', 'attack', 'defend', 'raid', 'hunt'];
+const FIRST = 'bomb';
+const REST = 180000;
 
 let handler = (request, response) => {
   response.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -30,36 +33,80 @@ if (!alone) {
 
 const server = http.createServer((request, response) => handler(request, response));
 const sockets = new Map();
+const rooms = new Map();
 const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_TEXT, perMessageDeflate: false });
 let nextId = 1;
-let worker = null;
+let greeted = false;
 
-function startWorker() {
-  worker = new Worker(new URL('./server/battle.mjs', import.meta.url));
-  worker.on('message', ({ to, text, buffer, ready }) => {
-    if (ready) console.log('  Battle server is ready');
-    if (!to) return;
-    for (const id of to) {
-      const socket = sockets.get(id);
-      if (!socket || socket.readyState !== 1 || (buffer && socket.bufferedAmount > 65536)) continue;
-      socket.send(text ?? buffer);
-    }
-  });
-  worker.on('error', (error) => console.error(error));
-  worker.on('exit', () => {
-    for (const socket of sockets.values()) socket.close(1012);
-    setTimeout(startWorker, 1000);
-  });
+const counts = () => Object.fromEntries([...rooms].map(([task, room]) => [task, room.playing]));
+
+function announce() {
+  const text = JSON.stringify(['rooms', counts()]);
+  for (const socket of sockets.values()) if (socket.readyState === 1) socket.send(text);
+}
+
+function openRoom(task) {
+  const room = { task, worker: null, people: new Set(), playing: 0, emptyAt: Date.now() };
+  const start = () => {
+    room.worker = new Worker(new URL('./server/battle.mjs', import.meta.url), { workerData: { task } });
+    room.worker.on('message', ({ to, text, buffer, ready, playing }) => {
+      if (ready && !greeted) {
+        greeted = true;
+        console.log('  Battle server is ready');
+      }
+      if (playing !== undefined && playing !== room.playing) {
+        room.playing = playing;
+        announce();
+      }
+      if (!to) return;
+      for (const id of to) {
+        const socket = sockets.get(id);
+        if (!socket || socket.room !== room || socket.readyState !== 1 || (buffer && socket.bufferedAmount > 65536)) continue;
+        socket.send(text ?? buffer);
+      }
+    });
+    room.worker.on('error', (error) => console.error(error));
+    room.worker.on('exit', () => {
+      if (rooms.get(task) !== room) return;
+      for (const socket of sockets.values()) if (socket.room === room) socket.close(1012);
+      room.playing = 0;
+      setTimeout(() => {
+        if (rooms.get(task) === room) start();
+      }, 1000);
+    });
+  };
+  rooms.set(task, room);
+  start();
+  return room;
+}
+
+function leaveRoom(socket) {
+  const { room, id } = socket;
+  if (!room) return;
+  socket.room = null;
+  room.people.delete(id);
+  room.emptyAt = Date.now();
+  room.worker.postMessage({ id, kind: 'close' });
+}
+
+function enterRoom(socket, task) {
+  if (!ONLINE.includes(task) || socket.room?.task === task) return;
+  leaveRoom(socket);
+  const room = rooms.get(task) || openRoom(task);
+  socket.room = room;
+  room.people.add(socket.id);
+  room.worker.postMessage({ id: socket.id, kind: 'open' });
 }
 
 wss.on('connection', (socket) => {
-  const id = nextId;
-  nextId += 1;
   let count = 0;
   let second = 0;
+  socket.id = nextId;
+  nextId += 1;
   socket.alive = true;
-  sockets.set(id, socket);
-  worker.postMessage({ id, kind: 'open' });
+  socket.room = null;
+  sockets.set(socket.id, socket);
+  socket.send(JSON.stringify(['rooms', counts()]));
   socket.on('pong', () => {
     socket.alive = true;
   });
@@ -71,12 +118,21 @@ wss.on('connection', (socket) => {
     }
     count += 1;
     if (binary || count > MESSAGES) return;
-    worker.postMessage({ id, kind: 'text', text: data.toString() });
+    const text = data.toString();
+    if (text.startsWith('["room"')) {
+      try {
+        enterRoom(socket, JSON.parse(text)[1]);
+      } catch {
+        socket.close(1003);
+      }
+      return;
+    }
+    socket.room?.worker.postMessage({ id: socket.id, kind: 'text', text });
   });
   socket.on('error', () => {});
   socket.on('close', () => {
-    sockets.delete(id);
-    worker.postMessage({ id, kind: 'close' });
+    sockets.delete(socket.id);
+    leaveRoom(socket);
   });
 });
 
@@ -96,9 +152,14 @@ setInterval(() => {
     socket.alive = false;
     socket.ping();
   }
+  for (const [task, room] of rooms) {
+    if (task === FIRST || room.people.size || Date.now() - room.emptyAt < REST) continue;
+    rooms.delete(task);
+    room.worker.terminate();
+  }
 }, 15000);
 
-startWorker();
+openRoom(FIRST);
 server.listen(port, () => {
   const home = Object.values(os.networkInterfaces()).flat().filter((n) => n && n.family === 'IPv4' && !n.internal).map((n) => n.address);
   console.log(`\n  Storm Wings: http://localhost:${port}`);

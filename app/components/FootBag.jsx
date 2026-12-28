@@ -116,7 +116,7 @@ function Panel() {
         {chest && (
           <div className="px-5 pt-3 pb-5" style={{ background: 'rgba(38,28,16,0.9)' }}>
             <div className="mb-2 flex items-baseline justify-between">
-              <b className="text-lg">{chest.type === 'body' ? (/^(Friendly|Enemy)$/.test(chest.name) ? `${chest.name} soldier` : chest.name) : 'Chest'}</b>
+              <b className="text-lg">{chest.type === 'body' ? (/^(Friendly|Enemy)$/.test(chest.name) ? `${chest.name} soldier` : chest.name) : chest.name || 'Chest'}</b>
               <span className="opacity-75">F</span>
             </div>
             <Grid list={chest.items} where="chest" columns={3} search />

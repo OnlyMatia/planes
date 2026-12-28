@@ -1,6 +1,6 @@
 import { bag, closeBag, openBag } from './footBag.js';
 import { game } from './game.js';
-import { canReturn, clamp, eyeOf, field, place, rand, respawn } from './infantry.js';
+import { canReturn, clamp, eyeOf, field, heightOf, place, rand, respawn } from './infantry.js';
 import { digStroke, paintAt } from './infantryDig.js';
 import { bodies } from './infantryBodies.js';
 import { helpUp, layLow } from './infantryDown.js';
@@ -13,6 +13,8 @@ import { BAG_SLOTS, isGun, newGun } from './infantryLoot.js';
 import { castRay, castSight, clearLine, floorAt, holdBank, nav, pushOut, ray } from './infantryNav.js';
 import { debris, hurtProp, stuffOf, woundTree } from './infantryNature.js';
 import { collectMeds, HEALS, START_HEALS, healSelf } from './infantryMeds.js';
+import { buy, countCash, emptyWallet, newRound, wallet } from './roundShop.js';
+import { ready } from './infantrySupply.js';
 import { sendTag } from './infantryTags.js';
 import { firstSeat, rideTank, tankNear } from './infantryTank.js';
 import { ask, cm, mm, net } from './netState.js';
@@ -34,13 +36,14 @@ const stepSpot = { x: 0, y: 0, z: 0 };
 const DOUBLE = 0.4;
 const CLIMB = 3.2;
 const PLANT = 2.6;
+const STILL = { firing: false, zoom: false };
 export const IDLE = 0.355;
 const RAISED = 0.44;
 
 export const kit = {
   gun: 'rifle', at: 0, last: 1, slots: [], bag: [], throws: { ...START_THROWS }, pick: 'grenade', toss: 'grenade', lob: false, ready: 0, radios: 0, revives: 0, selfUp: 0, spot: null, fireAt: 0, held: false, switchAt: -10, readyAt: 0, bloom: 0,
   aim: 0, sprint: 0, air: 0, land: 0, bob: 0, reload: 0, cycle: 0, recoil: 0, fired: false, throwing: 0, tossed: false, throwAt: 0,
-  lookX: 0, lookY: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, deadFor: 0, picked: -10, dry: -10, jumpAt: -10, mantle: null, chest: null, search: 0, powerUntil: -1, supplied: -1, holding: false, swing: 0, struck: false, heals: START_HEALS, healing: 0, healed: -10, arc: { points: [], first: 0 },
+  lookX: 0, lookY: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, deadFor: 0, picked: -10, dry: -10, jumpAt: -10, mantle: null, chest: null, search: 0, powerUntil: -1, supplied: -1, holding: false, swing: 0, struck: false, watch: -1, heals: START_HEALS, healing: 0, healed: -10, arc: { points: [], first: 0 },
 };
 
 export const press = { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false, tag: false };
@@ -53,7 +56,7 @@ export function refill() {
     item.mag = GUNS[item.id].mag;
     item.reserve = Math.max(item.reserve, GUNS[item.id].reserve);
   }
-  kit.throws.grenade = MOST;
+  if (!field.task?.squads) kit.throws.grenade = MOST;
 }
 
 export function fixHands() {
@@ -77,6 +80,7 @@ export function fixHands() {
 }
 
 export function resetKit() {
+  emptyWallet();
   kit.slots = START_SLOTS.map((id) => (id ? newGun(id) : null));
   kit.bag = Array(BAG_SLOTS).fill(null);
   kit.throws = { ...START_THROWS };
@@ -510,7 +514,7 @@ function climbOn(me, dt) {
 function useChest(me, dt) {
   let near = null;
   let best = 2.3;
-  for (const c of nav.chests.concat(bodies.list)) {
+  for (const c of nav.chests.concat(bodies.list, ready())) {
     if (c.dead || (c.type === 'body' && c.looted) || Math.abs((c.solids?.[0]?.y ?? c.y) - me.y) > 1.8) continue;
     const du = c.u - me.u;
     const dv = c.v - me.v;
@@ -520,7 +524,8 @@ function useChest(me, dt) {
       near = c;
     }
   }
-  const plant = !near && field.task?.reach ? field.task.reach(me) : null;
+  const task = field.task?.reach ? field.task.reach(me) : null;
+  const plant = task && (!near || task.first) ? task : null;
   if (plant) near = plant;
   if (kit.search > 0 && near !== kit.chest) kit.search = 0;
   kit.chest = near;
@@ -535,7 +540,7 @@ function useChest(me, dt) {
     kit.reload = 0;
   }
   if (kit.search === 0) return;
-  kit.search += dt / PLANT;
+  kit.search += dt / (near.span || PLANT);
   kit.readyAt = Math.max(kit.readyAt, field.time + 0.15);
   if (kit.search < 1) return;
   kit.search = 0;
@@ -563,6 +568,15 @@ export function backInAction() {
 export function stepPlayer(dt, keys, input, muzzleAt) {
   const me = field.me;
   const t = field.time;
+  const rounds = !!field.task?.squads && field.task.round > 0;
+  if (rounds) {
+    countCash(me);
+    if (me.alive && wallet.round !== field.task.round) {
+      newRound(kit);
+      fixHands();
+      backInAction();
+    }
+  }
   if (field.supplyAt > kit.supplied) {
     kit.supplied = field.supplyAt;
     refill();
@@ -577,6 +591,7 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
     kit.lookX = 0;
     kit.lookY = 0;
     kit.fired = false;
+    if (rounds) watchMate(me);
     input.look.dx = 0;
     input.look.dy = 0;
     clearPress();
@@ -615,6 +630,16 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
   me.yaw += kit.lookX + upY;
   me.pitch = clamp(me.pitch + kit.lookY + upP - settle, -1.45, 1.45);
 
+  const still = rounds && field.task.frozen();
+  if (still) {
+    if (press.slot >= 0) {
+      const at = buy(kit, press.slot);
+      if (at >= 0) swap(at);
+    }
+    clearPress();
+    keys = STILL;
+    input = STILL;
+  }
   if (drop.stage) {
     putAway();
     if (bag.open) closeBag();
@@ -778,6 +803,31 @@ export function onFriend(me) {
   }
   if (!found || veiled(me.u, ey, me.v, found.s.u, found.s.y + 1.1, found.s.v)) return null;
   return castSight(me.u, ey, me.v, dir.u, dir.y, dir.v, found.d) >= found.d - 0.6 ? found.s : null;
+}
+
+const mates = (me) => field.soldiers.filter((s) => s !== me && s.alive && s.team === me.team && !s.inside);
+
+function watchMate(me) {
+  const list = mates(me);
+  const at = list.findIndex((s) => s.id === kit.watch);
+  if (kit.deadFor < 2.4) kit.watch = -1;
+  else if (at < 0) kit.watch = (list.find((s) => s.human) || list[0])?.id ?? -1;
+  else if (press.fire) kit.watch = list[(at + 1) % list.length].id;
+}
+
+export const watched = () => (!field.me.alive && kit.watch >= 0 && field.soldiers[kit.watch]?.alive ? field.soldiers[kit.watch] : null);
+
+export function mateView(s, out) {
+  const back = aimDirection(s.yaw, clamp(s.pitch, -0.5, 0.4));
+  const oy = s.y + heightOf(s) + 0.12;
+  const side = 0.42;
+  const u = s.u + Math.cos(s.yaw) * -side;
+  const v = s.v + Math.sin(s.yaw) * side;
+  const d = castRay(u, oy, v, -back.u, -back.y + 0.08, -back.v, 2.7);
+  const k = Math.max(0.3, d - 0.3);
+  place(u - back.u * k, oy + (0.08 - back.y) * k, v - back.v * k, out);
+  place(u + back.u * 12, oy + back.y * 12, v + back.v * 12, stepSpot);
+  return stepSpot;
 }
 
 export function deathView(me, out) {

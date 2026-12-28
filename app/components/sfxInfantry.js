@@ -9,7 +9,7 @@ export function playShot(gun, position, id = 0) {
   if (!live()) return;
   if (!position) {
     if (gun === 'silent' || gun === 'smg' || gun === 'hush') {
-      play(gun === 'hush' ? 'shotHush1' : 'shotHush0', null, { gain: gun === 'smg' ? 0.13 : 0.17, rate: (gun === 'smg' ? 1.18 : 1) * vary(0.04), bus: 'gun', priority: 2, limit: 5 });
+      play(gun === 'hush' ? 'shotHush1' : 'shotHush0', null, { gain: gun === 'smg' ? 0.34 : gun === 'hush' ? 0.5 : 0.42, rate: (gun === 'smg' ? 1.18 : 1) * vary(0.04), bus: 'gun', priority: 2, limit: 5 });
       return;
     }
     if (gun === 'heavy') {
@@ -162,6 +162,13 @@ export function playFuse(spot) {
   const p = place(spot.u, 0, spot.v, beepAt);
   p.y = camPos.y - 1;
   play('clink', p, { gain: 0.8, rate: 2.1, ref: 9, max: 90, priority: 2 });
+}
+
+export function playBombSet(spot) {
+  if (!live()) return;
+  const p = place(spot.u, 0, spot.v, beepAt);
+  p.y = camPos.y - 1;
+  for (const [delay, rate] of [[0, 1.5], [0.13, 1.9], [0.26, 2.5]]) play('clink', p, { gain: 0.95, rate, ref: 14, max: 160, priority: 3, delay });
 }
 
 export function playDig(stuff) {

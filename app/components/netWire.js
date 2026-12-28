@@ -1,10 +1,10 @@
 import { GUN_IDS } from './infantryGuns.js';
 
-export const VERSION = 3;
+export const VERSION = 4;
 export const SEND_GAP = 0.05;
 const HEAD = 12;
 const EACH = 24;
-const TANK_FLOATS = 15;
+const TANK_FLOATS = 14;
 const TANK = TANK_FLOATS * 4 + 8;
 
 export const ALIVE = 1;
@@ -49,10 +49,10 @@ export function packSnapshot(time, soldiers, tank, ground) {
     o += EACH;
   }
   if (tank) {
-    const list = [tank.u, tank.v, tank.y, tank.yaw, tank.pitch, tank.roll, tank.speed, tank.turret, tank.gun, tank.mgYaw, tank.mgPitch, tank.hp, tank.repair || 0, tank.left, tank.right];
+    const list = [tank.u, tank.v, tank.y, tank.yaw, tank.pitch, tank.roll, tank.speed, tank.turret, tank.gun, tank.mgYaw, tank.mgPitch, tank.hp, tank.left, tank.right];
     list.forEach((x, i) => d.setFloat32(o + i * 4, x, true));
     o += TANK_FLOATS * 4;
-    d.setUint8(o, (tank.dead ? 1 : 0) | (tank.broken ? 2 : 0) | (tank.moving ? 4 : 0) | (tank.used ? 8 : 0) | (tank.side ? 16 : 0) | (tank.hot ? 32 : 0));
+    d.setUint8(o, (tank.dead ? 1 : 0) | (tank.used ? 8 : 0) | (tank.side ? 16 : 0) | (tank.hot ? 32 : 0));
     tank.seats.forEach((q, i) => d.setUint8(o + 1 + i, q.who ? q.who.id : 255));
   }
   return buffer;
@@ -73,7 +73,7 @@ export function readSnapshot(buffer, ground) {
   if (d.getUint8(9)) {
     const f = Array.from({ length: TANK_FLOATS }, (_, i) => d.getFloat32(o + i * 4, true));
     o += TANK_FLOATS * 4;
-    snap.tank = { u: f[0], v: f[1], y: f[2], yaw: f[3], pitch: f[4], roll: f[5], speed: f[6], turret: f[7], gun: f[8], mgYaw: f[9], mgPitch: f[10], hp: f[11], repair: f[12], left: f[13], right: f[14], flags: d.getUint8(o), seats: Array.from({ length: 5 }, (_, i) => d.getUint8(o + 1 + i)) };
+    snap.tank = { u: f[0], v: f[1], y: f[2], yaw: f[3], pitch: f[4], roll: f[5], speed: f[6], turret: f[7], gun: f[8], mgYaw: f[9], mgPitch: f[10], hp: f[11], left: f[12], right: f[13], flags: d.getUint8(o), seats: Array.from({ length: 5 }, (_, i) => d.getUint8(o + 1 + i)) };
   }
   return snap;
 }

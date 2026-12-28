@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
+import { settings } from './settings.js';
 
-const EMPTY = { status: 'off', players: 0, map: '', mission: '' };
+const EMPTY = { status: 'off', players: 0, map: '', mission: '', rooms: {} };
 const RETRY = 3000;
 const PATIENCE = 20000;
 const LINGER = 4000;
@@ -12,6 +13,7 @@ let socket = null;
 let info = null;
 let lobbyOpen = false;
 let held = false;
+let room = '';
 let battle = null;
 let retryId = 0;
 let lingerId = 0;
@@ -51,7 +53,8 @@ function receive({ data }) {
   if (message[0] === 'lobby') {
     const { mapName, mission, players } = message[1];
     setLobby({ status: 'ready', map: mapName, mission, players });
-  } else if (message[0] === 'battle') {
+  } else if (message[0] === 'rooms') setLobby({ rooms: message[1] });
+  else if (message[0] === 'battle') {
     info = message[1];
     answer();
   } else battle?.queue.push(message);
@@ -64,6 +67,10 @@ function connect() {
   const own = new WebSocket(address());
   own.binaryType = 'arraybuffer';
   own.onmessage = receive;
+  own.onopen = () => {
+    room = settings.room;
+    own.send(JSON.stringify(['room', room]));
+  };
   own.onclose = () => {
     if (socket !== own) return;
     socket = null;
@@ -94,9 +101,18 @@ function rest() {
   }, LINGER);
 }
 
+export function enterRoom() {
+  if (socket?.readyState !== 1 || battle || room === settings.room) return;
+  room = settings.room;
+  info = null;
+  setLobby({ status: 'connecting', players: 0, map: '', mission: '' });
+  say(['room', room]);
+}
+
 export function openLobby() {
   lobbyOpen = true;
   connect();
+  enterRoom();
 }
 
 export function closeLobby() {
@@ -123,6 +139,7 @@ export function findBattle(not = -1) {
     waiting.add(wait);
     finish = () => wait.fail(new Error('cancelled'));
     connect();
+    enterRoom();
     answer();
   });
   return { promise, cancel: finish };

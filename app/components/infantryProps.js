@@ -502,7 +502,20 @@ export function createProps(baseScene, origin) {
     ruins.instanceMatrix.needsUpdate = true;
   };
   const small = [];
+  const bulk = new Map();
   for (const { type, list } of buckets.values()) {
+    if (PROPS[type].still) {
+      for (const p of list) {
+        poseProp(p, matrix);
+        if (skins[type] && !p.shape) addShape(p, skins[type], matrix);
+        const high = matrix.elements[13];
+        matrix.elements[13] = 0;
+        const key = `${high.toFixed(2)}:${p.u > 0 ? 1 : 0}${p.v > 0 ? 1 : 0}`;
+        if (!bulk.has(key)) bulk.set(key, { high, parts: [] });
+        bulk.get(key).parts.push(shapes[type].clone().applyMatrix4(matrix));
+      }
+      continue;
+    }
     const mesh = new THREE.InstancedMesh(bare[type] || shapes[type], material, list.length);
     list.forEach((p, i) => {
       p.mesh = mesh;
@@ -529,6 +542,15 @@ export function createProps(baseScene, origin) {
       group.add(far);
     }
     if (FAR[type]) small.push({ mesh, far: FAR[type], center: mesh.boundingSphere.center.clone().applyMatrix4(group.matrixWorld), radius: mesh.boundingSphere.radius });
+    group.add(mesh);
+  }
+  for (const { high, parts } of bulk.values()) {
+    const mesh = new THREE.Mesh(finish(parts), material);
+    for (const g of parts) g.dispose();
+    mesh.position.y = high;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.updateMatrixWorld(true);
     group.add(mesh);
   }
   const panes = new Panes(group, nav.props);
@@ -558,14 +580,37 @@ export function createProps(baseScene, origin) {
   const damage = new Damage(group, rough);
   const waiting = Object.values(molds);
   let warmAt = 0;
+  let renewed = nav.renewed || 0;
+  const renew = () => {
+    renewed = nav.renewed;
+    for (const p of [...damage.list.keys()]) damage.drop(p);
+    damage.edge();
+    moving.clear();
+    heaps.length = 0;
+    ruins.count = 0;
+    for (const p of nav.props) {
+      if (!p.mesh) continue;
+      p.mesh.setMatrixAt(p.slot, poseProp(p, matrix));
+      p.mesh.setColorAt(p.slot, tint.setRGB(1, 1, 1));
+      p.mesh.instanceMatrix.needsUpdate = true;
+      p.mesh.instanceColor.needsUpdate = true;
+    }
+    panes.renew();
+    chests.forEach(setLid);
+  };
   let triangles = 0;
-  for (const m of group.children) triangles += (m.geometry.attributes.position.count / 3) * m.count;
+  for (const m of group.children) triangles += (m.geometry.attributes.position.count / 3) * (m.count ?? 1);
   return {
     group,
     material,
     triangles,
     molds,
     update(dt, eye, wrecks, cuts) {
+      if ((nav.renewed || 0) !== renewed) {
+        wrecks.length = 0;
+        cuts.length = 0;
+        renew();
+      }
       showHoles(origin, eye);
       if (cuts.length) {
         for (const p of new Set(cuts)) {
@@ -631,7 +676,10 @@ export function createProps(baseScene, origin) {
       panes.dispose();
       rough.dispose();
       for (const mold of Object.values(molds)) mold.dispose();
-      for (const m of group.children) m.dispose();
+      for (const m of group.children) {
+        if (m.isInstancedMesh) m.dispose();
+        else m.geometry.dispose();
+      }
       for (const g of [...Object.values(shapes), ...Object.values(bare), ...Object.values(shells)]) g.dispose();
       lidShape.dispose();
       ruins.geometry.dispose();

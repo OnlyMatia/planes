@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import BagIcon from './bagIcons.jsx';
 import FootBag from './FootBag.jsx';
 import KillFeed from './KillFeed.jsx';
+import RoundShop from './RoundShop.jsx';
 import { START_SLOTS, THROWS } from './infantryGuns.js';
 import { HEALS } from './infantryMeds.js';
 import { HURTS, LINES, MATES, nodes, resetInfantryHud, STEPS } from './infantryHudSync.js';
@@ -42,7 +43,7 @@ export default function InfantryHud() {
   useEffect(() => {
     const hud = { root: root.current };
     for (const el of root.current.querySelectorAll('[data-foot]')) hud[el.dataset.foot] = el;
-    for (const list of ['steps', 'mates', 'arms', 'hurts', 'slots', 'bombs', 'lines', 'seats', 'heals', 'flags', 'tags', 'pluses']) hud[list] = [...hud[list].children];
+    for (const list of ['steps', 'mates', 'arms', 'hurts', 'slots', 'bombs', 'lines', 'seats', 'heals', 'flags', 'sites', 'scans', 'supplies', 'tags', 'pluses']) hud[list] = [...hud[list].children];
     resetInfantryHud();
     nodes.hud = hud;
     const canvas = hud.map;
@@ -104,6 +105,45 @@ export default function InfantryHud() {
           <div key={i} className="absolute top-0 left-0 opacity-0" style={{ filter: DROP, color: tone }}>
             <svg width="34" height="34" viewBox="-17 -17 34 34" className="absolute" style={{ left: -17, top: -17 }}>
               {i < 2 ? <path d="M-8 14 V-13 M-8 -12 H11 L6 -5.5 L11 1 H-8" fill="currentColor" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" /> : <path d="M-11 0 L0 -11 L11 0 M-7.5 -2 V10 H7.5 V-2" fill="rgba(9,13,18,0.45)" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" />}
+            </svg>
+            <div className="absolute top-5 left-0 -translate-x-1/2 px-1 text-xs font-semibold whitespace-nowrap text-white tabular-nums" style={{ background: PLATE }} />
+          </div>
+        ))}
+      </div>
+
+      <div data-foot="scans">
+        {range(22).map((i) => (
+          <div key={i} className="absolute top-0 left-0 opacity-0" style={{ filter: DROP }}>
+            <div className="absolute h-0 w-0 -translate-x-1/2 -translate-y-full border-x-[6px] border-t-[9px] border-x-transparent" style={{ borderTopColor: 'rgb(255,92,74)' }} />
+          </div>
+        ))}
+      </div>
+
+      <div data-foot="supplies">
+        {range(3).map((i) => (
+          <div key={i} className="absolute top-0 left-0 opacity-0" style={{ filter: DROP, color: '#ffc33a' }}>
+            <svg width="34" height="34" viewBox="-17 -17 34 34" className="absolute" style={{ left: -17, top: -17 }}>
+              <path d="M-10 -1 H10 V13 H-10 Z M-10 5 H10 M0 -1 V13 M-13 -7 C-9 -16 9 -16 13 -7 L6 -1 M-13 -7 L-6 -1" fill="rgba(9,13,18,0.5)" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+            </svg>
+            <div className="absolute top-5 left-0 -translate-x-1/2 px-1 text-xs font-semibold whitespace-nowrap text-white tabular-nums" style={{ background: PLATE }} />
+          </div>
+        ))}
+      </div>
+
+      <div data-foot="sites">
+        {['A', 'B', ''].map((letter) => (
+          <div key={letter} className="absolute top-0 left-0 text-amber-200 opacity-0" style={{ filter: DROP }}>
+            <svg width="38" height="38" viewBox="-19 -19 38 38" className="absolute" style={{ left: -19, top: -19 }}>
+              {letter ? (
+                <>
+                  <circle r="14" fill="rgba(9,13,18,0.55)" stroke="currentColor" strokeWidth="2.4" />
+                  <text y="6.5" textAnchor="middle" fontSize="19" fontWeight="700" fill="#ffffff">
+                    {letter}
+                  </text>
+                </>
+              ) : (
+                <path d="M-12 -4 H12 V10 H-12 Z M-8 -4 V-9 H-3 V-4 M3 -4 V-9 H8 V-4 M-5 3 H5" fill="rgba(9,13,18,0.55)" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" />
+              )}
             </svg>
             <div className="absolute top-5 left-0 -translate-x-1/2 px-1 text-xs font-semibold whitespace-nowrap text-white tabular-nums" style={{ background: PLATE }} />
           </div>
@@ -206,6 +246,15 @@ export default function InfantryHud() {
                 <span key={i} className="h-2 w-4" />
               ))}
             </span>
+          </div>
+          <div data-foot="squads" className="mt-1.5 flex justify-between">
+            {range(2).map((team) => (
+              <span key={team} className={`flex gap-1 ${team ? 'flex-row-reverse' : ''}`}>
+                {range(5).map((i) => (
+                  <span key={i} className="h-2 w-5" />
+                ))}
+              </span>
+            ))}
           </div>
         </div>
       </div>
@@ -315,6 +364,7 @@ export default function InfantryHud() {
           </div>
         ))}
       </div>
+      <RoundShop />
       <FootBag />
     </div>
   );

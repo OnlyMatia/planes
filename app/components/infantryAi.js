@@ -129,7 +129,7 @@ function aimOf(s) {
     if (!s.order) s.order = field.task.goalFor(s);
     return s.order;
   }
-  return (s.team === 0 && field.task?.focus?.()) || sectorNow();
+  return sectorNow();
 }
 
 function pickSpot(s) {
@@ -246,6 +246,14 @@ function rush(s) {
 
 function decide(s) {
   const t = field.time;
+  if (field.task?.frozen?.()) {
+    s.state = 'hold';
+    s.until = t + rand(0.1, 0.9);
+    s.path.length = 0;
+    s.duck = false;
+    s.sprint = false;
+    return;
+  }
   if (field.waiting && s.team === field.attacker) {
     s.state = 'hold';
     s.until = t + 0.3;
@@ -510,7 +518,7 @@ function fight(s, dt) {
   }
   if ((s.state === 'run' && s.sprint) || s.aim < 0.72 || (s.state === 'hold' && s.duck && s.crouch > 0.5)) return;
   const skill = skillOf(s);
-  if (!s.visible || t - s.spotted < skill.react + s.seed * 0.35) return;
+  if (!s.visible || t - s.spotted < (skill.react + s.seed * 0.35) * (field.task?.settled?.(s) ? 0.6 : 1)) return;
   const yaw = Math.atan2(o.u - s.u, o.v - s.v);
   if (Math.abs(angleGap(yaw, s.yaw)) > 0.14) return;
   const ey = eyeOf(s) - 0.06;

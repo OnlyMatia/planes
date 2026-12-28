@@ -43,7 +43,8 @@ import Race from './Race.jsx';
 import RaceHud from './RaceHud.jsx';
 import Rain from './Rain.jsx';
 import ResultScreen from './ResultScreen.jsx';
-import { QUALITY, settings } from './settings.js';
+import { field } from './infantry.js';
+import { playerName, QUALITY, settings } from './settings.js';
 import { clearSounds, endSounds, initAudio, suspendAudio, updateEngine } from './sfx.js';
 import Ship from './Ship.jsx';
 import SkyEnvironment from './SkyEnvironment.jsx';
@@ -200,11 +201,21 @@ function newMatch(mode, info) {
   game.ready = false;
 }
 
+function leaders() {
+  const { me } = field;
+  return field.soldiers
+    .filter((s) => s.downs > 0 || s === me)
+    .sort((a, b) => b.downs - a.downs || (b === me ? 1 : 0) - (a === me ? 1 : 0))
+    .slice(0, 5)
+    .map((s) => ({ id: s.id, name: s === me ? playerName() : s.human || (s.team === me.team ? 'Your soldier' : 'Enemy soldier'), mine: s === me, friend: s.team === me.team, downs: s.downs }));
+}
+
 function summary(outcome, mode) {
   return {
     outcome,
     kills: game.kills,
     coins: game.earned,
+    board: mode === 'ground' ? leaders() : null,
     race: mode === 'race' ? { place: race.place, time: race.time, best: race.best, record: race.record, standings: race.standings } : null,
   };
 }

@@ -9,6 +9,41 @@ import { along, FERN, flare, rng, TALL, trunkAt, trunkLine } from './treeStems.j
 
 const KINDS = 7;
 const SKELETONS = 260;
+const SHADE = 72;
+
+function shadeNear(mesh) {
+  mesh.close = 0;
+  mesh.onBeforeShadow = () => {
+    mesh.all = mesh.count;
+    mesh.count = mesh.close;
+  };
+  mesh.onAfterShadow = () => {
+    mesh.count = mesh.all;
+  };
+}
+
+function addTree(mesh, matrix, burnt, close) {
+  const m = mesh.instanceMatrix.array;
+  const c = mesh.char?.array;
+  let at = mesh.count;
+  if (close) {
+    if (mesh.close < at) {
+      m.copyWithin(at * 16, mesh.close * 16, mesh.close * 16 + 16);
+      if (c && c[at] !== c[mesh.close]) {
+        c[at] = c[mesh.close];
+        mesh.char.needsUpdate = true;
+      }
+    }
+    at = mesh.close;
+    mesh.close += 1;
+  }
+  m.set(matrix, at * 16);
+  if (c && c[at] !== burnt) {
+    c[at] = burnt;
+    mesh.char.needsUpdate = true;
+  }
+  mesh.count += 1;
+}
 const W = 1024;
 const H = 1536;
 const REACH = {
@@ -634,6 +669,7 @@ export class BattleForest {
         mesh.castShadow = level < 2 && kind !== FERN;
         mesh.receiveShadow = true;
         mesh.count = 0;
+        shadeNear(mesh);
         this.group.add(mesh);
         return mesh;
       }),
@@ -647,6 +683,7 @@ export class BattleForest {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.count = 0;
+      shadeNear(mesh);
       this.group.add(mesh);
       return mesh;
     });
@@ -745,8 +782,13 @@ export class BattleForest {
     const half = Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) + 0.12;
     const edge = flat < 0.55 ? -2 : Math.cos(Math.min(3, half));
     const { near, middle, fern: fernReach } = this.reach;
-    for (const levels of this.meshes) for (const m of levels) if (m) m.count = 0;
-    for (const m of this.skeletons) if (m) m.count = 0;
+    for (const levels of [...this.meshes, this.skeletons]) {
+      for (const m of levels) {
+        if (!m) continue;
+        m.count = 0;
+        m.close = 0;
+      }
+    }
     for (const e of this.trees) {
       const dx = e.x - x;
       const dz = e.z - z;
@@ -761,21 +803,14 @@ export class BattleForest {
       if (e.kind === FERN) level = 0;
       const bones = e.tree.charred >= 0.999 ? this.skeletons[e.kind] : null;
       if (bones && bones.count < SKELETONS) {
-        bones.instanceMatrix.array.set(e.matrix, bones.count * 16);
-        bones.count += 1;
+        addTree(bones, e.matrix, 1, d < SHADE);
         continue;
       }
       const levels = this.meshes[e.kind];
       while (level < 2 && levels[level] && levels[level].count >= levels[level].instanceMatrix.count) level += 1;
       const mesh = levels[level];
       if (!mesh || mesh.count >= mesh.instanceMatrix.count) continue;
-      mesh.instanceMatrix.array.set(e.matrix, mesh.count * 16);
-      const burnt = e.tree.charred || 0;
-      if (mesh.char.array[mesh.count] !== burnt) {
-        mesh.char.array[mesh.count] = burnt;
-        mesh.char.needsUpdate = true;
-      }
-      mesh.count += 1;
+      addTree(mesh, e.matrix, e.tree.charred || 0, d < SHADE);
     }
     for (const levels of [...this.meshes, this.skeletons]) {
       for (const m of levels) {

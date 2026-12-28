@@ -18,7 +18,7 @@ const HU = FIELD.u0 - 80;
 const HV = FIELD.v0 - 80;
 const STEP = 0.5;
 
-export const nav = { ready: false, id: -1, movers: [], skip: null, heavy: null, ease: null, solids: [], props: [], covers: [], trees: [], chests: [], extra: [], cells: [], blocked: null, open: null };
+export const nav = { ready: false, id: -1, changes: 0, movers: [], skip: null, heavy: null, ease: null, solids: [], props: [], covers: [], trees: [], chests: [], extra: [], cells: [], blocked: null, open: null };
 const at = { x: 0, z: 0 };
 let stamp = 0;
 
@@ -193,6 +193,7 @@ function outOfBounds(u, v) {
 }
 
 export function reopen(p) {
+  nav.changes += 1;
   let reach = 1.5;
   for (const b of p.solids) reach = Math.max(reach, Math.hypot(b.u - p.u, b.v - p.v) + Math.hypot(b.hw, b.hd) + TANK_REACH);
   const [i0, i1] = [p.u - reach, p.u + reach].map((x) => Math.floor((x - U0) / CELL));
@@ -210,6 +211,7 @@ export function reopen(p) {
 }
 
 export function addExtra(b) {
+  nav.changes += 1;
   addSolid(b);
   nav.extra.push(b);
 }
@@ -267,6 +269,7 @@ function heavyNear(u, v) {
 }
 
 export function resetNav() {
+  nav.changes += 1;
   if (nav.extra.length) {
     for (const cell of nav.cells) for (let k = cell.length - 1; k >= 0; k--) if (cell[k].extra) cell.splice(k, 1);
     nav.extra.length = 0;

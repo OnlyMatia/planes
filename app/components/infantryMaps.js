@@ -1,4 +1,6 @@
 import { setSite } from './infantrySite.js';
+import { ROOMS } from './settings.js';
+import { YARD } from './yardPlan.js';
 
 export const FIELD = { u0: -170, u1: 170, v0: -330, v1: 330 };
 export const WOODS = { u: 214, v: 374 };
@@ -92,23 +94,35 @@ export const MAPS = {
     bend: [0, 0],
     zones: [{ id: 'clock', name: 'Clock square', u: 0, v: 0, radius: 24 }],
   },
+  yard: {
+    id: 'yard',
+    name: 'Stone yard',
+    type: 'town',
+    arena: true,
+    yard: true,
+    fixed: true,
+    edge: YARD.edge,
+    site: { x: 9000, z: 36000, heading: 0, y: 470 },
+    home: { u: YARD.attack.u, v: YARD.attack.v },
+    far: { u: YARD.defend.u, v: YARD.defend.v },
+    bend: [0, 0, 0],
+    zones: YARD.sites.map((s) => ({ id: s.id, name: s.name, u: s.u, v: s.v, radius: 12 })),
+  },
 };
 
 export const MISSIONS = {
   attack: { id: 'attack', name: 'Attack', order: 'Take every zone. Stand in a zone to capture it.', win: 'You took every zone with your squad.', lose: 'Your army ran out of soldiers.' },
   defend: { id: 'defend', name: 'Defend', order: 'Hold your zones until the enemy runs out of soldiers.', win: 'You held the line. The enemy gave up.', lose: 'The enemy broke through all of your zones.' },
-  front: { id: 'front', name: 'Front line', order: 'Attack, then defend what you took. Push the front to the enemy base.', win: 'You pushed the enemy all the way back.', lose: 'The enemy pushed your army back to its base.' },
-  escort: { id: 'escort', name: 'Tank escort', order: 'Walk with your tank to the enemy base. It only rolls when friends are close.', win: 'The tank reached the enemy base.', lose: 'Your army ran out of soldiers.' },
   raid: { id: 'raid', name: 'Sabotage', order: 'Blow up the fuel in every camp. Press F next to it to set a charge.', win: 'All the fuel is gone.', lose: 'Your army ran out of soldiers.' },
   survive: { id: 'survive', name: 'Last stand', order: 'Hold one post with a small squad against eight waves.', win: 'You beat all eight waves.', lose: 'The post is lost.' },
   hunt: { id: 'hunt', name: 'Squad battle', order: 'First side with 100 enemies down wins. The fight moves from place to place.', win: 'Your squad was the best.', lose: 'The enemy squad was faster.' },
+  bomb: { id: 'bomb', name: 'Bomb squad', map: 'yard', order: 'Five against five. One team plants the bomb at A or B, the other team stops them. First to 5 rounds wins.', win: 'Your team won five rounds.', lose: 'The enemy team won five rounds.' },
   ctf: { id: 'ctf', name: 'Capture the flag', map: 'quarter', order: 'Grab the red flag and bring it home to your blue one. First to 3 flags wins.', win: 'Your team brought home more flags.', lose: 'The enemy team brought home more flags.' },
 };
 
 const OTHER = {
   attack: () => MISSIONS.defend,
   defend: () => MISSIONS.attack,
-  escort: () => ({ ...MISSIONS.escort, name: 'Stop the tank', order: 'Keep the enemy tank away from your base. It only rolls when enemies are close to it.', win: 'The tank did not get through.', lose: 'The enemy tank reached your base.' }),
   raid: () => ({ ...MISSIONS.raid, name: 'Guard the fuel', order: 'Protect the fuel in every camp.', win: 'The fuel is safe.', lose: 'The enemy blew up all the fuel.' }),
 };
 
@@ -117,12 +131,12 @@ export function otherSide() {
   Object.assign(battle, { mission: OTHER[mission.id]?.() || mission, chain: [...chain].reverse(), home: far, far: home, route: [...route].reverse() });
 }
 
-export const ONLINE = ['ctf', 'attack', 'front', 'hunt', 'escort', 'raid', 'defend'];
+export const ONLINE = ROOMS;
 
-export const MISSION_ORDER = ['attack', 'defend', 'front', 'escort', 'raid', 'survive', 'hunt', 'ctf'];
+export const MISSION_ORDER = ['bomb', 'ctf', 'attack', 'defend', 'raid', 'survive', 'hunt'];
 
 const MAP_ODDS = { ridge: 3, pines: 3, trenches: 3, meadow: 2, town: 3 };
-const TASK_ODDS = { attack: 4, defend: 3, front: 3, escort: 3, raid: 3, survive: 2, hunt: 2, ctf: 4 };
+const TASK_ODDS = { bomb: 4, ctf: 4, attack: 4, defend: 3, raid: 3, survive: 2, hunt: 2 };
 
 export const battle = { id: 0, seed: 1, map: MAPS.ridge, mission: MISSIONS.attack, zones: MAPS.ridge.zones, home: MAPS.ridge.home, far: MAPS.ridge.far, route: [], chain: [], mirror: 1, edge: null, parking: { u: 0, v: 0, yaw: 0 } };
 
@@ -139,6 +153,7 @@ function draw(odds, last) {
 export function setBattle(mapId, taskId, { mirror = Math.random() < 0.5 ? -1 : 1, seed = 1 + Math.floor(Math.random() * 1e6) } = {}) {
   const mission = MISSIONS[taskId];
   const map = MAPS[mission.map || mapId];
+  if (map.fixed) mirror = 1;
   const flip = (p) => ({ ...p, u: p.u * mirror });
   const zones = map.zones.map(flip);
   const home = flip(map.home);
@@ -154,9 +169,9 @@ export function setBattle(mapId, taskId, { mirror = Math.random() < 0.5 ? -1 : 1
   } else if (taskId === 'hunt') {
     a = seed % 3;
     b = a + 2;
-  } else if (taskId === 'raid' || taskId === 'escort') {
+  } else if (taskId === 'raid') {
     a = seed % 2;
-    b = a + (taskId === 'raid' ? 2 : 3);
+    b = a + 2;
   } else if (taskId === 'attack') {
     a = seed % 2;
     b = seed % 3 === 0 ? last : Math.max(a + 2, last - 1 + a);
@@ -174,11 +189,6 @@ export function setBattle(mapId, taskId, { mirror = Math.random() < 0.5 ? -1 : 1
   Object.assign(battle, { id: battle.id + 1, seed, map, mission, zones, home, far, mirror, chain, edge: map.edge || null, route: [home, ...zones, far] });
   setSite(map.site);
   return battle;
-}
-
-export function rollOnline() {
-  const odds = Object.fromEntries(ONLINE.map((id) => [id, id === 'ctf' ? 6 : TASK_ODDS[id]]));
-  return setBattle(draw(MAP_ODDS, battle.id ? battle.map.id : null), draw(odds, battle.id ? battle.mission.id : null));
 }
 
 export function rollBattle(wanted) {

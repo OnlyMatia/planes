@@ -57,11 +57,13 @@ export class Grass {
     this.mesh = null;
     if (!this.ring) return;
     this.held = Array(this.ring * this.ring).fill(null);
+    this.counts = Array(this.ring * this.ring).fill(0);
     const count = this.ring * this.ring * this.tufts;
+    this.store = new Float32Array(count * 4);
     const geometry = tuft();
     this.spots = new THREE.InstancedBufferAttribute(new Float32Array(count * 4).fill(-9999), 4).setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('aSpot', this.spots);
-    geometry.instanceCount = count;
+    geometry.instanceCount = 0;
     this.uniforms = { grassTime: { value: 0 }, grassReach: { value: (this.ring / 2) * CHUNK - 2 }, grassEye: { value: new THREE.Vector3() }, grassTall: { value: battle.map.type === 'trench' ? 1.7 : battle.map.type === 'town' ? 1.2 : 1 }, ...gustUniforms };
     this.material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, metalness: 0, side: THREE.DoubleSide });
     this.material.onBeforeCompile = (shader) => {
@@ -98,31 +100,46 @@ vBlade = vec4(aBlade.x, hue, fract(aSpot.w * 13.7), aBlade.y);`,
   }
 
   fill(slot, i, j) {
-    const a = this.spots.array;
+    const a = this.store;
     let seed = ((i * 73856093) ^ (j * 19349663)) >>> 0;
     const r = () => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return seed / 4294967296;
     };
     const from = slot * this.tufts;
+    let n = 0;
     for (let k = 0; k < this.tufts; k++) {
       const u = (i + r()) * CHUNK;
       const v = (j + r()) * CHUNK;
-      const o = (from + k) * 4;
+      const o = (from + n) * 4;
       const id = r();
       const inside = u > FIELD.u0 && u < FIELD.u1 && v > FIELD.v0 && v < FIELD.v1;
       const soil = inside ? paintAt(u, v) : 0;
-      if (soil < -0.2 || soil > 0.22 + 0.5 * r() || (inside && Math.abs(depthAt(u, v)) > 0.3) || (inside && blockedAt(u, v) && r() < 0.6) || (inside && r() < 0.8 && trailDistance(u, v) < 1.5)) {
-        a[o + 1] = -9999;
-        continue;
-      }
+      if (soil < -0.2 || soil > 0.22 + 0.5 * r() || (inside && Math.abs(depthAt(u, v)) > 0.3) || (inside && blockedAt(u, v) && r() < 0.6) || (inside && r() < 0.8 && trailDistance(u, v) < 1.5)) continue;
       toWorld(u, v, at);
       a[o] = at.x - this.origin.x;
       a[o + 1] = groundAt(u, v) - 0.03 - this.origin.y;
       a[o + 2] = at.z - this.origin.z;
       a[o + 3] = id;
+      n += 1;
     }
-    this.spots.addUpdateRange(from * 4, this.tufts * 4);
+    this.counts[slot] = n;
+    this.dirty = true;
+  }
+
+  pack() {
+    if (!this.dirty) return;
+    this.dirty = false;
+    let n = 0;
+    this.counts.forEach((count, slot) => {
+      const from = slot * this.tufts * 4;
+      this.spots.array.set(this.store.subarray(from, from + count * 4), n * 4);
+      n += count;
+    });
+    this.mesh.geometry.instanceCount = n;
+    this.mesh.visible = n > 0;
+    this.spots.clearUpdateRanges();
+    this.spots.addUpdateRange(0, n * 4);
     this.spots.needsUpdate = true;
   }
 
@@ -147,7 +164,6 @@ vBlade = vec4(aBlade.x, hue, fract(aSpot.w * 13.7), aBlade.y);`,
     this.lastI = ci;
     this.lastJ = cj;
     this.pending = false;
-    this.spots.clearUpdateRanges();
     let left = first ? n * n : 5;
     for (let j = cj; j < cj + n; j++) {
       for (let i = ci; i < ci + n; i++) {
@@ -156,6 +172,7 @@ vBlade = vec4(aBlade.x, hue, fract(aSpot.w * 13.7), aBlade.y);`,
         if (this.held[slot] === key) continue;
         if (left <= 0) {
           this.pending = true;
+          this.pack();
           return;
         }
         left -= 1;
@@ -163,6 +180,7 @@ vBlade = vec4(aBlade.x, hue, fract(aSpot.w * 13.7), aBlade.y);`,
         this.fill(slot, i, j);
       }
     }
+    this.pack();
   }
 
   dispose() {

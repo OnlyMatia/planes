@@ -9,6 +9,7 @@ import { resetNature } from './infantryNature.js';
 import { layBody, resetBodies } from './infantryBodies.js';
 import { duty, garrison, postFor } from './infantryPosts.js';
 import { SITE, toWorld } from './infantrySite.js';
+import { resetSupply } from './infantrySupply.js';
 import { resetTags } from './infantryTags.js';
 import { createTask } from './infantryTasks.js';
 import { net, tell } from './netState.js';
@@ -18,13 +19,13 @@ export const FOES = 22;
 export const MAX_SOLDIERS = 1 + ALLIES + FOES;
 export const STAND = 1.78;
 export const DUCK = 0.6;
-export const TICKETS = { attack: 165, defend: 168, front: 56, escort: 110, raid: 140 };
-const FOE_PUSH = 38;
+export const TICKETS = { attack: 165, defend: 168, raid: 140 };
 const CTF_LEVEL = 1;
+export const SCAN = { need: 5, squad: 3, time: 12 };
 const BEHIND = new Set(['defend', 'survive']);
 export const TICKET_BONUS = 22;
 export const RESPAWN = 5;
-export const FOES_IN = { attack: 16, defend: 14, survive: 15, front: 15, escort: 20, raid: 18, hunt: 14, ctf: 13 };
+export const FOES_IN = { attack: 16, defend: 14, survive: 15, raid: 18, hunt: 14, ctf: 13, bomb: 5 };
 
 export const LEVELS = [
   { error: 2, damage: 0.8, react: 0.65, rest: 1.28 },
@@ -98,7 +99,7 @@ export function createSoldier(id, team) {
     crouch: 0, duck: false, stride: 0, aim: 0, recoil: 0, reload: 0, reloadAt: 0, throwing: 0, hurt: 0, fall: 1, fallSide: 1, seed: Math.random(),
     respawnAt: 0, diedAt: -100, rounds: 30, fireAt: 0, burst: 0, target: null, seenAt: -9, visible: false, spotted: 0, knownU: 0, knownV: 0,
     thinkAt: 0, path: [], step: 0, cover: null, state: 'idle', until: 0, peek: false, peekAt: 0, side: 0, grenadeAt: 0, lastHit: -10, stuck: 0, sprint: false, chased: 0, lookYaw: 0, hidden: false, shield: 0, watched: 0, shellAt: -9, order: null, lane: null, leg: 0, carry: null, human: '', lives: 0, strike: null, armor: 0, seat: null, inside: false, board: null, struckAt: -10, struckU: 0, struckV: 0,
-    arm: '', quiet: false, down: 0, lift: 0, medic: null, rescue: null, helping: null, helpUntil: 0, post: null, burnUntil: 0, burnBy: null, raisedAt: -10, air: 0, hang: 0, floor: 0, landed: false, drop: null, missed: -10, blindUntil: 0, how: '', spare: false, knocks: 0, low: false, guards: false,
+    arm: '', quiet: false, down: 0, lift: 0, medic: null, rescue: null, helping: null, helpUntil: 0, post: null, burnUntil: 0, burnBy: null, raisedAt: -10, air: 0, hang: 0, floor: 0, landed: false, drop: null, missed: -10, blindUntil: 0, how: '', spare: false, knocks: 0, downs: 0, low: false, guards: false,
   };
 }
 
@@ -114,7 +115,12 @@ export function zoneCount() {
 export function levelOf(team) {
   if (team === 0) return null;
   if (field.fair) return FAIR;
-  const stage = battle.mission.id === 'ctf' ? CTF_LEVEL + field.task.score[0] : field.stage;
+  const { id } = battle.mission;
+  if (id === 'bomb') {
+    const [ours, theirs] = field.task.score;
+    return ours >= theirs ? FAIR : LEVELS[ours === theirs - 1 ? 3 : 2];
+  }
+  const stage = id === 'ctf' ? CTF_LEVEL + field.task.score[0] : field.stage;
   return LEVELS[clamp(stage, 0, LEVELS.length - 1)];
 }
 
@@ -171,10 +177,9 @@ function threatened(team, u, v, reach) {
 }
 
 function pushSpawn(team, out) {
-  const lead = team === 0 ? field.task?.focus?.() : null;
-  const goal = lead || sectorNow();
+  const goal = sectorNow();
   const path = field.approach;
-  const keep = lead ? 30 : goal.radius + 46;
+  const keep = goal.radius + 46;
   let u = path[0];
   let v = path[1];
   for (let i = 2; i < path.length; i += 2) {
@@ -182,7 +187,7 @@ function pushSpawn(team, out) {
     for (let k = 1; k <= n; k++) {
       const x = path[i - 2] + ((path[i] - path[i - 2]) * k) / n;
       const z = path[i - 1] + ((path[i + 1] - path[i - 1]) * k) / n;
-      if (Math.hypot(x - goal.u, z - goal.v) < keep || threatened(team, x, z, lead ? 34 : 48)) return clearSpot(u, v, 9, out);
+      if (Math.hypot(x - goal.u, z - goal.v) < keep || threatened(team, x, z, 48)) return clearSpot(u, v, 9, out);
       u = x;
       v = z;
     }
@@ -310,6 +315,7 @@ export function startField() {
   resetBodies();
   resetGear();
   resetTags();
+  resetSupply();
   stockChests();
   field.how = '';
   field.feed.length = 0;
@@ -320,12 +326,11 @@ export function startField() {
   field.defenders = 0;
   field.contested = false;
   const task = battle.mission.id;
-  field.attacker = BEHIND.has(task) ? 1 : 0;
-  field.at = BEHIND.has(task) ? zoneCount() : task === 'front' || task === 'hunt' ? 2 : 1;
+  field.attacker = BEHIND.has(task) || task === 'bomb' ? 1 : 0;
+  field.at = BEHIND.has(task) ? zoneCount() : task === 'hunt' ? 2 : 1;
   field.stage = task === 'defend' ? 1 : 0;
   field.supplyAt = -1;
   field.task = createTask();
-  field.pushes = 0;
   field.tickets = (TICKETS[task] || TICKETS.attack) + (task === 'attack' ? Math.max(0, zoneCount() - 3) * 14 : 0);
   field.troops = field.tickets;
   field.takenAt = -10;
@@ -342,6 +347,7 @@ export function startField() {
   field.soldiers = Array.from({ length: MAX_SOLDIERS }, (_, i) => createSoldier(i, i <= ALLIES ? 0 : 1));
   field.struck = null;
   field.powerUntil = 0;
+  field.scanUntil = 0;
   field.mark = null;
   field.me = net.role === 'server' ? NOBODY : field.soldiers[0];
   field.me.player = net.role !== 'server';
@@ -350,8 +356,9 @@ export function startField() {
   const goal = sectorNow();
   const from = field.landing || { u: field.approach[0], v: field.approach[1] };
   const foes = FOES_IN[task] || FOES;
+  const friends = task === 'bomb' ? foes - (net.role === 'server' ? 0 : 1) : ALLIES;
   field.soldiers.forEach((s, i) => {
-    s.benched = i > ALLIES + foes;
+    s.benched = i > ALLIES + foes || (i > friends && i <= ALLIES);
     if (s.benched) {
       s.respawnAt = Infinity;
       return;
@@ -378,7 +385,7 @@ export function startField() {
   garrison(true);
   hangBots();
   if (mustJump(field.me)) notice('Jump and land inside the ring');
-  else notice(orderText(), otherOrder());
+  else if (task !== 'bomb') notice(orderText(), otherOrder());
 }
 
 function otherOrder() {
@@ -386,7 +393,6 @@ function otherOrder() {
   const { id } = battle.mission;
   if (id === 'ctf') return battle.mission.order;
   if (BEHIND.has(id)) return `Attack! Take the ${name}`;
-  if (id === 'escort') return 'Stop the enemy tank';
   if (id === 'raid') return `Guard the fuel at the ${name}`;
   if (id === 'hunt') return `Fight at the ${name}!`;
   return field.attacker === 1 ? `Attack! Take the ${name}` : `Defend the ${name}!`;
@@ -397,7 +403,6 @@ function orderText() {
   const { id } = battle.mission;
   if (id === 'ctf') return 'Take the red flag!';
   if (BEHIND.has(id)) return `Hold the ${name}!`;
-  if (id === 'escort') return `Bring the tank to the ${name}`;
   if (id === 'raid') return `Blow up the fuel at the ${name}`;
   if (id === 'hunt') return `Fight at the ${name}!`;
   return field.attacker === 0 ? `Attack! Take the ${name}` : `Defend the ${name}!`;
@@ -455,19 +460,15 @@ function capture() {
   const { id } = battle.mission;
   const place = taken.name.toLowerCase();
   reward(field.attacker, id === 'raid' ? `Fuel at the ${place} is gone` : `${taken.name} captured`, 4000);
-  const front = id === 'front';
   if (field.at > zoneCount()) {
-    finish('win', front ? 'We broke through!' : id === 'escort' ? 'The tank made it!' : id === 'raid' ? 'All the fuel is gone!' : 'Every zone is ours!', front ? 'They pushed us back' : id === 'escort' ? 'The enemy tank got through' : id === 'raid' ? 'All the fuel is gone' : 'They took every zone');
+    finish('win', id === 'raid' ? 'All the fuel is gone!' : 'Every zone is ours!', id === 'raid' ? 'All the fuel is gone' : 'They took every zone');
     return;
   }
   if (field.at < 1) {
     finish('lose', 'They broke through', 'We broke through!');
     return;
   }
-  if (front) {
-    field.tickets = ours ? TICKETS.front : FOE_PUSH;
-    field.troops = field.tickets;
-  } else if (ours) {
+  if (ours) {
     field.tickets += TICKET_BONUS;
     field.troops = Math.max(field.troops, field.tickets);
   }
@@ -475,33 +476,6 @@ function capture() {
   const next = sectorNow().name.toLowerCase();
   const good = `${id === 'raid' ? 'Boom!' : `${taken.name} captured.`} Next: ${next}`;
   const bad = id === 'raid' ? `The fuel is gone. Guard the ${next}` : `${taken.name} is lost. Fall back to the ${next}`;
-  notice(ours ? good : bad, ours ? bad : good);
-}
-
-function turnTables() {
-  const held = sectorNow();
-  const ours = field.attacker === 1;
-  field.pushes += 1;
-  field.stage += 1;
-  field.attacker = 1 - field.attacker;
-  field.at += field.attacker === 0 ? 1 : -1;
-  field.progress = 0;
-  field.takenAt = field.time;
-  reward(field.attacker, `${held.name} held`, 5000);
-  if (field.at > zoneCount()) {
-    finish('win', 'We broke through!', 'They pushed us back');
-    return;
-  }
-  if (field.at < 1) {
-    finish('lose', 'They pushed us back', 'We broke through!');
-    return;
-  }
-  field.tickets = field.attacker === 0 ? TICKETS.front : field.fair ? TICKETS.front : Math.max(20, FOE_PUSH - field.pushes * 3);
-  field.troops = field.tickets;
-  shuffle(field.attacker);
-  const next = sectorNow().name.toLowerCase();
-  const good = `${held.name} held! Now attack the ${next}`;
-  const bad = `Counterattack! Defend the ${next}`;
   notice(ours ? good : bad, ours ? bad : good);
 }
 
@@ -532,11 +506,10 @@ export function updateSector(dt) {
   field.progress = clamp(field.progress, 0, 1);
   if (field.progress >= 1) capture();
   else if (field.tickets <= 0) {
-    if (battle.mission.id !== 'defend' && battle.mission.id !== 'front') finish('lose', 'No reinforcements left', 'The enemy ran out of soldiers!');
-    else if (battle.mission.id === 'defend') {
+    if (battle.mission.id === 'defend') {
       reward(0, 'The attack is over', 8000);
       finish('win', 'We held the line!', 'No reinforcements left');
-    } else turnTables();
+    } else finish('lose', 'No reinforcements left', 'The enemy ran out of soldiers!');
   }
 }
 
@@ -558,17 +531,19 @@ export function fallen(s, by, head) {
   freeCover(s);
   const slip = s.missed === field.time;
   if (!slip && (field.task?.counts ? field.task.counts(s) : s.team === field.attacker)) field.tickets = Math.max(0, field.tickets - 1);
-  field.task?.fallen?.(s);
+  field.task?.fallen?.(s, by);
   if (s.seat) leaveSeat(s);
   if (s.carry) field.task.step(0);
   s.board = null;
   tell('down', s.id, by ? by.id : -1, head ? 1 : 0, s.fallSide, s.how || '');
   if (!slip) layBody(s);
   if (net.role !== 'server') credit(s, by, head);
+  else if (by && by.team !== s.team) by.downs += 1;
 }
 
 export function credit(s, by, head, how = s.how) {
   const { me } = field;
+  if (by && by !== s && by.team !== s.team) by.downs += 1;
   if (by && by !== s && by.human && s.human) {
     field.feed.push({ at: field.time, by: by.human, who: s.human, byTeam: by.team, team: s.team, how, head });
     if (field.feed.length > 5) field.feed.shift();
@@ -586,6 +561,10 @@ export function credit(s, by, head, how = s.how) {
   }
   game.kills += 1;
   game.streak += 1;
+  if (game.streak % (field.task?.squads ? SCAN.squad : SCAN.need) === 0) {
+    field.scanUntil = field.time + SCAN.time;
+    game.awards.push({ text: `${game.streak} in a row! You see every enemy for ${SCAN.time} seconds`, coins: 0, at: game.time });
+  }
   const bonus = Math.min(2, 1 + Math.max(0, game.streak - 1) * 0.1);
   award(`${s.human || 'Enemy'} down${head ? ' · perfect shot' : ''}${bonus > 1 ? ` · streak ×${bonus.toFixed(1)}` : ''}`, 300 * bonus * (head ? 1.5 : 1), true);
 }

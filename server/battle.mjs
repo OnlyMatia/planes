@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { parentPort } from 'node:worker_threads';
+import { parentPort, workerData } from 'node:worker_threads';
 import zlib from 'node:zlib';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -17,7 +17,7 @@ import { harm, launchRocket, throwShell, updateRockets, updateShells, updateStri
 import { mines, placeMine, popMine, updateGear } from '../app/components/infantryGear.js';
 import { GUN_IDS, GUNS, powerAt, STRIKE_COOLDOWN, THROWS } from '../app/components/infantryGuns.js';
 import { cleanItem, emptied, keyOf } from '../app/components/infantryLoot.js';
-import { battle, FIELD, rollOnline, setBattle } from '../app/components/infantryMaps.js';
+import { battle, FIELD, rollBattle, setBattle } from '../app/components/infantryMaps.js';
 import { HEAL_HP } from '../app/components/infantryMeds.js';
 import { KEEP, MOST_WALLS, punch, wooden } from '../app/components/infantryHoles.js';
 import { buildNav, groundAt, nav } from '../app/components/infantryNav.js';
@@ -25,6 +25,7 @@ import { chipProp, hurtProp, updateNature, woundTree } from '../app/components/i
 import { createProps } from '../app/components/infantryProps.js';
 import { SITE } from '../app/components/infantrySite.js';
 import { leavePost } from '../app/components/infantryPosts.js';
+import { updateSupply } from '../app/components/infantrySupply.js';
 import { clearTag, setTag, updateTags } from '../app/components/infantryTags.js';
 import { parkTank, TANK } from '../app/components/infantryTank.js';
 import { cm, mm, net } from '../app/components/netState.js';
@@ -37,7 +38,7 @@ const SNAP = 0.05;
 const NEXT_AFTER = 5;
 const IDLE_AFTER = 90;
 const PLAYERS = 24;
-const LASTING = new Set(['break', 'burn', 'cells', 'fell', 'squash', 'dig', 'chest', 'fire', 'smoke', 'mine', 'unmine', 'tag', 'untag']);
+const LASTING = new Set(['break', 'burn', 'cells', 'fell', 'squash', 'dig', 'chest', 'fire', 'smoke', 'mine', 'unmine', 'tag', 'untag', 'renew', 'supply']);
 const TANK_GUN = { gap: 0.082, damage: 24, head: 1.9, near: 80, far: 260, least: 0.6 };
 
 const people = new Map();
@@ -50,6 +51,7 @@ let emptyFor = 0;
 let snapAt = 0;
 let stateAt = 0;
 let lastState = '';
+let lastCount = 0;
 
 net.role = 'server';
 const send = (to, message) => parentPort.postMessage({ to, text: JSON.stringify(message) });
@@ -75,11 +77,18 @@ function lobby() {
   return ['lobby', { ...info(), mapName: battle.map.name, mission: battle.mission.name, players: everyone((p) => p.stage !== 'lobby').length }];
 }
 
+function count() {
+  const now = everyone((p) => p.stage !== 'lobby').length;
+  if (now === lastCount) return;
+  lastCount = now;
+  parentPort.postMessage({ playing: now });
+}
+
 function newBattle() {
   world?.dispose();
   const wanted = (process.env.STORM_BATTLE || '').split(':');
   if (wanted.length > 1) setBattle(wanted[0], wanted[1], { seed: Number(wanted[2]) || undefined });
-  else rollOnline();
+  else rollBattle(workerData.task);
   resetGame('ground');
   buildNav();
   world = createProps(base, new THREE.Vector3(SITE.x, 0, SITE.z));
@@ -104,6 +113,7 @@ function newBattle() {
   }
   send(everyone(), ['battle', info()]);
   send(everyone(), lobby());
+  count();
 }
 
 const humans = (team) => everyone((p) => p.stage !== 'lobby' && p.man && p.man.team === team).length;
@@ -114,6 +124,7 @@ function weigh() {
 
 function pickBot(team) {
   const free = field.soldiers.filter((s) => s.id > 0 && !s.benched && s.team === team && !s.human && !s.carry && !s.seat);
+  if (field.task?.squads) return free.find((s) => s.alive) || free[0] || null;
   return free.find((s) => !s.alive) || free.sort((a, b) => a.watched - b.watched || a.id - b.id)[0] || null;
 }
 
@@ -176,7 +187,7 @@ function stateNow() {
 
 function welcome(p, fresh) {
   const s = p.man;
-  send([p.id], ['welcome', { ...info(), id: s.id, t: field.time, fresh, lives: s.lives, u: s.u, v: s.v, yaw: s.yaw, alive: s.alive, drop: s.drop, names: names(), log: log.slice(p.seen), state: stateNow() }]);
+  send([p.id], ['welcome', { ...info(), id: s.id, t: field.time, fresh, lives: s.lives, u: s.u, v: s.v, yaw: s.yaw, alive: s.alive, drop: s.drop, names: names(), downs: field.soldiers.map((o) => o.downs), log: log.slice(p.seen), state: stateNow() }]);
   p.seen = log.length;
 }
 
@@ -199,14 +210,15 @@ function join(p, [name, team, key]) {
   takeOver(s);
   s.landed = false;
   s.human = p.name;
-  p.man = s;
-  p.seen = 0;
-  p.stage = 'in';
+  s.downs = 0;
+  Object.assign(p, { man: s, seen: 0, stage: 'in', nextShot: 0, nextHole: 0, gaps: {} });
   weigh();
-  if (s.alive || field.time > 6) respawn(s);
+  const squads = field.task?.squads;
+  if (squads ? s.alive || field.task.frozen() : s.alive || field.time > 6) respawn(s);
   net.out.push(['name', s.id, s.human]);
   welcome(p, true);
   send(everyone(), lobby());
+  count();
 }
 
 function leave(p) {
@@ -214,12 +226,14 @@ function leave(p) {
     giveBack(p.man);
     net.out.push(['name', p.man.id, '']);
     p.man.human = '';
+    p.man.downs = 0;
     p.man.landed = false;
     p.man = null;
   }
   p.stage = 'lobby';
   weigh();
   send(everyone(), lobby());
+  count();
 }
 
 const num = (x, lo = -1e4, hi = 1e4) => {
@@ -506,6 +520,7 @@ function step(dt) {
   strikes();
   updateNature();
   updateGear();
+  updateSupply();
   updateTags();
   updateFires();
   updateDown(dt);
@@ -561,6 +576,7 @@ function loop() {
   if (endAt && field.time > endAt) newBattle();
 }
 
+battle.id = Math.floor(Math.random() * 1e9);
 await loadBase();
 newBattle();
 parentPort.postMessage({ ready: true, soldiers: MAX_SOLDIERS - 1, side: ALLIES });
