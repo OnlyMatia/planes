@@ -5,7 +5,7 @@ import { ask, net } from './netState.js';
 import { playHeal, playKit, playPickup } from './sfxInfantry.js';
 
 export const HEALS = 4;
-export const START_HEALS = 2;
+export const START_HEALS = 0;
 export const HEAL_TIME = 1.9;
 const DOSE_AT = 0.6;
 export const HEAL_HP = 60;

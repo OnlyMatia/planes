@@ -195,12 +195,14 @@ export function updateFires() {
   if (blaze.tickAt > t + 1) blaze.tickAt = 0;
   if (t < blaze.tickAt) return;
   blaze.tickAt = t + TICK;
+  field.how = 'flamer';
   for (const f of [...list]) {
     if (t >= f.until) continue;
     if (f.prop) eatProp(f);
     else if (t > f.spreadAt) spread(f);
   }
   scorch();
+  field.how = '';
 }
 
 export function sprayFire(s, du, dy, dv, strength = 1) {

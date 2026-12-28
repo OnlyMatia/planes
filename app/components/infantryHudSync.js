@@ -4,7 +4,10 @@ import { eyeOf, field, heightOf, place, sectorNow, zoneCount } from './infantry.
 import { angleGap } from './infantryAi.js';
 import { bag } from './footBag.js';
 import { bodies } from './infantryBodies.js';
-import { GUNS, STRIKE_COOLDOWN } from './infantryGuns.js';
+import { heroTone } from './heroTones.js';
+import { checkpoint, drop, highOver, jumps, planeAt, RING } from './infantryDrop.js';
+import { mines, sizeOf, smokes, veiled } from './infantryGear.js';
+import { GUNS, THROWS, TIERS } from './infantryGuns.js';
 import { battle } from './infantryMaps.js';
 import { leftOf, nameOf } from './infantryNature.js';
 import { meds } from './infantryMeds.js';
@@ -12,9 +15,28 @@ import { clearLine, nav } from './infantryNav.js';
 import { held, kit, onFriend } from './infantryPlayer.js';
 import { TANK, tankHint, tankPrompt } from './infantryTank.js';
 import { createProjection, fade, fill, move, number, paint, present, project, show, text } from './mapHud.js';
-import { playMark, playSector } from './sfxInfantry.js';
+import { playMark, playRinging, playSector } from './sfxInfantry.js';
 
 export const nodes = { hud: null };
+export const FEED_TIME = 7;
+export const feed = { list: [], watchers: new Set() };
+
+export function watchFeed(fn) {
+  feed.watchers.add(fn);
+  return () => feed.watchers.delete(fn);
+}
+
+export const readFeed = () => feed.list;
+
+function syncFeed() {
+  const t = field.time;
+  const list = field.feed;
+  while (list.length && (t - list[0].at > FEED_TIME || list[0].at > t + 2)) list.shift();
+  if (list.length === feed.list.length && list.every((x, i) => x === feed.list[i])) return;
+  feed.list = [...list];
+  for (const fn of feed.watchers) fn();
+}
+
 export const MATES = 14;
 export const HURTS = 4;
 export const LINES = 4;
@@ -123,7 +145,7 @@ function syncFlags(hud, camera, size) {
     const at = project(point, camera, size, view);
     move(el, at.sx, at.sy);
     fade(el, 0.95 - 0.5 * kit.aim);
-    const state = i === 2 ? 'Home' : f.state === 'carried' ? (i === 0 ? 'Taken' : 'Ours') : f.state === 'dropped' ? `On the ground ${Math.max(0, Math.ceil(f.until - field.time))}` : '';
+    const state = i === 2 ? 'Bring it here' : f.state === 'carried' ? (f.by.team === f.team ? 'On its way back' : i === 0 ? 'Taken' : 'Ours') : f.state === 'dropped' ? 'On the ground' : '';
     text(el.children[1], `${state}${state ? ' · ' : ''}${Math.round(d / 5) * 5} m`);
   }
 }
@@ -132,20 +154,21 @@ function syncGoal(hud, camera, size) {
   const me = field.me;
   const target = field.task?.target?.();
   const escort = battle.mission.id === 'escort' && field.tank ? field.tank : null;
-  const goal = target ? { u: target.u, v: target.v, radius: 2 } : escort ? { u: escort.u, v: escort.v, radius: 6 } : sectorNow();
+  const flying = me.alive && me.air && drop.stage;
+  const goal = flying ? { u: drop.tu, v: drop.tv, radius: 0 } : target ? { u: target.u, v: target.v, radius: 2 } : escort ? { u: escort.u, v: escort.v, radius: 6 } : sectorNow();
   if (field.over || !me.alive || (escort && me.seat) || field.task?.flags) {
     show(hud.goal, false);
     return;
   }
   const d = Math.hypot(goal.u - me.u, goal.v - me.v);
-  place(goal.u, me.y + 5 + d * 0.03, goal.v, point);
+  place(goal.u, flying ? drop.ty + 2 : me.y + 5 + d * 0.03, goal.v, point);
   const at = project(point, camera, size, view);
   const lift = size.height / 2 - 130;
-  if (Math.abs(at.sx - size.width / 2) < 150 && at.sy > lift && at.sy < size.height / 2 + 110) at.sy = lift;
+  if (!flying && Math.abs(at.sx - size.width / 2) < 150 && at.sy > lift && at.sy < size.height / 2 + 110) at.sy = lift;
   fade(hud.goal, d < goal.radius * 0.7 ? 0 : 0.95 - 0.5 * kit.aim);
   move(hud.goal, at.sx, at.sy);
   const m = Math.round(Math.max(0, d - goal.radius) / 5) * 5;
-  text(hud.goalText, target ? (m > 0 ? `Fuel ${m} m` : 'Fuel') : escort ? (m > 0 ? `Tank ${m} m` : 'Tank') : m > 0 ? `${m} m` : 'Zone');
+  text(hud.goalText, flying ? `Land here ${Math.round(d)} m` : target ? (m > 0 ? `Fuel ${m} m` : 'Fuel') : escort ? (m > 0 ? `Tank ${m} m` : 'Tank') : m > 0 ? `${m} m` : 'Zone');
 }
 
 function syncMates(hud, camera, size) {
@@ -181,6 +204,11 @@ function syncMates(hud, camera, size) {
       el.lost = lost;
       el.children[0].style.borderTopColor = lost ? 'rgb(255,211,107)' : '';
     }
+    const own = s.human ? heroTone(s) : '';
+    if (el.own !== own) {
+      el.own = own;
+      el.children[1].style.color = own;
+    }
     text(el.children[1], lost ? `${s.human || 'Friend'} needs help · ${Math.round(Math.hypot(s.u - me.u, s.v - me.v))} m` : s.human || '');
   }
 }
@@ -200,6 +228,7 @@ function spotFoes() {
     const du = s.u - me.u;
     const dv = s.v - me.v;
     const d = Math.hypot(du, dv);
+    if (s.air || veiled(me.u, y, me.v, s.u, s.y + 1.2, s.v)) continue;
     if (d > SPOT_REACH || (du * su + dv * cv) / Math.max(d, 0.1) < 0.4) continue;
     if (clearLine(me.u, y + (me.seat ? 1.4 : 0), me.v, s.u, s.y + heightOf(s) - 0.12, s.v, true)) s.spottedAt = t;
   }
@@ -213,12 +242,12 @@ function syncAim(hud, size, dt) {
   const scoped = me.alive && gun.scope && kit.aim > 0.85 && !seat;
   const gunner = seat?.id === 'gunner';
   show(hud.scope, scoped);
-  const on = me.alive && !me.down && !field.over && !scoped && (!seat || seat.id === 'mg');
+  const on = me.alive && !me.down && !me.air && !field.over && !scoped && (!seat || seat.id === 'mg');
   const calm = (kit.reload > 0 ? 0.5 : 1) * (1 - 0.5 * kit.sprint);
   const melee = gun.melee && !seat;
   fade(hud.arms0, on && !melee ? Math.max(0, seat ? 1 : 1 - kit.aim * 1.7) * calm : 0);
   fade(hud.dot, on ? (kit.aim > 0.6 && !seat && !melee ? 0 : calm) : 0);
-  fade(hud.redDot, me.alive && !me.down && !field.over && !seat && !scoped && !melee ? Math.max(0, kit.aim * 2.4 - 1.4) : 0);
+  fade(hud.redDot, me.alive && !me.down && !me.air && !field.over && !seat && !scoped && !melee ? Math.max(0, kit.aim * 2.4 - 1.4) : 0);
   const dial = me.alive && gunner && !field.over;
   show(hud.tankSight, dial);
   if (dial) syncGunner(hud, size);
@@ -273,7 +302,7 @@ function syncTank(hud) {
   const tank = field.tank;
   const { seat } = me;
   show(hud.tank, !!seat);
-  show(hud.kit, !seat && !bag.open);
+  show(hud.kit, !seat && !bag.open && !me.air);
   if (!seat || !tank) return;
   fill(hud.tankBar, tank.hp / TANK.hp);
   paint(hud.tankBar, 'background', tank.hp > TANK.hp * 0.4 ? 'rgb(143,211,166)' : FOE);
@@ -325,6 +354,28 @@ function syncHurt(hud) {
     });
   }
   fade(hud.red, Math.min(0.85, low * 0.75 + me.hurt * 0.16));
+  const left = me.alive ? me.blindUntil - field.time : 0;
+  if (left > 0 && left < 9 && me.blindUntil !== seen.blind) {
+    if (left > (seen.blindLeft || 0) + 0.3) playRinging(Math.min(1, left / 3.6));
+    seen.blind = me.blindUntil;
+  }
+  seen.blindLeft = left;
+  fade(hud.flash, left > 0 && left < 9 ? Math.min(0.97, (left / 1.9) ** 1.4) : 0);
+  let haze = 0;
+  if (me.alive) for (const c of smokes.list) haze = Math.max(haze, Math.min(1, (sizeOf(c) - Math.hypot(c.u - me.u, c.v - me.v, c.y - me.y)) / 2.2));
+  fade(hud.haze, haze * 0.72);
+}
+
+const flight = { u: 0, v: 0, y: 0, along: 0 };
+
+function flyHint(me) {
+  const { stage } = drop;
+  if (stage === 'plane') return planeAt(drop.plane, flight).along > -170 ? 'Space to jump!' : 'Get ready to jump';
+  if (stage === 'fall') return highOver(me) > 130 ? 'Steer with W A S D to the ring' : 'Space to open the parachute';
+  if (stage !== 'chute') return '';
+  const off = Math.hypot(me.u - drop.tu, me.v - drop.tv);
+  if (off < RING - 2) return 'Good! Hold S to stay over the ring';
+  return highOver(me) < 40 ? 'Get to the ring!' : 'W to go faster, S to slow down';
 }
 
 function syncKit(hud) {
@@ -333,6 +384,7 @@ function syncKit(hud) {
   const stock = held();
   if (!stock) return;
   text(hud.gun, gun.name);
+  paint(hud.gun, 'color', TIERS[gun.tier].tone);
   text(hud.mag, gun.melee ? '' : String(stock.mag));
   text(hud.reserve, gun.melee ? 'Left click to dig' : `/ ${stock.reserve}`);
   paint(hud.mag, 'color', stock.mag <= gun.mag * 0.25 ? FOE : WHITE);
@@ -342,6 +394,7 @@ function syncKit(hud) {
     const active = i === kit.at;
     const dry = !item || item.mag + item.reserve === 0;
     text(el, `${i + 1} ${item ? GUNS[item.id].short : ''}`);
+    paint(el, 'borderColor', item ? TIERS[GUNS[item.id].tier].tone : 'rgba(255,255,255,0.12)');
     if (el.active === active && el.dry === dry) return;
     el.active = active;
     el.dry = dry;
@@ -349,16 +402,21 @@ function syncKit(hud) {
     el.style.color = active ? '#0b131a' : dry ? 'rgba(255,255,255,0.35)' : '#ffffff';
     el.style.textShadow = active ? 'none' : '';
   });
-  hud.bombs.forEach((el, i) => paint(el, 'background', i < kit.grenades ? WHITE : 'rgba(255,255,255,0.2)'));
+  THROWS.forEach((id, i) => {
+    const el = hud.bombs[i];
+    const n = kit.throws[id];
+    text(el.children[1], String(n));
+    paint(el, 'background', kit.pick === id ? 'rgba(255,255,255,0.24)' : 'transparent');
+    fade(el, n ? 1 : 0.35);
+  });
+  present(hud.revive, kit.revives > 0);
   hud.heals.forEach((el, i) => paint(el, 'color', i < kit.heals ? 'rgb(143,232,166)' : 'rgba(255,255,255,0.2)'));
   const spare = kit.bag.reduce((n, x) => n + (x ? 1 : 0), 0);
   text(hud.stash, spare ? `${spare} more` : '');
   const k = field.strike;
   const coming = k.at > 0;
-  const left = Math.max(0, k.readyAt - field.time);
-  text(hud.strike, coming ? (field.time < k.at ? 'Jet on its way' : 'Bombs away') : left > 0 ? `${Math.ceil(left)} s` : 'Ready');
-  paint(hud.strike, 'color', coming ? AMBER : left > 0 ? 'rgba(255,255,255,0.65)' : 'rgb(140,232,166)');
-  fill(hud.strikeBar, coming ? 1 : 1 - left / STRIKE_COOLDOWN);
+  text(hud.strike, coming ? (field.time < k.at ? 'Jet on its way' : 'Bombs away') : kit.radios > 1 ? `Ready ×${kit.radios}` : kit.radios ? 'Ready' : 'Find a radio');
+  paint(hud.strike, 'color', coming ? AMBER : kit.radios ? TIERS.gold.tone : 'rgba(255,255,255,0.5)');
   number(hud.health, Math.max(0, Math.ceil(me.alive ? me.hp : 0)));
   fill(hud.healthBar, me.alive ? me.hp / 100 : 0);
   paint(hud.healthBar, 'background', me.hp > 45 ? 'rgb(143,211,166)' : me.hp > 22 ? AMBER : FOE);
@@ -370,14 +428,15 @@ function syncKit(hud) {
   if (me.alive && !me.down && !field.over) {
     const prompt = tankPrompt(me);
     const struck = field.struck && field.time - field.struck.at < 1.6 && field.struck.at <= field.time ? field.struck.prop : null;
-    if (me.seat) hint = tankHint();
+    if (me.air) hint = flyHint(me);
+    else if (me.seat) hint = tankHint();
     else if (kit.healing > 0) hint = 'Healing';
     else if (field.time < me.burnUntil) hint = 'You are on fire! Get away from the flames';
     else if (kit.patient) hint = kit.helping > 0 ? `Helping ${kit.patient.human || 'your friend'} up` : `F to help ${kit.patient.human || 'your friend'} up`;
     else if (kit.search > 0) hint = 'Setting the charge';
     else if (kit.chest) hint = kit.chest.type === 'fuel' ? 'F to set a charge' : kit.chest.type === 'body' ? 'F to search the soldier' : kit.chest.looted ? 'F to open the empty chest' : 'F to open the chest';
     else if (prompt) hint = prompt;
-    else if (kit.holding) hint = 'Let go of G to throw';
+    else if (kit.holding) hint = kit.toss !== 'mine' ? 'Let go of G to throw' : kit.spot?.ok ? 'Let go of G to place the mine' : 'The mine does not fit here';
     else if (gun.melee) hint = struck ? `${nameOf(struck)}${struck.dead ? ' destroyed' : ` ${Math.ceil(leftOf(struck) * 100)}%`}` : '';
     else if (field.time < kit.powerUntil && field.time > kit.powerUntil - 5) hint = 'Strong bullets run out soon';
     else if (kit.reload > 0) hint = 'Reloading';
@@ -391,6 +450,11 @@ function syncKit(hud) {
   }
   if (bag.open) hint = '';
   if (hint) text(hud.hint, hint);
+  const low = !!me.air;
+  if (hud.hint.low !== low) {
+    hud.hint.low = low;
+    hud.hint.style.marginTop = low ? '16vh' : '';
+  }
   show(hud.hint, !!hint);
   const hit = field.struck && field.time - field.struck.at < 1.6 && field.struck.at <= field.time && !me.seat ? field.struck.prop : null;
   const mending = kit.helping > 0 && kit.patient;
@@ -401,6 +465,7 @@ function syncKit(hud) {
   else if (hit) fill(hud.search, leftOf(hit));
   const hurt = me.alive && !!me.down && !field.over;
   const down = !me.alive && !field.over;
+  const missed = me.missed > field.time - 6 && Math.abs(me.missed - me.diedAt) < 0.5;
   show(hud.down, down || hurt);
   show(hud.liftRow, hurt && me.lift > 0);
   show(hud.downHelp, hurt);
@@ -409,8 +474,13 @@ function syncKit(hud) {
     const helper = field.soldiers.reduce((best, s) => (s.alive && !s.down && s !== me && s.team === me.team && Math.hypot(s.u - me.u, s.v - me.v) < best ? Math.hypot(s.u - me.u, s.v - me.v) : best), 999);
     text(hud.downText, me.lift > 0 ? 'A teammate is helping you up' : helper < 110 ? `Help is ${Math.round(helper)} m away · ${Math.max(0, Math.ceil(me.down - field.time))}` : `Nobody is near · ${Math.max(0, Math.ceil(me.down - field.time))}`);
     fill(hud.liftBar, me.lift || 0);
-  } else if (down) text(hud.downTitle, 'You are out');
-  if (down) text(hud.downText, (field.task?.canReturn ? battle.mission.id !== 'survive' || field.tickets > 0 : field.attacker === 1 || field.tickets > 0) ? `Back in ${Math.max(1, Math.ceil(me.respawnAt - field.time))}` : 'No reinforcements left');
+    text(hud.downHelp, kit.revives ? 'Hold H to get up by yourself · Hold F to give up' : 'Hold F to give up');
+    if (kit.selfUp > 0) {
+      show(hud.liftRow, true);
+      fill(hud.liftBar, kit.selfUp);
+    }
+  } else if (down) text(hud.downTitle, missed ? 'You missed the landing zone' : 'You are out');
+  if (down) text(hud.downText, (field.task?.canReturn ? battle.mission.id !== 'survive' || field.tickets > 0 : field.attacker === 1 || field.tickets > 0) ? `${missed ? 'Jump again' : jumps(me.team) ? `Back at the ${checkpoint().name.toLowerCase()}` : 'Back'} in ${Math.max(1, Math.ceil(me.respawnAt - field.time))}` : 'No reinforcements left');
 }
 
 function syncLines(hud) {
@@ -454,7 +524,7 @@ function drawMap(canvas) {
   const cos = Math.cos(me.yaw);
   const X = (u, v) => half - ((u - me.u) * cos - (v - me.v) * sin) * k;
   const Y = (u, v) => half - ((u - me.u) * sin + (v - me.v) * cos) * k;
-  const goal = sectorNow();
+  const goal = me.air && drop.stage ? { u: drop.tu, v: drop.tv, radius: RING } : sectorNow();
   if (!field.over && !field.task?.flags) {
     ctx.beginPath();
     ctx.arc(X(goal.u, goal.v), Y(goal.u, goal.v), goal.radius * k, 0, TAU);
@@ -513,6 +583,17 @@ function drawMap(canvas) {
     const y = Y(m.u, m.v);
     ctx.fillRect(x - 3.5, y - 1.2, 7, 2.4);
     ctx.fillRect(x - 1.2, y - 3.5, 2.4, 7);
+  }
+  for (const m of mines.list) {
+    if (m.team !== me.team) continue;
+    const x = X(m.u, m.v);
+    const y = Y(m.u, m.v);
+    ctx.beginPath();
+    ctx.moveTo(x, y - 4);
+    ctx.lineTo(x + 3.6, y + 2.6);
+    ctx.lineTo(x - 3.6, y + 2.6);
+    ctx.fillStyle = '#8fd0ff';
+    ctx.fill();
   }
   for (const s of field.soldiers) {
     if (!s.alive || s === me || s.inside) continue;
@@ -587,6 +668,7 @@ export function syncInfantryHud(camera, size, dt) {
   syncHurt(hud);
   syncKit(hud);
   syncLines(hud);
+  syncFeed();
   if (field.time - seen.mapAt > 0.033 || seen.mapAt > field.time) {
     seen.mapAt = field.time;
     drawMap(hud.map);

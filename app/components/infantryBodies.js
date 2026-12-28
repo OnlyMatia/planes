@@ -1,3 +1,4 @@
+import { heroOf } from './heroTones.js';
 import { field, rand } from './infantry.js';
 import { emptied, newGun } from './infantryLoot.js';
 import { nav } from './infantryNav.js';
@@ -15,12 +16,12 @@ export function resetBodies() {
 }
 
 function belongings(s) {
-  const gun = s.arm === 'marks' ? 'marks' : s.gun === 'lmg' ? 'lmg' : s.team !== 0 && Math.random() < 0.14 ? ['smg', 'silent', 'shotgun'][Math.floor(rand(0, 2.999))] : 'rifle';
+  const gun = s.arm === 'marks' ? 'marks' : s.gun === 'lmg' ? 'lmg' : s.team !== 0 && Math.random() < 0.16 ? ['smg', 'silent', 'shotgun'][Math.floor(rand(0, 2.999))] : 'rifle';
   const had = newGun(gun);
   had.mag = Math.round(had.mag * rand(0.3, 1));
   had.reserve = Math.round(had.reserve * rand(0.2, 0.5));
   const put = [had];
-  for (const [id, chance, n] of [['aid', 0.34, 1], ['grenade', 0.34, 1 + Math.round(Math.random())], ['ammo', 0.22, 1], ['armor', 0.09, 1], ['rockets', 0.08, 1], ['power', 0.05, 1]]) if (put.length < BODY_SLOTS && Math.random() < chance) put.push({ id, n });
+  for (const [id, chance, n] of [['aid', 0.36, 1], ['grenade', 0.28, 1 + Math.round(Math.random())], ['ammo', 0.22, 1], ['smoke', 0.14, 1], ['flash', 0.12, 1], ['mine', 0.08, 1], ['armor', 0.08, 1], ['rockets', 0.05, 1], ['power', 0.04, 1], ['revive', 0.03, 1]]) if (put.length < BODY_SLOTS && Math.random() < chance) put.push({ id, n });
   return Array.from({ length: BODY_SLOTS }, (_, i) => put[i] || null);
 }
 
@@ -32,7 +33,7 @@ export function addBody(id, s, u, v, y, yaw, side, items) {
   const taken = new Set(bodies.list.map((b) => b.slot));
   let slot = 0;
   while (taken.has(slot)) slot += 1;
-  const body = { id, type: 'body', slot, u, v, y, yaw, side, team: s.team, seed: s.seed, crouch: s.crouch, name: s.human || (s.team === field.me.team ? 'Friendly' : 'Enemy'), items, at: field.time, until: field.time + LAST, looted: false };
+  const body = { id, type: 'body', slot, u, v, y, yaw, side, team: s.team, seed: s.seed, hero: s.human || s === field.me ? heroOf(s) : 0, crouch: s.crouch, name: s.human || (s.team === field.me.team ? 'Friendly' : 'Enemy'), items, at: field.time, until: field.time + LAST, looted: false };
   emptied(body);
   bodies.list.push(body);
   s.laid = true;

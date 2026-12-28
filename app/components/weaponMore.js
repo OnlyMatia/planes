@@ -174,6 +174,14 @@ function buildFlamer() {
   };
 }
 
+function buildGolden() {
+  const d = buildRifle({ skin: paint('#d9a02c', 0.24, 0.92) });
+  const gold = paint('#f0bd49', 0.2, 0.95);
+  d.body.add(lathe([[0.49, 0.0095], [0.56, 0.0092], [0.562, 0.0135], [0.6, 0.0135], [0.606, 0.0115], [0.606, 0.006]], 18), [0, 0.057, 0], gold);
+  for (let i = 0; i < 3; i++) d.body.add(lathe([[-0.002, 0.0138], [0, 0.0152], [0.002, 0.0138]], 18), [0, 0.057, 0.57 + i * 0.011], gold);
+  return { ...d, muzzle: [0, 0.057, 0.612] };
+}
+
 export function buildPen() {
   const k = new Kit();
   const white = paint('#e9efea', 0.45);
@@ -185,4 +193,4 @@ export function buildPen() {
   return k;
 }
 
-export const MORE = { flamer: buildFlamer, silent: buildSilent, smg: buildSmg, hush: buildHush, marks: buildMarks, heavy: buildHeavy, shotgun: buildShotgun };
+export const MORE = { golden: buildGolden, flamer: buildFlamer, silent: buildSilent, smg: buildSmg, hush: buildHush, marks: buildMarks, heavy: buildHeavy, shotgun: buildShotgun };

@@ -15,7 +15,7 @@ export const MODE_LIST = [
     id: 'ground',
     name: 'Ground war',
     text: 'You are a soldier. Every battle is a new mission in a new place.',
-    tips: ['Hold Left Ctrl to crouch. Enemies notice you later.', 'Hold G to see where the grenade lands, then let go.', 'Press Space twice to climb on what is in front of you.', 'Press 5 for the pickaxe. Dig a trench or break a wall.', 'Pick up first aid kits and press H to heal.', 'Open chests with F. A flamethrower and silenced guns are inside.', 'When you are knocked down, a teammate comes to help you up.', 'Search fallen soldiers with F.', 'Press E to call an air strike where you look.'],
+    tips: ['Hold Left Ctrl to crouch. Enemies notice you later.', 'Hold G to see where the grenade lands, then let go.', 'Press Space twice to climb on what is in front of you.', 'Press 2 for the pickaxe. Dig a trench or break a wall.', 'Pick up first aid kits and press H to heal.', 'Open chests with F. Gold things are the best, then purple, blue and green.', 'Press T to change what G throws: grenade, smoke, flash or a mine.', 'Look away when you throw a flash grenade.', 'When you are knocked down, a teammate comes to help you up.', 'Search fallen soldiers with F.', 'A gold radio calls an air strike. Press E where you look.'],
   },
   {
     id: 'race',

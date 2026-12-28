@@ -3,6 +3,7 @@ import { place } from './infantry.js';
 import { camPos, deafen, duck, gate, live, pick, play, vary } from './sfxCore.js';
 
 const FAR = 130;
+const beepAt = { x: 0, y: 0, z: 0 };
 
 export function playShot(gun, position, id = 0) {
   if (!live()) return;
@@ -17,6 +18,9 @@ export function playShot(gun, position, id = 0) {
     } else if (gun === 'shotgun') {
       play('shotHeavy1', null, { gain: 0.85, rate: 0.72 * vary(0.04), bus: 'gun', priority: 3, echo: 0.2, limit: 3 });
       play('bolt', null, { gain: 0.22, rate: 0.9, bus: 'gun', priority: 1, delay: 0.3 });
+    } else if (gun === 'golden') {
+      play('shotSniper', null, { gain: 0.7, rate: 1.08 * vary(0.03), bus: 'gun', priority: 3, echo: 0.24, limit: 3 });
+      play('clink', null, { gain: 0.2, rate: 1.9, bus: 'gun', priority: 1 });
     } else if (gun === 'marks') play('shotSniper', null, { gain: 0.6, rate: 1.24 * vary(0.03), bus: 'gun', priority: 2, echo: 0.2, limit: 4 });
     else if (gun === 'launcher') {
       play('rocket', null, { gain: 0.42, rate: 1.25, bus: 'gun', priority: 2, limit: 2 });
@@ -36,7 +40,7 @@ export function playShot(gun, position, id = 0) {
     if (gate(`far${id}`, 0.085)) play(pick('shotFar', 2), position, { gain: 0.9, rate: vary(0.08), ref: 40, max: 900, priority: 0, echo: 0.2, limit: 5 });
     return;
   }
-  const name = gun === 'lmg' || gun === 'shotgun' ? pick('shotHeavy', 2) : gun === 'marks' || gun === 'heavy' || gun === 'sniper' ? 'shotSniper' : pick('shotRifle', 3);
+  const name = gun === 'lmg' || gun === 'shotgun' ? pick('shotHeavy', 2) : gun === 'marks' || gun === 'golden' || gun === 'heavy' || gun === 'sniper' ? 'shotSniper' : pick('shotRifle', 3);
   play(name, position, { gain: 0.8, rate: vary(0.05), ref: 9, max: 400, priority: d < 40 ? 1 : 0, echo: 0.16, limit: 5, tone: 2600 + 16000 * Math.exp(-d / 45) });
 }
 
@@ -110,6 +114,31 @@ export function playHeal() {
   setTimeout(() => playBeep(930, 0.18, 0.05), 110);
 }
 
+export function playPop(spot) {
+  if (!live()) return;
+  const p = { ...place(spot.u, spot.y, spot.v, beepAt) };
+  play('clink', p, { gain: 0.6, rate: 1.2, ref: 6, max: 90, priority: 1 });
+  play(pick('flames', 2), p, { gain: 0.8, rate: 2.1, ref: 7, max: 90, priority: 1, limit: 4 });
+}
+
+export function playFlash(spot) {
+  if (!live()) return;
+  const p = { ...place(spot.u, spot.y, spot.v, beepAt) };
+  play('shotHeavy0', p, { gain: 1, rate: 1.5, ref: 14, max: 260, priority: 3, echo: 0.3 });
+}
+
+export function playRinging(share) {
+  if (!live()) return;
+  deafen(0.55 * share);
+  playBeep(3100, 1.6 * share, 0.035);
+}
+
+export function playCanopy(position) {
+  if (!live()) return;
+  play('whoosh', position, { gain: 0.5, rate: 0.8, ref: 12, max: 160, priority: 2 });
+  play('thud', position, { gain: 0.5, rate: 0.55, ref: 12, max: 160, priority: 2, delay: 0.12 });
+}
+
 export function playThrow() {
   play('whoosh', null, { gain: 0.16, rate: 1.7, priority: 1, bus: 'gun' });
 }
@@ -127,8 +156,6 @@ export function playChest() {
   play('bolt', null, { gain: 0.3, rate: 0.6, priority: 2, bus: 'gun' });
   play('magIn', null, { gain: 0.34, rate: 0.5, priority: 2, bus: 'gun', delay: 0.32 });
 }
-
-const beepAt = { x: 0, y: 0, z: 0 };
 
 export function playFuse(spot) {
   if (!live()) return;

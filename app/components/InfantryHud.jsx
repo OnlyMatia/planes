@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import BagIcon from './bagIcons.jsx';
 import FootBag from './FootBag.jsx';
-import { GRENADES, START_SLOTS } from './infantryGuns.js';
+import KillFeed from './KillFeed.jsx';
+import { START_SLOTS, THROWS } from './infantryGuns.js';
 import { HEALS } from './infantryMeds.js';
 import { HURTS, LINES, MATES, nodes, resetInfantryHud, STEPS } from './infantryHudSync.js';
 
@@ -83,6 +85,8 @@ export default function InfantryHud() {
           ))}
         </div>
       </div>
+      <div data-foot="haze" className="absolute inset-0 opacity-0" style={{ background: '#aeb3b4' }} />
+      <div data-foot="flash" className="absolute inset-0 opacity-0" style={{ background: '#f4f1e8' }} />
       <div data-foot="fire" className="absolute inset-0 opacity-0" style={{ background: 'radial-gradient(ellipse at center, transparent 42%, rgba(255,120,24,0.5) 100%)' }} />
       <div data-foot="red" className="absolute inset-0 opacity-0" style={{ background: 'radial-gradient(ellipse at center, transparent 45%, rgba(190,24,10,0.62) 100%)' }} />
 
@@ -168,8 +172,9 @@ export default function InfantryHud() {
         </span>
       </div>
 
-      <div className="absolute top-3 right-3">
+      <div className="absolute top-3 right-3 flex flex-col items-end gap-2">
         <canvas data-foot="map" className="block aspect-square w-[clamp(7.25rem,13vw,13rem)]" />
+        <KillFeed />
       </div>
 
       <div className={`${BIG} absolute inset-x-0 top-4 flex justify-center max-[900px]:origin-top max-[900px]:scale-[0.8]`}>
@@ -234,7 +239,7 @@ export default function InfantryHud() {
       <div data-foot="kit" className={`${BIG} absolute right-4 bottom-10 origin-bottom-right max-[900px]:scale-[0.7]`}>
         <div data-foot="slots" className="mb-1 flex gap-1">
           {START_SLOTS.map((id, i) => (
-            <span key={i} className="min-w-11 flex-1 px-1.5 py-0.5 text-center text-xs font-semibold whitespace-nowrap" style={{ background: PLATE }} />
+            <span key={i} className="min-w-11 flex-1 border-b-[3px] px-1.5 py-0.5 text-center text-xs font-semibold whitespace-nowrap" style={{ background: PLATE }} />
           ))}
         </div>
         <div className="min-w-72 px-3 py-2" style={{ background: PLATE }}>
@@ -245,13 +250,18 @@ export default function InfantryHud() {
             </span>
           </div>
           <Bar name="load" color="#ffffff" className="mt-1 mb-1.5" />
-          <Row hotkey="G" label="Grenades">
-            <span data-foot="bombs" className="flex gap-1">
-              {range(GRENADES).map((i) => (
-                <span key={i} className="h-2.5 w-2.5 rounded-full" />
+          <div className="flex h-9 items-center gap-2">
+            <span className="w-5 text-center text-[11px] font-bold text-amber-200">G</span>
+            <span data-foot="bombs" className="flex flex-1 gap-1">
+              {THROWS.map((id) => (
+                <span key={id} className="flex h-8 flex-1 items-center justify-center gap-0.5 rounded-sm">
+                  <BagIcon id={id} view="10 0 44 28" className="h-6 w-9" />
+                  <b className="tabular-nums" />
+                </span>
               ))}
             </span>
-          </Row>
+            <span className="text-[11px] font-bold text-amber-200">T</span>
+          </div>
           <Row hotkey="H" label="First aid">
             <span data-foot="heals" className="flex gap-1">
               {range(HEALS).map((i) => (
@@ -264,7 +274,13 @@ export default function InfantryHud() {
           <Row hotkey="E" label="Air strike">
             <span data-foot="strike" className="font-semibold whitespace-nowrap tabular-nums" />
           </Row>
-          <Bar name="strikeBar" color="rgb(140,232,166)" className="h-1" />
+          <div data-foot="revive">
+            <Row hotkey="H" label="Self revive">
+              <span className="font-semibold" style={{ color: '#b67cff' }}>
+                Ready
+              </span>
+            </Row>
+          </div>
           <Row hotkey="Tab" label="Bag">
             <span data-foot="stash" className="font-semibold tabular-nums" />
           </Row>

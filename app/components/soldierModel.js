@@ -1,3 +1,4 @@
+import { HERO_TONES } from './heroTones.js';
 import * as THREE from 'three';
 import { Kit, ball, box, extrude, lathe, loft, open, paint, rod, shell, side, sideFrame, slab, tileNoise, tube } from './meshKit.js';
 
@@ -240,6 +241,7 @@ const PALETTE = {
   uCamo: { value: [col('#46566b'), col('#1d2838'), col('#30415a'), col('#75869a'), col('#ad9867'), col('#5c5f33'), col('#76603f'), col('#cbb98d')] },
   uGear: { value: [col('#1b2431'), col('#685a3a')] },
   uBand: { value: [col('#3fb6f7'), col('#d8161b')] },
+  uHero: { value: HERO_TONES.map(col) },
 };
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -546,7 +548,7 @@ export function createCrowd(max = 48) {
       .replace('#include <beginnormal_vertex>', 'readBones();\nvec3 objectNormal = vec3(dot(bone0.xyz, normal), dot(bone1.xyz, normal), dot(bone2.xyz, normal));\nvTone = aTone; vSurf = aSurf; vCamoUv = uv * 1.55 + iInfo.y * vec2(7.31, 3.17) + aPart * vec2(0.37, 0.21); vInfo = iInfo.xyz;')
       .replace('#include <begin_vertex>', POSITION);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uCamoMap;\nuniform vec3 uCamo[8];\nuniform vec3 uGear[2];\nuniform vec3 uBand[2];\nvarying vec4 vTone;\nvarying vec4 vSurf;\nvarying vec2 vCamoUv;\nvarying vec3 vInfo;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uCamoMap;\nuniform vec3 uCamo[8];\nuniform vec3 uGear[2];\nuniform vec3 uBand[2];\nuniform vec3 uHero[8];\nvarying vec4 vTone;\nvarying vec4 vSurf;\nvarying vec2 vCamoUv;\nvarying vec3 vInfo;')
       .replace('#include <color_fragment>', `
         vec4 pat = texture2D(uCamoMap, vCamoUv);
         float side = step(0.5, vInfo.x);
@@ -555,16 +557,24 @@ export function createCrowd(max = 48) {
         cloth = mix(cloth, mix(uCamo[2], uCamo[6], side), pat.g);
         cloth = mix(cloth, mix(uCamo[3], uCamo[7], side), pat.b);
         vec3 bandColor = mix(uBand[0], uBand[1], side);
+        float hero = floor(vInfo.z / 10.0 + 0.001);
+        vec3 gear = mix(uGear[0], uGear[1], side);
+        if (hero > 0.5) {
+          vec3 own = uHero[int(hero + 0.5) - 1];
+          cloth = mix(vec3(0.035, 0.038, 0.045), vec3(0.1, 0.105, 0.115), pat.g);
+          cloth = mix(cloth, own * 0.75, pat.b * 0.85);
+          gear = own * 0.62;
+        }
         vec3 tint = vec3(1.0);
         tint = mix(tint, cloth, vSurf.x);
-        tint = mix(tint, mix(uGear[0], uGear[1], side), vSurf.y);
+        tint = mix(tint, gear, vSurf.y);
         tint = mix(tint, bandColor, vSurf.z);
-        diffuseColor.rgb *= vTone.rgb * tint * mix(1.0, vInfo.z, max(vSurf.x, vSurf.y)) * (0.8 + 0.4 * pat.a);`)
+        diffuseColor.rgb *= vTone.rgb * tint * mix(1.0, mod(vInfo.z, 10.0), max(vSurf.x, vSurf.y)) * (0.8 + 0.4 * pat.a);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vTone.a + (pat.a - 0.5) * 0.18, 0.05, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurf.w;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += bandColor * vSurf.z * 0.12;');
   };
-  material.customProgramCacheKey = () => 'soldier-crowd-1';
+  material.customProgramCacheKey = () => 'soldier-crowd-2';
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = (sh) => {
     sh.uniforms.uBones = uniforms.uBones;
@@ -598,7 +608,7 @@ export function createCrowd(max = 48) {
       o += 12;
     }
     used[i] = 1; dirty = true;
-    const arr = info.array, j = i * 4, team = s.team ? 1 : 0, sd = Math.fround(seed), br = Math.fround(0.88 + 0.24 * (Math.sin(seed * 37.3) * 0.5 + 0.5));
+    const arr = info.array, j = i * 4, team = s.team ? 1 : 0, sd = Math.fround(seed), br = Math.fround(0.88 + 0.24 * (Math.sin(seed * 37.3) * 0.5 + 0.5) + 10 * (s.hero || 0));
     if (arr[j] !== team || arr[j + 1] !== sd || arr[j + 2] !== br) { arr[j] = team; arr[j + 1] = sd; arr[j + 2] = br; infoDirty = true; }
   }
 

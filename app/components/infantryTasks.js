@@ -2,7 +2,7 @@ import { LANES } from './infantryArena.js';
 import { clamp, clearSpot, field, finish, notice, rand, reward, sectorNow, shuffle, startPush, zoneCount } from './infantry.js';
 import { blast } from './infantryFight.js';
 import { battle } from './infantryMaps.js';
-import { groundAt, nav } from './infantryNav.js';
+import { groundAt, nav, openSpot } from './infantryNav.js';
 import { breakProp } from './infantryNature.js';
 import { cm } from './netState.js';
 import { playFuse } from './sfxInfantry.js';
@@ -232,7 +232,7 @@ function raid() {
   return task;
 }
 
-export const CTF = { goal: 3, time: 600, extra: 180, back: 25, touch: 1.7, home: 2.6 };
+export const CTF = { goal: 3, time: 600, extra: 180, back: 120, touch: 1.7, home: 2.6 };
 
 function ctf() {
   const flags = [battle.home, battle.far].map((at, team) => ({ team, home: { u: at.u, v: at.v }, u: at.u, v: at.v, y: groundAt(at.u, at.v), state: 'home', by: null, until: 0 }));
@@ -241,6 +241,7 @@ function ctf() {
   let planAt = 0;
   const task = { flags, score, endAt: CTF.time, extra: false, versus: () => score };
 
+  const stolen = (flag) => flag.state === 'carried' && flag.by.team !== flag.team;
   const letGo = (flag) => {
     if (flag.by) flag.by.carry = null;
     flag.by = null;
@@ -255,11 +256,11 @@ function ctf() {
   const drop = (flag, s) => {
     letGo(flag);
     flag.state = 'dropped';
-    flag.u = s.u;
-    flag.v = s.v;
-    flag.y = groundAt(s.u, s.v);
+    openSpot(s.u, s.v, flag);
+    flag.y = groundAt(flag.u, flag.v);
     flag.until = field.time + CTF.back;
-    notice(flag.team === 0 ? 'Your flag is on the ground. Touch it to save it' : 'The red flag was dropped. Grab it!', flag.team === 1 ? 'Your flag is on the ground. Touch it to save it' : 'The red flag was dropped. Grab it!');
+    const text = 'Your flag is on the ground. Pick it up and bring it back';
+    notice(flag.team === 0 ? text : 'The red flag was dropped. Grab it!', flag.team === 1 ? text : 'The red flag was dropped. Grab it!');
   };
   const take = (flag, s) => {
     flag.state = 'carried';
@@ -269,6 +270,19 @@ function ctf() {
     const ours = s === field.me ? 'You have the red flag! Run home' : s.human ? `${s.human} has the red flag!` : 'Your team has the red flag!';
     notice(flag.team === 1 ? ours : 'The enemy took your flag!', flag.team === 0 ? ours : 'The enemy took your flag!');
     reward(s.team, 'Red flag taken', 1500, s);
+  };
+  const rescue = (flag, s) => {
+    flag.state = 'carried';
+    flag.by = s;
+    s.carry = flag;
+    s.order = null;
+    const ours = s === field.me ? 'You have your flag. Bring it back to its place' : `${s.human || 'A friend'} is bringing your flag back`;
+    notice(flag.team === 0 ? ours : 'The enemy is bringing the red flag back', flag.team === 1 ? ours : 'The enemy is bringing the red flag back');
+  };
+  const putBack = (flag, s) => {
+    sendHome(flag);
+    reward(s.team, 'You saved the flag', 3000, s);
+    notice(flag.team === 0 ? 'Your flag is home again' : 'The red flag is home again', flag.team === 1 ? 'Your flag is home again' : 'The red flag is home again');
   };
   const bringHome = (flag, s) => {
     score[s.team] += 1;
@@ -301,9 +315,10 @@ function ctf() {
       const { team } = own;
       const prize = flags[1 - team];
       if (own.state === 'dropped') nearest(team, own.u, own.v, 4, 400, (s) => errands.set(s.id, { u: own.u, v: own.v, radius: 2, push: true, rush: true }));
-      if (own.state === 'carried') nearest(team, own.u, own.v, prize.state === 'home' ? 7 : 10, 400, (s, d) => errands.set(s.id, { u: own.u, v: own.v, radius: 8, push: true, rush: d > 14 }));
+      if (own.state === 'carried' && !stolen(own)) nearest(team, own.u, own.v, 2, 60, (s, d) => errands.set(s.id, { u: own.u, v: own.v, radius: 9, push: true, rush: d > 11 }));
+      if (stolen(own)) nearest(team, own.u, own.v, prize.state === 'home' ? 7 : 10, 400, (s, d) => errands.set(s.id, { u: own.u, v: own.v, radius: 8, push: true, rush: d > 14 }));
       if (prize.state === 'dropped') nearest(team, prize.u, prize.v, 5, 400, (s) => errands.set(s.id, { u: prize.u, v: prize.v, radius: 2, push: true, rush: true }));
-      if (prize.state === 'carried') nearest(team, prize.u, prize.v, 4, 90, (s, d) => errands.set(s.id, { u: prize.u, v: prize.v + (team === 0 ? 5 : -5), radius: 9, push: true, rush: d > 11 }));
+      if (stolen(prize)) nearest(team, prize.u, prize.v, 4, 90, (s, d) => errands.set(s.id, { u: prize.u, v: prize.v + (team === 0 ? 5 : -5), radius: 9, push: true, rush: d > 11 }));
     }
   };
 
@@ -339,6 +354,7 @@ function ctf() {
     const own = flags[s.team];
     const prize = flags[1 - s.team];
     const front = { fu: 0, fv: -side };
+    if (s.carry === own) return { u: own.home.u, v: own.home.v, radius: 2, push: true, rush: true, carry: true, ...front };
     if (s.carry) return { u: own.home.u, v: own.home.v, radius: 2, push: true, rush: own.state === 'home' || task.extra || Math.hypot(s.u - own.home.u, s.v - own.home.v) > 9, carry: true, ...front };
     const errand = errands.get(s.id);
     if (errand) return { ...errand, ...front };
@@ -378,9 +394,8 @@ function ctf() {
           break;
         }
         if (flag.state === 'dropped') {
-          sendHome(flag);
-          reward(s.team, 'Flag saved', 1500, s);
-          notice(flag.team === 0 ? 'Your flag is safe again' : 'The red flag went back', flag.team === 1 ? 'Your flag is safe again' : 'The red flag went back');
+          if (Math.hypot(flag.u - flag.home.u, flag.v - flag.home.v) < CTF.home) putBack(flag, s);
+          else rescue(flag, s);
           break;
         }
       }
@@ -388,6 +403,10 @@ function ctf() {
     for (const flag of flags) {
       const s = flag.by;
       const own = flags[1 - flag.team];
+      if (s && s.team === flag.team) {
+        if (Math.hypot(s.u - flag.home.u, s.v - flag.home.v) < CTF.home) putBack(flag, s);
+        continue;
+      }
       if (s && (own.state === 'home' || task.extra) && Math.hypot(s.u - own.home.u, s.v - own.home.v) < CTF.home) bringHome(flag, s);
       if (field.over) return true;
     }
@@ -435,10 +454,13 @@ function ctf() {
   };
   task.state = () => {
     const [own, prize] = flags;
+    if (field.me.carry === own) return 'Bring your flag back to its place';
     if (field.me.carry) return own.state === 'home' || task.extra ? 'Bring the red flag home!' : 'Your flag is away! Get it back first';
-    if (own.state === 'carried') return 'The enemy has your flag!';
-    if (own.state === 'dropped') return 'Your flag is on the ground. Touch it';
-    if (prize.state === 'carried') return 'Your team has the red flag. Protect it';
+    if (stolen(own)) return 'The enemy has your flag!';
+    if (own.state === 'carried') return 'A friend is bringing your flag back';
+    if (own.state === 'dropped') return 'Your flag is on the ground. Bring it back';
+    if (stolen(prize)) return 'Your team has the red flag. Protect it';
+    if (prize.state === 'carried') return 'The enemy is bringing the red flag back. Stop them!';
     return prize.state === 'dropped' ? 'The red flag is on the ground. Grab it!' : 'Take the red flag';
   };
   return task;

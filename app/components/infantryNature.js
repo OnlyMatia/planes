@@ -22,21 +22,24 @@ const LASTS = {
   hay: 220, bench: 240, wire: 700, fence: 260, tent: 380, lamp: 1100, crates: 480, chest: 700, abatis: 600, log: 680, haystack: 640, planter: 760, barricade: 760, brokenwall: 1000,
   sandbags: 950, hedgehog: 2600, kiosk: 950, barrier: 1500, logpile: 1000, rubble: 1000, carwreck: 1900, jeep: 2100, van: 2400, bigtrunk: 1400, rock: 1700,
   truck: 3100, container: 3600, generator: 3300, bus: 3800, fountain: 2100, rubblepile: 2000, boulder: 3000, antenna: 2600, watchtower: 2400, cabin: 2800,
+  tunnel: 5200, hangar: 9000,
   barn: 4200, ruin: 4600, shop: 5600, house: 5600, halfruin: 6000, dugout: 6500, pillbox: 7500, tallhouse: 7200, warehouse: 8000, tower: 8500, flats: 10500,
 };
 const RESIST = { wood: 1, cloth: 1, dirt: 0.6, metal: 0.3, stone: 0.38 };
 export const BLOWN = { wood: 1.25, cloth: 1.4, dirt: 0.95, stone: 1, metal: 0.8, glass: 1 };
 const TOPPLES = new Set(['watchtower', 'antenna', 'lamp', 'tower']);
-const SINKS = new Set(['house', 'tallhouse', 'flats', 'shop', 'warehouse', 'ruin', 'halfruin', 'barn', 'dugout', 'pillbox', 'cabin']);
+const SINKS = new Set(['hangar', 'tunnel', 'house', 'tallhouse', 'flats', 'shop', 'warehouse', 'ruin', 'halfruin', 'barn', 'dugout', 'pillbox', 'cabin']);
 const ENGINES = new Set(['truck', 'jeep', 'generator', 'van', 'bus', 'carwreck']);
 const FORCE = {
   grenade: { power: 1, props: 2.4, blow: 560, whole: 1.25, trees: 2.6, gust: 0.8, shed: 9 },
+  mine: { power: 1, props: 2.2, blow: 520, whole: 1.2, trees: 2.4, gust: 0.8, shed: 8 },
   rocket: { power: 2, props: 3.1, blow: 1450, whole: 1.9, trees: 3.8, gust: 1.1, shed: 12 },
   shell: { power: 2, props: 3.9, blow: 1900, whole: 1.7, trees: 4.4, gust: 1.3, shed: 14 },
   bomb: { power: 3, props: 6.5, blow: 3600, whole: 1.4, trees: 7.5, gust: 2.1, shed: 20 },
 };
 const NAMES = {
   watchtower: 'Watchtower', antenna: 'Radio tower', tower: 'Clock tower', lamp: 'Street lamp', house: 'House', tallhouse: 'House', flats: 'Apartment block', shop: 'Shop', warehouse: 'Warehouse', ruin: 'Ruin', halfruin: 'Ruin',
+  hangar: 'Hangar', tunnel: 'Tunnel',
   barn: 'Barn', cabin: 'Cabin', dugout: 'Bunker', pillbox: 'Bunker', container: 'Container', truck: 'Truck', jeep: 'Jeep', van: 'Van', bus: 'Bus', carwreck: 'Car', generator: 'Generator', kiosk: 'Kiosk', fountain: 'Fountain',
   boulder: 'Boulder', rock: 'Rock', sandbags: 'Sandbags', barrier: 'Barrier', brokenwall: 'Wall', barricade: 'Barricade', crates: 'Crates', chest: 'Chest', tent: 'Tent', logpile: 'Logs', log: 'Log', bigtrunk: 'Log', abatis: 'Barricade', haystack: 'Haystack', hay: 'Hay', rubble: 'Rubble', rubblepile: 'Rubble', planter: 'Planter', bench: 'Bench', fence: 'Fence', hedgehog: 'Steel barrier', wire: 'Barbed wire',
 };

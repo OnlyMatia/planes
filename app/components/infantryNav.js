@@ -248,7 +248,7 @@ function fillBlocked() {
   for (let k = 0; k < W * H; k++) if (!seen[k]) nav.blocked[k] = 1;
 }
 
-export const FIRM = new Set(['cabin', 'dugout', 'container', 'truck', 'boulder', 'bigtrunk', 'hedgehog', 'watchtower', 'antenna', 'generator', 'logpile', 'pillbox', 'barn', 'house', 'tallhouse', 'flats', 'shop', 'ruin', 'halfruin', 'warehouse', 'tower', 'rubblepile', 'bus', 'fountain']);
+export const FIRM = new Set(['hangar', 'tunnel', 'cabin', 'dugout', 'container', 'truck', 'boulder', 'bigtrunk', 'hedgehog', 'watchtower', 'antenna', 'generator', 'logpile', 'pillbox', 'barn', 'house', 'tallhouse', 'flats', 'shop', 'ruin', 'halfruin', 'warehouse', 'tower', 'rubblepile', 'bus', 'fountain']);
 
 function heavyNear(u, v) {
   for (let oj = -1; oj <= 1; oj++) {
@@ -822,6 +822,17 @@ export function blockedAt(u, v) {
   const i = Math.floor((u - U0) / CELL);
   const j = Math.floor((v - V0) / CELL);
   return i < 0 || j < 0 || i >= W || j >= H || nav.blocked[j * W + i] === 1;
+}
+
+export function openSpot(u, v, out) {
+  out.u = u;
+  out.v = v;
+  if (!blockedAt(u, v)) return out;
+  const k = openCell(u, v);
+  if (k < 0) return out;
+  out.u = U0 + ((k % W) + 0.5) * CELL;
+  out.v = V0 + (((k / W) | 0) + 0.5) * CELL;
+  return out;
 }
 
 export function solidsNear(u, v, reach, visit) {

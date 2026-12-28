@@ -4,7 +4,8 @@ import { game } from './game.js';
 import { crater } from './groundHits.js';
 import { eyeOf, fallen, field, heightOf, place, rand } from './infantry.js';
 import { canFall, knock, release } from './infantryDown.js';
-import { BLASTS, GUN_IDS } from './infantryGuns.js';
+import { burst, shakeMines, shootMines } from './infantryGear.js';
+import { BLASTS, GUN_IDS, THROWS } from './infantryGuns.js';
 import { breakPane, paneHit } from './infantryCarve.js';
 import { castRay, clearLine, groundAt, nav, ray } from './infantryNav.js';
 import { PROPS } from './infantryLayout.js';
@@ -35,7 +36,8 @@ function finish(s, amount, by) {
 }
 
 export function harm(s, amount, by, head = false, quiet = false) {
-  if (!s.alive || field.over || field.time < s.shield) return false;
+  if (!s.alive || s.air || field.over || field.time < s.shield) return false;
+  if (!follows()) s.how = field.how || (by ? by.arm || by.gun : '');
   if (s.down) return finish(s, amount, by);
   if (follows()) {
     if (by === field.me && by && by !== s) field.mark = { at: field.time, head, down: false, friend: s.team === by.team };
@@ -43,7 +45,7 @@ export function harm(s, amount, by, head = false, quiet = false) {
   }
   let hurtBy = s.player ? amount * (by?.player && by !== s ? 0.7 : 0.46) : amount;
   if (s.armor > 0) {
-    const taken = Math.min(s.armor, hurtBy * 0.65);
+    const taken = Math.min(s.armor, hurtBy);
     s.armor -= taken;
     hurtBy -= taken;
   }
@@ -163,6 +165,7 @@ export function shoot(shooter, muzzle, ou, oy, ov, du, dy, dv, damage, { reach =
   tell('shot', shooter.id, cm(hit.u), cm(hit.y), cm(hit.v), hit.soldier ? 'cloth' : d < reach - 0.01 ? kindOf : '', mm(ray.nu), mm(ray.ny), mm(ray.nv), solid?.type === 'tree' && !hit.soldier ? solid.tree.id : -1, shown ? 1 : 0, size, shooter.seat ? 1 : 0, GUN_IDS.indexOf(gun || shooter.arm || shooter.gun));
   if (shown) field.fx.tracers.push({ x: muzzle.x, y: muzzle.y, z: muzzle.z, to: place(hit.u, hit.y, hit.v, new THREE.Vector3()), team: shooter.team, size });
   if (!quiet) whiz(shooter, ou, oy, ov, du, dy, dv, d);
+  if (shooter.player || !follows()) shootMines(ou, oy, ov, du, dy, dv, d);
   if (hit.soldier) {
     const s = hit.soldier;
     const worn = d < fall ? 1 : Math.max(0.6, 1 - (d - fall) / 320);
@@ -189,8 +192,10 @@ export function blast(kind, u, y, v, by, real = true) {
   playBlast(kind, at);
   crater(at, kind === 'bomb' ? 5 : kind === 'shell' ? 3 : 2.4, 0.4, { scorch: 0.8, heat: 0.1 });
   shakeWoods(kind, u, y, v, by, real);
+  if (real) shakeMines(u, y, v, radius * 0.6);
   if (real) field.tank?.hurt(kind, u, y, v, by);
   if (real) field.task?.hurt?.(kind, u, y, v, by);
+  field.how = kind;
   for (const s of real ? field.soldiers : []) {
     if (!s.alive || s.inside) continue;
     const d = Math.hypot(s.u - u, s.v - v, s.y + 0.8 - y);
@@ -203,15 +208,16 @@ export function blast(kind, u, y, v, by, real = true) {
     if (amount > 1) harm(s, amount, by);
     if (s === field.me && s.alive) field.shake = Math.max(field.shake || 0, share);
   }
+  field.how = '';
   const me = field.me;
   const far = Math.hypot(me.u - u, me.v - v);
   field.shake = Math.max(field.shake || 0, Math.max(0, 1 - far / (radius * 4)) * 0.8);
 }
 
-export function throwShell(s, u, y, v, du, dy, dv, fuse) {
-  field.shells.push({ u, y, v, du, dy, dv, until: field.time + fuse, by: s, spin: Math.random() * 6, rest: false });
-  if (s === field.me) ask('grenade', cm(u), cm(y), cm(v), cm(du), cm(dy), cm(dv), fuse);
-  tell('grenade', s.id, cm(u), cm(y), cm(v), cm(du), cm(dy), cm(dv), mm(fuse));
+export function throwShell(s, u, y, v, du, dy, dv, fuse, kind = 'grenade') {
+  field.shells.push({ u, y, v, du, dy, dv, until: field.time + fuse, by: s, kind, spin: Math.random() * 6, rest: false });
+  if (s === field.me) ask('grenade', cm(u), cm(y), cm(v), cm(du), cm(dy), cm(dv), fuse, THROWS.indexOf(kind));
+  tell('grenade', s.id, cm(u), cm(y), cm(v), cm(du), cm(dy), cm(dv), mm(fuse), THROWS.indexOf(kind));
 }
 
 export function launchRocket(s, u, y, v, du, dy, dv, kind = 'rocket') {
@@ -258,7 +264,7 @@ export function updateShells(dt) {
     const g = list[i];
     if (field.time >= g.until) {
       list.splice(i, 1);
-      blast('grenade', g.u, g.y, g.v, g.by);
+      burst(g);
       continue;
     }
     g.spin += dt * Math.hypot(g.du, g.dv) * 1.6;

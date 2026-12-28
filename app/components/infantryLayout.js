@@ -1,3 +1,4 @@
+import { ARENA_PROPS } from './arenaModel.js';
 import { FIELD_PROPS } from './fieldModels.js';
 import { HOUSE_PROPS } from './houseModels.js';
 import { planArena } from './infantryArena.js';
@@ -29,6 +30,7 @@ const PROPS = {
   ...FIELD_PROPS,
   ...TOWN_PROPS,
   ...HOUSE_PROPS,
+  ...ARENA_PROPS,
 };
 
 const SOLIDS = {
@@ -51,7 +53,7 @@ const SOLIDS = {
   antenna: [[0, 0, 2.6, 2.6, 40]],
   generator: [[0, 0, 12.4, 5.8, 3]],
 };
-for (const [type, def] of Object.entries({ ...FIELD_PROPS, ...TOWN_PROPS, ...HOUSE_PROPS })) SOLIDS[type] = def.solids;
+for (const [type, def] of Object.entries({ ...FIELD_PROPS, ...TOWN_PROPS, ...HOUSE_PROPS, ...ARENA_PROPS })) SOLIDS[type] = def.solids;
 
 const KITS = {
   camp: [['truck', -38, 12, 0.5], ['truck', 34, 8, -0.35], ['jeep', -18, 14, 1.2], ['tent', -28, -12, 0.3], ['tent', 30, -10, -0.4], ['crates', 10, 12, 0.4], ['crates', -10, -11, 0.1]],
@@ -72,7 +74,7 @@ const KITS = {
   hall: [['fountain', 0, 8, 0], ['barricade', -6, 17, 0], ['barricade', 7, 18, 0.1], ['sandbags', -9, 3, 0.4], ['sandbags', 9, 3, -0.4], ['van', -13, -6, 0.2], ['crates', 5, -4, 0.2], ['hedgehog', 0, 25, 0.7], ['planter', 14, -4, 1.57]],
 };
 
-const SITS = new Set(['cabin', 'dugout', 'container', 'truck', 'tent', 'generator', 'watchtower', 'logpile', 'antenna', 'jeep', 'pillbox', 'barn', 'haystack', 'bus', 'van', 'kiosk', 'fountain', 'tower', 'shop', 'warehouse', 'halfruin', 'ruin', 'house', 'tallhouse', 'flats']);
+const SITS = new Set(['hangar', 'tunnel', 'cabin', 'dugout', 'container', 'truck', 'tent', 'generator', 'watchtower', 'logpile', 'antenna', 'jeep', 'pillbox', 'barn', 'haystack', 'bus', 'van', 'kiosk', 'fountain', 'tower', 'shop', 'warehouse', 'halfruin', 'ruin', 'house', 'tallhouse', 'flats']);
 const layout = { trail: [], doors: 0 };
 
 function rng(seed) {

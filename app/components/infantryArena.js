@@ -32,6 +32,13 @@ export function planArena(p) {
   for (const q of [home, far]) paintBox(-34, 34, q.v - 15, q.v + 15, -0.72);
 
   p.put('tower', 0, 0, 0);
+  p.put('hangar', 65.6, 0, 0);
+  p.put('hangar', -65.6, 0, Math.PI);
+  for (const s of [-1, 1]) {
+    for (const v of [23.4, 37, 50.6, 64.2, 77.8]) pair('tunnel', s * 81.2, v, s > 0 ? 0 : Math.PI, 0.2);
+    pair('tunnel', s * 30.4, 12, s > 0 ? 0 : Math.PI, 0.2);
+    pair('tunnel', s * 47.6, 84, s > 0 ? 0 : Math.PI, 0.2);
+  }
   for (const [type, u, v, a] of [
     ['fountain', 13.5, 13, 0], ['kiosk', -14, 14, 0.4], ['planter', 7, 17, 0], ['planter', 17.5, 4, 1.57], ['bench', 13, 7.5, 0], ['sandbags', -8, 9.5, 0.5], ['barricade', -17, 4.5, 1.45], ['carwreck', 4, 11, 0.5],
     ['sandbags', 6.5, home.v - 13, 0.1], ['sandbags', -6.5, home.v - 13, -0.1], ['sandbags', 13.5, home.v - 5, 1.35], ['sandbags', -13.5, home.v - 5, -1.35], ['barrier', 9, home.v + 7, 0.5], ['barrier', -9, home.v + 7, -0.5],

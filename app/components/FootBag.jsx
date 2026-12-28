@@ -5,8 +5,8 @@ import BagIcon from './bagIcons.jsx';
 import { bag, watchBag } from './footBag.js';
 import { startPointer } from './bagPointer.js';
 import { field } from './infantry.js';
-import { GRENADES, GUNS } from './infantryGuns.js';
-import { GOODS, isGun, nameOfItem } from './infantryLoot.js';
+import { GUNS, MOST, RADIOS, THROWS, TIERS } from './infantryGuns.js';
+import { GOODS, isGun, nameOfItem, tierOf } from './infantryLoot.js';
 import { HEALS } from './infantryMeds.js';
 import { kit } from './infantryPlayer.js';
 
@@ -15,11 +15,12 @@ const SLOT = 'rgba(255,255,255,0.07)';
 
 function Cell({ item, where, i, mark, wait = 0 }) {
   const gun = isGun(item);
+  const tone = item ? TIERS[tierOf(item)].tone : null;
   return (
     <div
       data-cell={`${where}:${i}`}
       className="relative h-[4.6rem] w-[5.4rem] data-[hot]:outline-2 data-[hot]:outline-amber-200 data-[lifted]:[&>*]:opacity-25"
-      style={{ background: mark ? 'rgba(255,211,107,0.2)' : SLOT, boxShadow: mark ? 'inset 0 0 0 2px rgb(255,211,107)' : 'inset 0 0 0 1px rgba(255,255,255,0.12)' }}
+      style={{ background: tone ? `linear-gradient(to top, ${tone}70, ${tone}1c)` : SLOT, boxShadow: `${tone ? `inset 0 -4px 0 ${tone}, ` : ''}inset 0 0 0 ${mark ? '2px #ffffff' : `1px ${tone ? `${tone}88` : 'rgba(255,255,255,0.12)'}`}` }}
     >
       {item && (
         <div key={`${item.id}`} className="absolute inset-0 flex animate-[bagfind_0.22s_ease-out_both] flex-col items-center justify-between px-1 pt-2 pb-1" style={{ animationDelay: `${wait}ms` }}>
@@ -44,12 +45,11 @@ function Grid({ list, where, columns, mark = -1, search = false }) {
   );
 }
 
-function Count({ id, name, text }) {
+function Count({ id, text }) {
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-1.5 px-1 py-0.5" style={{ background: SLOT, boxShadow: `inset 0 -2px 0 ${TIERS[GOODS[id].tier].tone}`, opacity: text.startsWith('0') ? 0.45 : 1 }}>
       <BagIcon id={id} className="h-6 w-12" />
-      <span>{name}</span>
-      <b className="tabular-nums">{text}</b>
+      <b className="text-base tabular-nums">{text}</b>
     </div>
   );
 }
@@ -84,10 +84,14 @@ function Panel() {
           <Grid list={kit.bag} where="bag" columns={6} />
           <div className="mt-4 mb-1.5 font-semibold">In your hands: keys 1 to 6</div>
           <Grid list={kit.slots} where="slots" columns={6} mark={kit.at} />
-          <div className="mt-4 flex justify-between text-[13px]">
-            <Count id="aid" name="First aid" text={`${kit.heals}/${HEALS}`} />
-            <Count id="grenade" name="Grenades" text={`${kit.grenades}/${GRENADES}`} />
-            <Count id="armor" name="Armor" text={`${Math.round(field.me.armor || 0)}%`} />
+          <div className="mt-4 grid grid-cols-4 gap-1.5 text-[13px]">
+            {THROWS.map((id) => (
+              <Count key={id} id={id} text={`${kit.throws[id]}/${MOST}`} />
+            ))}
+            <Count id="aid" text={`${kit.heals}/${HEALS}`} />
+            <Count id="revive" text={`${kit.revives}/1`} />
+            <Count id="radio" text={`${kit.radios}/${RADIOS}`} />
+            <Count id="armor" text={`${Math.round(field.me.armor || 0)}`} />
           </div>
         </div>
         {chest && (
@@ -101,7 +105,7 @@ function Panel() {
         )}
       </div>
       <div className="mt-3 flex min-h-14 w-[38rem] flex-col items-center justify-center px-4 py-1.5 text-center" style={{ background: PANEL }}>
-        <b className="text-base">{seen ? nameOfItem(seen) : info ? '' : chest ? 'Click a thing to take it, or drag it where you want it' : 'Drag your guns to swap them'}</b>
+        <b className="text-base" style={{ color: seen ? TIERS[tierOf(seen)].tone : undefined }}>{seen ? nameOfItem(seen) : info ? '' : chest ? 'Click a thing to take it, or drag it where you want it' : 'Drag your guns to swap them'}</b>
         {info && <span className={seen ? 'text-sm' : 'text-base font-semibold'}>{info}</span>}
       </div>
       <div ref={ghost} className="pointer-events-none absolute top-0 left-0 h-[4.6rem] w-[5.4rem] opacity-0 drop-shadow-lg" />

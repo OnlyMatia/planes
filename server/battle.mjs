@@ -5,15 +5,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { game, resetGame } from '../app/components/game.js';
-import { ALLIES, clamp, field, freeCover, leaveSeat, MAX_SOLDIERS, respawn, startField, updateSector } from '../app/components/infantry.js';
+import { ALLIES, clamp, clearSpot, field, freeCover, leaveSeat, MAX_SOLDIERS, respawn, startField, updateSector } from '../app/components/infantry.js';
 import { updateBots } from '../app/components/infantryAi.js';
 import { containerOf, updateBodies } from '../app/components/infantryBodies.js';
 import { dropCells } from '../app/components/infantryCarve.js';
 import { digStroke } from '../app/components/infantryDig.js';
-import { updateDown } from '../app/components/infantryDown.js';
+import { raise, updateDown } from '../app/components/infantryDown.js';
+import { checkpoint, RING, settle } from '../app/components/infantryDrop.js';
 import { sprayFire, updateFires } from '../app/components/infantryFire.js';
 import { harm, launchRocket, throwShell, updateRockets, updateShells, updateStrike } from '../app/components/infantryFight.js';
-import { GUN_IDS, GUNS, STRIKE_COOLDOWN } from '../app/components/infantryGuns.js';
+import { mines, placeMine, popMine, updateGear } from '../app/components/infantryGear.js';
+import { GUN_IDS, GUNS, STRIKE_COOLDOWN, THROWS } from '../app/components/infantryGuns.js';
 import { cleanItem, emptied, keyOf } from '../app/components/infantryLoot.js';
 import { battle, FIELD, rollOnline, setBattle } from '../app/components/infantryMaps.js';
 import { HEAL_HP } from '../app/components/infantryMeds.js';
@@ -33,7 +35,7 @@ const SNAP = 0.05;
 const NEXT_AFTER = 5;
 const IDLE_AFTER = 90;
 const PLAYERS = 24;
-const LASTING = new Set(['break', 'burn', 'cells', 'fell', 'squash', 'dig', 'chest', 'fire']);
+const LASTING = new Set(['break', 'burn', 'cells', 'fell', 'squash', 'dig', 'chest', 'fire', 'smoke', 'mine', 'unmine']);
 const TANK_GUN = { gap: 0.082, damage: 24, head: 1.9, fall: 70 };
 
 const people = new Map();
@@ -120,6 +122,9 @@ function takeOver(s) {
   s.rescue = null;
   s.path.length = 0;
   s.board = null;
+  s.air = 0;
+  s.hang = 0;
+  s.spare = false;
   s.target = null;
   s.rushing = false;
   s.state = 'idle';
@@ -127,10 +132,21 @@ function takeOver(s) {
   s.gas = 0;
   s.steer = 0;
   s.gun = 'rifle';
-  s.strike ??= { readyAt: field.time + 20, at: -1, u: 0, v: 0, y: 0, du: 1, dv: 0, dropped: 0, by: s };
+  s.strike ??= { readyAt: field.time, at: -1, u: 0, v: 0, y: 0, du: 1, dv: 0, dropped: 0, by: s };
 }
 
 function giveBack(s) {
+  s.spare = false;
+  if (s.air || s.drop) {
+    s.air = 0;
+    s.drop = null;
+    s.landed = true;
+    const at = checkpoint();
+    clearSpot(at.u, at.v, 8, s);
+    s.y = groundAt(s.u, s.v);
+    s.vu = 0;
+    s.vv = 0;
+  }
   if (s.down) s.down = field.time;
   s.player = false;
   s.quiet = false;
@@ -152,12 +168,12 @@ function names() {
 }
 
 function stateNow() {
-  return { at: field.at, by: field.attacker, stage: field.stage, p: mm(field.progress), a: field.attackers, d: field.defenders, k: field.tickets, n: field.troops, over: field.over, task: field.task?.pack?.() ?? null };
+  return { at: field.at, by: field.attacker, stage: field.stage, p: mm(field.progress), a: field.attackers, d: field.defenders, k: field.tickets, n: field.troops, over: field.over, z: field.takenAt < 0 ? 0 : 1, task: field.task?.pack?.() ?? null };
 }
 
 function welcome(p, fresh) {
   const s = p.man;
-  send([p.id], ['welcome', { ...info(), id: s.id, t: field.time, fresh, lives: s.lives, u: s.u, v: s.v, yaw: s.yaw, alive: s.alive, names: names(), log: log.slice(p.seen), state: stateNow() }]);
+  send([p.id], ['welcome', { ...info(), id: s.id, t: field.time, fresh, lives: s.lives, u: s.u, v: s.v, yaw: s.yaw, alive: s.alive, drop: s.drop, names: names(), log: log.slice(p.seen), state: stateNow() }]);
   p.seen = log.length;
 }
 
@@ -178,6 +194,7 @@ function join(p, [name, team, key]) {
     return;
   }
   takeOver(s);
+  s.landed = false;
   s.human = p.name;
   p.man = s;
   p.seen = 0;
@@ -194,6 +211,7 @@ function leave(p) {
     giveBack(p.man);
     net.out.push(['name', p.man.id, '']);
     p.man.human = '';
+    p.man.landed = false;
     p.man = null;
   }
   p.stage = 'lobby';
@@ -262,6 +280,8 @@ const ACTS = {
     const gun = GUNS[pick(GUN_IDS, m[11])];
     s.arm = gun ? gun.id : '';
     s.quiet = !!gun?.quiet;
+    s.air = s.drop ? (flags >> 4) & 3 || 1 : 0;
+    s.spare = !!(flags & 64);
   },
   look(p, s, m) {
     s.yaw = num(m[0], -1e5, 1e5);
@@ -292,8 +312,31 @@ const ACTS = {
     launchRocket(s, num(m[0]), num(m[1]), num(m[2]), unit(m[3]), unit(m[4]), unit(m[5]));
   },
   grenade(p, s, m) {
-    if (s.seat || !ready(p, 'grenade', 1)) return;
-    throwShell(s, num(m[0]), num(m[1]), num(m[2]), num(m[3], -40, 40), num(m[4], -40, 40), num(m[5], -40, 40), num(m[6], 0.2, 4));
+    const kind = pick(THROWS, m[7]) || 'grenade';
+    if (s.seat || kind === 'mine' || !ready(p, 'grenade', 1)) return;
+    throwShell(s, num(m[0]), num(m[1]), num(m[2]), num(m[3], -40, 40), num(m[4], -40, 40), num(m[5], -40, 40), num(m[6], 0.2, 4), kind);
+  },
+  mine(p, s, m) {
+    const [u, y, v] = [num(m[0]), num(m[1]), num(m[2])];
+    if (s.seat || !reach(s, u, v, 3.5) || Math.abs(y - s.y) > 2.5 || !ready(p, 'grenade', 1)) return;
+    placeMine(s, u, y, v, num(m[3], -1e5, 1e5));
+  },
+  popmine(p, s, [id]) {
+    const m = mines.list.find((q) => q.id === id);
+    if (m && reach(s, m.u, m.v, 400) && ready(p, 'popmine', 0.1)) popMine(id);
+  },
+  land(p, s, m) {
+    if (!s.drop) return;
+    s.u = num(m[0], FIELD.u0, FIELD.u1);
+    s.v = num(m[1], FIELD.v0, FIELD.v1);
+    s.y = num(m[2], -500, 9000);
+    settle(s, Math.hypot(s.u - s.drop.tu, s.v - s.drop.tv) <= RING + 0.3);
+  },
+  selfup(p, s) {
+    if (s.down && s.spare) {
+      s.spare = false;
+      raise(s, s);
+    }
   },
   strike(p, s, m) {
     const k = s.strike;
@@ -384,7 +427,8 @@ function handle(p, message) {
   } else if (what === 'ping') send([p.id], ['pong', rest[0]]);
   else if (p.stage === 'in' && p.man && Object.hasOwn(ACTS, what) && !field.over) {
     if (!p.man.alive && what !== 'pane') return;
-    if (p.man.down && what !== 'move' && what !== 'giveup' && what !== 'pane') return;
+    if (p.man.down && what !== 'move' && what !== 'giveup' && what !== 'selfup' && what !== 'pane') return;
+    if (p.man.drop && what !== 'move' && what !== 'land') return;
     ACTS[what](p, p.man, rest);
   }
 }
@@ -433,6 +477,7 @@ function step(dt) {
   updateRockets(dt);
   strikes();
   updateNature();
+  updateGear();
   updateFires();
   updateDown(dt);
   updateBodies();

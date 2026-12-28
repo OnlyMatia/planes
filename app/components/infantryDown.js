@@ -2,7 +2,7 @@ import { clamp, fallen, field, freeCover } from './infantry.js';
 import { game } from './game.js';
 import { floorAt, pushOut } from './infantryNav.js';
 import { ask, net, tell } from './netState.js';
-import { playPickup } from './sfxInfantry.js';
+import { playHeal, playPickup } from './sfxInfantry.js';
 
 export const BLEED = 26;
 export const LIFT = 3;
@@ -16,8 +16,10 @@ const MEDICS = 2;
 const NEAR = 2.1;
 const CRAWL = 0.85;
 const QUIT = 1.1;
+export const SELF = 2.6;
 
 export function canFall(s, head = false) {
+  if (s.player && s.spare && !s.seat && !field.over) return true;
   if (s.seat || s.post || field.over || (!s.player && (head || Math.random() > KNOCK))) return false;
   const far = s.player ? HELP : BUDDY;
   return field.soldiers.some((o) => o !== s && o.alive && !o.down && o.team === s.team && !o.inside && Math.hypot(o.u - s.u, o.v - s.v) < far);
@@ -51,7 +53,7 @@ export function release(s) {
   s.lift = 0;
 }
 
-function raise(s, who) {
+export function raise(s, who) {
   release(s);
   s.hp = RAISED;
   s.raisedAt = field.time;
@@ -132,6 +134,18 @@ export function layLow(me, kit, keys, dt, radius) {
   pushOut(me, radius, me.y, 0.8, true);
   me.y += (floorAt(me.u, me.v, me.y + 0.2, 0.2, true) - me.y) * (1 - Math.exp(-dt * 12));
   kit.speed = Math.hypot(me.vu, me.vv);
+  if (kit.revives > 0) {
+    kit.selfUp = keys.KeyH ? (kit.selfUp || 0) + dt / SELF : 0;
+    if (kit.selfUp >= 1) {
+      kit.selfUp = 0;
+      kit.revives = 0;
+      me.spare = false;
+      if (net.role === 'client') ask('selfup');
+      else raise(me, me);
+      playHeal();
+      return;
+    }
+  }
   kit.quit = keys.KeyF ? (kit.quit || 0) + dt / QUIT : 0;
   if (kit.quit < 1) return;
   kit.quit = 0;

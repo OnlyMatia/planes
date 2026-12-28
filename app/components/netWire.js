@@ -1,9 +1,9 @@
 import { GUN_IDS } from './infantryGuns.js';
 
-export const VERSION = 2;
+export const VERSION = 3;
 export const SEND_GAP = 0.05;
 const HEAD = 12;
-const EACH = 23;
+const EACH = 24;
 const TANK_FLOATS = 15;
 const TANK = TANK_FLOATS * 4 + 8;
 
@@ -15,6 +15,8 @@ export const SPRINT = 16;
 export const LMG = 32;
 export const DOWN = 64;
 export const HOT = 128;
+export const FALL = 1;
+export const HANG = 2;
 
 const clip = (x, a, b) => (x < a ? a : x > b ? b : x);
 const TAU = Math.PI * 2;
@@ -43,6 +45,7 @@ export function packSnapshot(time, soldiers, tank, ground) {
     d.setFloat32(o + 17, s.alive ? (s.down ? s.down - time : 0) : clip(s.respawnAt - time, 0, 1e4), true);
     d.setUint8(o + 21, Math.max(0, GUN_IDS.indexOf(s.arm || s.gun)));
     d.setUint8(o + 22, clip(Math.round((s.lift || 0) * 255), 0, 255));
+    d.setUint8(o + 23, s.alive ? s.air || 0 : 0);
     o += EACH;
   }
   if (tank) {
@@ -63,7 +66,7 @@ export function readSnapshot(buffer, ground) {
   for (let i = 0; i < count; i++) {
     snap.men[i] = {
       u: d.getInt16(o, true) / 90, v: d.getInt16(o + 2, true) / 90, y: d.getInt16(o + 4, true) / 100 + ground, yaw: d.getUint16(o + 6, true) / 10430, pitch: d.getInt8(o + 8) / 80,
-      vu: d.getInt8(o + 9) / 12, vv: d.getInt8(o + 10) / 12, crouch: d.getUint8(o + 11) / 255, aim: d.getUint8(o + 12) / 255, hp: d.getUint8(o + 13), armor: d.getUint8(o + 14), flags: d.getUint8(o + 15), lives: d.getUint8(o + 16), back: d.getFloat32(o + 17, true), arm: GUN_IDS[d.getUint8(o + 21)] || 'rifle', lift: d.getUint8(o + 22) / 255,
+      vu: d.getInt8(o + 9) / 12, vv: d.getInt8(o + 10) / 12, crouch: d.getUint8(o + 11) / 255, aim: d.getUint8(o + 12) / 255, hp: d.getUint8(o + 13), armor: d.getUint8(o + 14), flags: d.getUint8(o + 15), lives: d.getUint8(o + 16), back: d.getFloat32(o + 17, true), arm: GUN_IDS[d.getUint8(o + 21)] || 'rifle', lift: d.getUint8(o + 22) / 255, air: d.getUint8(o + 23),
     };
     o += EACH;
   }

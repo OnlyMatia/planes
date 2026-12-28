@@ -7,10 +7,12 @@ import * as THREE from 'three';
 import { pointerDown, pointerMove, pointerUp } from './bagPointer.js';
 import { BASE_MODEL_URLS } from './baseModel.js';
 import { clearBattle } from './battleClear.js';
+import { DropScene } from './dropModel.js';
 import { env } from './environment.js';
 import { fieldShadowUniforms } from './fieldShadow.js';
 import { bag, closeBag, openBag } from './footBag.js';
 import { isGameKey } from './footKeys.js';
+import { heroOf } from './heroTones.js';
 import { game } from './game.js';
 import { DUCK, eyeOf, field, MAX_SOLDIERS, place, STAND, startField, stopField, updateSector, worldYaw } from './infantry.js';
 import { Flags, medGeometry } from './flagModel.js';
@@ -18,9 +20,12 @@ import { MEDS, meds, placeMeds } from './infantryMeds.js';
 import { muzzleOf, updateBots } from './infantryAi.js';
 import { BODIES, bodies, sunk, updateBodies } from './infantryBodies.js';
 import { digUniforms } from './infantryDig.js';
+import { drop } from './infantryDrop.js';
 import { updateDown } from './infantryDown.js';
 import { updateRockets, updateShells, updateStrike } from './infantryFight.js';
 import { updateFires } from './infantryFire.js';
+import { GearScene } from './gearModel.js';
+import { updateGear } from './infantryGear.js';
 import { GunEffects } from './infantryFlash.js';
 import { BattleForest } from './infantryForest.js';
 import { Grass } from './infantryGrass.js';
@@ -175,13 +180,14 @@ function useSoldierInput(live, keys) {
         return;
       }
       if (!e.repeat && !game.paused) {
-        if ((e.code === 'Tab' || e.code === 'KeyI') && field.me.alive && !field.me.down && !field.me.seat && !field.over) openBag();
+        if ((e.code === 'Tab' || e.code === 'KeyI') && field.me.alive && !field.me.air && !field.me.down && !field.me.seat && !field.over) openBag();
         if (e.code === 'KeyR') press.reload = true;
         if (e.code === 'KeyG') {
           press.grenade = true;
           input.lob = true;
         }
         if (e.code === 'KeyE') press.strike = true;
+        if (e.code === 'KeyT') press.next = true;
         if (e.code === 'KeyQ') press.rocket = true;
         if (e.code === 'Space') press.jump = true;
         if (e.code === 'KeyF') press.use = true;
@@ -276,15 +282,17 @@ function buildWorld(scene) {
   const flash = new THREE.PointLight('#ffb765', 0, 14, 1.6);
   const nature = new NatureEffects();
   const path = new ThrowPath();
+  const drops3d = new DropScene(material);
+  const gear = new GearScene(material);
   const tank = createTank();
   tank.group.rotation.order = 'YXZ';
   const skin = (name) => new MeshRay(tank.group.getObjectByName(name).geometry);
   const tankSkin = { hull: skin('tank-hull-body'), turret: skin('tank-turret-body') };
   const root = new THREE.Group();
-  root.add(crowd.mesh, view.root, tracers.mesh, shells, rockets, drops, aid, flags.group, props.group, effects.group, nature.group, path.group, tank.group);
-  const poses = Array.from({ length: MAX_SOLDIERS + BODIES }, () => ({ position: new THREE.Vector3(), yaw: 0, pitch: 0, moveX: 0, moveZ: 0, stride: 0, crouch: 0, aim: 0, recoil: 0, reload: 0, throwing: 0, hurt: 0, fall: 0, fallSide: 1, team: 0, seed: 0, time: 0 }));
+  root.add(crowd.mesh, view.root, tracers.mesh, shells, rockets, drops, aid, flags.group, props.group, effects.group, nature.group, path.group, tank.group, drops3d.group, gear.group);
+  const poses = Array.from({ length: MAX_SOLDIERS + BODIES }, () => ({ position: new THREE.Vector3(), yaw: 0, pitch: 0, moveX: 0, moveZ: 0, stride: 0, crouch: 0, aim: 0, recoil: 0, reload: 0, throwing: 0, hurt: 0, fall: 0, fallSide: 1, team: 0, seed: 0, hero: 0, time: 0 }));
   return {
-    root, props, crowd, view, tracers, pool, effects, nature, path, tank, tankSkin, shells, rockets, drops, aid, flags, flash, poses,
+    root, props, crowd, view, tracers, pool, effects, nature, path, landing: drops3d, gear, tank, tankSkin, shells, rockets, drops, aid, flags, flash, poses,
     dispose() {
       props.dispose();
       crowd.dispose();
@@ -294,6 +302,8 @@ function buildWorld(scene) {
       effects.dispose();
       nature.dispose();
       path.dispose();
+      drops3d.dispose();
+      gear.dispose();
       tank.dispose();
       flags.dispose();
       for (const m of [shells, rockets, drops, aid]) {
@@ -337,6 +347,7 @@ function poseCrowd(world) {
     p.fallSide = s.fallSide;
     p.team = s.team;
     p.seed = s.seed;
+    p.hero = s.human || s === field.me ? heroOf(s) : 0;
     p.time = t;
     crowd.set(s.id, p);
   }
@@ -346,7 +357,7 @@ function poseCrowd(world) {
     const p = poses[id];
     shown[b.slot] = 1;
     place(b.u, b.y - sunk(b), b.v, p.position);
-    Object.assign(p, { yaw: worldYaw(b.yaw), pitch: 0, moveX: 0, moveZ: 0, stride: 0, crouch: 0, aim: 0, recoil: 0, reload: 0, throwing: 0, hurt: 0, fall: Math.min(1, (t - b.at) / 0.8), fallSide: b.side, team: b.team, seed: b.seed, time: b.at });
+    Object.assign(p, { yaw: worldYaw(b.yaw), pitch: 0, moveX: 0, moveZ: 0, stride: 0, crouch: 0, aim: 0, recoil: 0, reload: 0, throwing: 0, hurt: 0, fall: Math.min(1, (t - b.at) / 0.8), fallSide: b.side, team: b.team, seed: b.seed, hero: b.hero, time: b.at });
     crowd.set(id, p);
   }
   for (let i = 0; i < BODIES; i++) if (!shown[i]) crowd.hide(MAX_SOLDIERS + i);
@@ -503,6 +514,7 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
       reportRemote();
       updateShells(dt);
       updateRockets(dt);
+      updateGear();
       updateFires();
       updateBodies();
       updateNature();
@@ -517,6 +529,7 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
       updateRockets(dt);
       updateStrike(STRIKE_COOLDOWN);
       updateDown(dt);
+      updateGear();
       updateFires();
       updateBodies();
       updateNature();
@@ -556,7 +569,7 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
       look.low += ((me.down ? 1 : 0) - look.low) * (1 - Math.exp(-dt * 7));
       const gap = eyeStand(me) - me.y - 0.47;
       eye.y += me.down ? gap * (1 - look.low) : -gap * look.low;
-      look.roll += ((me.vu * Math.cos(me.yaw) - me.vv * Math.sin(me.yaw)) * 0.0022 - look.roll) * (1 - Math.exp(-dt * 7));
+      look.roll += ((me.vu * Math.cos(me.yaw) - me.vv * Math.sin(me.yaw)) * 0.0022 * (me.air ? 0.3 : 1) - look.roll) * (1 - Math.exp(-dt * 7));
       euler.set(me.pitch + Math.sin(t * 43) * jolt + me.hurt * 0.006, worldYaw(me.yaw) + Math.PI + Math.sin(t * 37 + 1) * jolt, look.roll + look.tilt + Math.sin(t * 31 + 2) * jolt * 0.7);
       cam.quaternion.setFromEuler(euler);
       cam.position.copy(eye);
@@ -595,7 +608,7 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
     hand.reload = kit.reload;
     hand.cycle = kit.cycle;
     hand.empty = (held()?.mag || 0) === 0;
-    hand.throwing = kit.throwing;
+    hand.throwing = kit.toss === 'mine' ? 0 : kit.throwing;
     hand.crouch = me.crouch;
     hand.land = kit.land;
     hand.time = t;
@@ -604,7 +617,8 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
     hand.light = 1 - 0.88 * env.night;
     view.root.position.copy(cam.position);
     view.root.quaternion.copy(cam.quaternion);
-    view.root.visible = me.alive && !me.down && !riding && !scoped && !field.over;
+    if (kit.toss === 'mine' && kit.throwing > 0) view.root.translateY(-0.62 * Math.sin(Math.min(1, kit.throwing * 1.6) * Math.PI * 0.5) * (kit.throwing > 0.62 ? (1 - kit.throwing) / 0.38 : 1));
+    view.root.visible = me.alive && !me.down && !me.air && !riding && !scoped && !field.over;
     view.update(dt, hand);
     view.root.updateMatrixWorld(true);
 
@@ -613,6 +627,8 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
     poseThings(world);
     world.flags.update();
     world.path.update(kit.arc, cam.position);
+    world.landing.update(dt);
+    world.gear.update(dt, pool);
     world.props.update(dt, cam.position, field.fx.wrecks, field.fx.cuts);
     world.nature.update(dt, pool, forest);
     grass.update(me.u, me.v, cam.position, t);
@@ -656,7 +672,7 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
 
     if (dt > 0) {
       const land = senseTerrain(terrainHeight, eye);
-      updateAmbience({ rain: env.rain, wind: env.storm, altitude: 2, canyon: land.canyon, night: env.night, speed: 0 });
+      updateAmbience({ rain: env.rain, wind: Math.max(env.storm, drop.stage === 'fall' ? 1 : drop.stage ? 0.6 : 0), altitude: 2, canyon: land.canyon, night: env.night, speed: 0 });
     }
     syncInfantryHud(cam, size, dt);
     if (game.result && game.time >= game.resultAt && game.onResult) {

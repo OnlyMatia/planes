@@ -17,15 +17,20 @@ const SHAPES = {
   ammo: [['M12 9 H52 V25 H12 Z', '#7d8a55'], ['M10 6 H54 V10.5 H10 Z', '#98a56b'], ['M22 14 H25 V21 H22 Z M30.5 14 H33.5 V21 H30.5 Z M39 14 H42 V21 H39 Z', '#f0c763']],
   aid: [['M14 6 H50 V25 H14 Z', '#eef3ef'], ['M29.5 8.5 H34.5 V13 H39 V18 H34.5 V22.5 H29.5 V18 H25 V13 H29.5 Z', '#3fae62']],
   grenade: [['M24 12 C24 8.5 40 8.5 40 12 V19 C40 26 24 26 24 19 Z', '#7d8a55'], ['M28 4.5 H36 V9 H28 Z M36 5 H43 V14 H41 V7 H36 Z']],
+  golden: [[`${STOCK} M14 9.5 H37 V16 H14 Z ${GRIP} M27 16 H33 L36 24.5 H30.5 Z M37 10.5 H50 V14.5 H37 Z M50 11.5 H57 V13.7 H50 Z M57 10.6 H63 V14.6 H57 Z M22 5.5 H32 V9.5 H22 Z`, '#ffc33a']],
+  smoke: [['M24 8 H40 V26 H24 Z', '#8e979b'], ['M24 12 H40 V16 H24 Z', '#e8ecee'], ['M28 3 H36 V8 H28 Z M36 4 H42 V13 H40.4 V6 H36 Z']],
+  flash: [['M25 8 H39 V26 H25 Z', '#59646b'], ['M28.5 11 H31 V14 H28.5 Z M33 11 H35.5 V14 H33 Z M28.5 16 H31 V19 H28.5 Z M33 16 H35.5 V19 H33 Z M28.5 21 H31 V24 H28.5 Z M33 21 H35.5 V24 H33 Z', '#fff2b8'], ['M28 3 H36 V8 H28 Z M36 4 H42 V13 H40.4 V6 H36 Z']],
+  mine: [['M12 7 C22 11 42 11 52 7 V18 C42 22 22 22 12 18 Z', '#6d7d48'], ['M20 20 L15 27 H17.5 L23 20.6 Z M44 20 L49 27 H46.5 L41 20.6 Z M30 5 H34 V9.6 H30 Z']],
+  revive: [['M32 26 C18 17 16 11 19.5 7 C23 3.5 29 4.5 32 9.5 C35 4.5 41 3.5 44.5 7 C48 11 46 17 32 26 Z', '#b67cff'], ['M30 10 H34 V13.5 H37.5 V17.5 H34 V21 H30 V17.5 H26.5 V13.5 H30 Z']],
   rockets: [['M12 9 H36 L46 12 L36 15 H12 Z M8 7 L14 9 V15 L8 17 Z', '#9aa36c'], ['M36 9 L46 12 L36 15 Z', '#e0a63a'], ['M22 18 H46 L56 21 L46 24 H22 Z M18 16 L24 18 V24 L18 26 Z', '#7d8a55'], ['M46 18 L56 21 L46 24 Z', '#e0a63a']],
   armor: [['M20 3.5 H26 C27 8 37 8 38 3.5 H44 V11 L47 14 V26 H17 V14 L20 11 Z', '#7fb2cf'], ['M22 15 H31 V23 H22 Z M33 15 H42 V23 H33 Z', '#4d7f9c']],
   power: [['M14 13 C14 7 17 4 19 3 C21 4 24 7 24 13 V25 H14 Z M27 13 C27 7 30 4 32 3 C34 4 37 7 37 13 V25 H27 Z M40 13 C40 7 43 4 45 3 C47 4 50 7 50 13 V25 H40 Z', '#f0c763'], ['M14 13 C14 7 17 4 19 3 C21 4 24 7 24 13 Z M27 13 C27 7 30 4 32 3 C34 4 37 7 37 13 Z M40 13 C40 7 43 4 45 3 C47 4 50 7 50 13 Z', '#e2562f']],
   radio: [['M22 8 H44 V26 H22 Z M25 1.5 H27.5 V8 H25 Z', '#5d6f63'], ['M25 11 H41 V16 H25 Z', '#8ce8a6'], ['M26 19 H29 V22 H26 Z M31.5 19 H34.5 V22 H31.5 Z M37 19 H40 V22 H37 Z']],
 };
 
-export default function BagIcon({ id, className = '' }) {
+export default function BagIcon({ id, className = '', view = '0 0 64 28' }) {
   return (
-    <svg viewBox="0 0 64 28" className={className}>
+    <svg viewBox={view} className={className}>
       {(SHAPES[id] || []).map(([d, tone], i) => (
         <path key={i} d={d} fill={tone || '#dfe6ea'} />
       ))}

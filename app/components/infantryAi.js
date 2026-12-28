@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { canReturn, clamp, eyeOf, field, freeCover, heightOf, levelOf, place, rand, respawn, sectorNow } from './infantry.js';
 import { friendAhead, shoot, throwShell } from './infantryFight.js';
 import { besideDown } from './infantryDown.js';
+import { sinkBot } from './infantryDrop.js';
 import { blaze, heatAt } from './infantryFire.js';
+import { veiled } from './infantryGear.js';
 import { gunOf, GRENADE_FUSE } from './infantryGuns.js';
 import { leavePost, sound, updatePosts } from './infantryPosts.js';
 import { clearLine, findPath, floorAt, nav, pushOut } from './infantryNav.js';
@@ -45,14 +47,20 @@ export function angleGap(a, b) {
 function sees(s, o) {
   const y = eyeOf(s);
   const top = heightOf(o);
+  if (veiled(s.u, y, s.v, o.u, o.y + top - 0.3, o.v)) return false;
   return clearLine(s.u, y, s.v, o.u, o.y + top - 0.16, o.v, true) || clearLine(s.u, y, s.v, o.u, o.y + top * 0.55, o.v, true);
 }
 
 function look(s) {
   const gun = gunOf(s);
   near.length = 0;
+  if (field.time < s.blindUntil) {
+    s.visible = false;
+    s.target = null;
+    return;
+  }
   for (const o of field.soldiers) {
-    if (!o.alive || o.down || o.team === s.team || o.inside) continue;
+    if (!o.alive || o.down || o.air || o.team === s.team || o.inside) continue;
     const du = o.u - s.u;
     const dv = o.v - s.v;
     const d = Math.hypot(du, dv);
@@ -235,6 +243,12 @@ function rush(s) {
 
 function decide(s) {
   const t = field.time;
+  if (field.waiting && s.team === field.attacker) {
+    s.state = 'hold';
+    s.until = t + 0.3;
+    s.duck = s.id % 3 !== 0;
+    return;
+  }
   if (field.task?.goalFor) {
     s.order = field.task.goalFor(s);
     if (s.order.rush) {
@@ -475,7 +489,7 @@ function fight(s, dt) {
     }
     return;
   }
-  if (!s.target || t < s.fireAt || field.over || s.seat?.id === 'mg') return;
+  if (!s.target || t < s.fireAt || t < s.blindUntil || field.over || s.seat?.id === 'mg') return;
   const o = s.target;
   const d = Math.hypot(o.u - s.u, o.v - s.v);
   if (t >= s.grenadeAt && t > shellAt[s.team] && t - s.seenAt < 4 && s.state === 'hold' && !s.seat && d > 13 && d < 34 && !(o.player && t - o.shellAt < 9)) {
@@ -635,6 +649,10 @@ export function updateBots(dt) {
       continue;
     }
     s.fall = Math.max(0, s.fall - dt / 0.6);
+    if (s.hang > 0) {
+      sinkBot(s, dt);
+      continue;
+    }
     if (s.player && !field.auto) continue;
     if (t >= s.thinkAt) {
       s.thinkAt = t + rand(0.17, 0.3);

@@ -1,7 +1,9 @@
 import { award, game, setResult } from './game.js';
 import { battle } from './infantryMaps.js';
 import { blockedAt, buildNav, findPath, floorAt, groundAt, resetNav } from './infantryNav.js';
+import { board, checkpoint, drop, FALLING, hangBots, jumps, mustJump, newDrop, planDrop, planeAt, PLANE, updateWaiting } from './infantryDrop.js';
 import { resetFire } from './infantryFire.js';
+import { resetGear } from './infantryGear.js';
 import { stockChests } from './infantryLoot.js';
 import { resetNature } from './infantryNature.js';
 import { layBody, resetBodies } from './infantryBodies.js';
@@ -53,6 +55,10 @@ export const field = {
   contested: false,
   tickets: 0,
   takenAt: -10,
+  landing: null,
+  waiting: false,
+  how: '',
+  feed: [],
   over: null,
   approach: [],
   shells: [],
@@ -61,7 +67,7 @@ export const field = {
   flyby: null,
   strike: { readyAt: 0, at: -1, u: 0, v: 0, y: 0, du: 1, dv: 0, dropped: 0 },
   notice: { text: '', at: -10 },
-  fx: { arc: [], tracers: [], puffs: [], flashes: [], debris: [], fell: [], wrecks: [], thuds: [], cracks: [], cuts: [], shatter: [], streams: [] },
+  fx: { arc: [], tracers: [], puffs: [], flashes: [], debris: [], fell: [], wrecks: [], thuds: [], cracks: [], cuts: [], shatter: [], streams: [], bangs: [] },
 };
 
 export const rand = (a, b) => a + Math.random() * (b - a);
@@ -91,7 +97,7 @@ export function createSoldier(id, team) {
     crouch: 0, duck: false, stride: 0, aim: 0, recoil: 0, reload: 0, reloadAt: 0, throwing: 0, hurt: 0, fall: 1, fallSide: 1, seed: Math.random(),
     respawnAt: 0, diedAt: -100, rounds: 30, fireAt: 0, burst: 0, target: null, seenAt: -9, visible: false, spotted: 0, knownU: 0, knownV: 0,
     thinkAt: 0, path: [], step: 0, cover: null, state: 'idle', until: 0, peek: false, peekAt: 0, side: 0, grenadeAt: 0, lastHit: -10, stuck: 0, sprint: false, chased: 0, lookYaw: 0, hidden: false, shield: 0, watched: 0, shellAt: -9, order: null, lane: null, leg: 0, carry: null, human: '', lives: 0, strike: null, armor: 0, seat: null, inside: false, board: null, struckAt: -10, struckU: 0, struckV: 0,
-    arm: '', quiet: false, down: 0, lift: 0, medic: null, rescue: null, helping: null, helpUntil: 0, post: null, burnUntil: 0, burnBy: null, raisedAt: -10,
+    arm: '', quiet: false, down: 0, lift: 0, medic: null, rescue: null, helping: null, helpUntil: 0, post: null, burnUntil: 0, burnBy: null, raisedAt: -10, air: 0, hang: 0, floor: 0, landed: false, drop: null, missed: -10, blindUntil: 0, how: '', spare: false,
   };
 }
 
@@ -183,8 +189,13 @@ function pushSpawn(team, out) {
   return clearSpot(u, v, 9, out);
 }
 
-export function spawn(s, u, v, yaw) {
+export function spawn(s, u, v, yaw, data = null) {
   s.alive = true;
+  s.air = 0;
+  s.hang = 0;
+  s.drop = data;
+  s.blindUntil = 0;
+  if (s === field.me) drop.stage = '';
   s.laid = false;
   s.hp = s.team === 1 && !s.player ? levelOf(1).hp : 100;
   s.armor = 0;
@@ -230,7 +241,12 @@ export function spawn(s, u, v, yaw) {
   s.helping = null;
   s.burnUntil = 0;
   s.lives += 1;
-  if (s.player) tell('spawn', s.id, s.lives, u, v, yaw);
+  if (data) {
+    s.air = FALLING;
+    s.y = groundAt(data.tu, data.tv) + PLANE.high;
+    if (s === field.me) board(s, data);
+  }
+  if (s.player) tell('spawn', s.id, s.lives, u, v, yaw, data);
 }
 
 export function freeCover(s) {
@@ -254,9 +270,21 @@ function facing(from, to) {
   return Math.atan2(to.u - from.u, to.v - from.v);
 }
 
+const start = { u: 0, v: 0, y: 0, along: 0 };
+
+function takeOff(s) {
+  const data = newDrop();
+  planeAt({ ...data, y: 0 }, start);
+  spawn(s, start.u, start.v, Math.atan2(data.du, data.dv), data);
+}
+
 export function respawn(s) {
   s.post = null;
   s.arm = '';
+  if (mustJump(s)) {
+    takeOff(s);
+    return;
+  }
   if (!s.player && postFor(s)) return;
   if (field.task?.spawnAt) {
     field.task.spawnAt(s, spot);
@@ -264,7 +292,10 @@ export function respawn(s) {
     return;
   }
   const goal = sectorNow();
-  if (s.team === field.attacker) pushSpawn(s.team, spot);
+  if (s.player && jumps(s.team)) {
+    const at = checkpoint();
+    clearSpot(at.u, at.v, 7, spot);
+  } else if (s.team === field.attacker) pushSpawn(s.team, spot);
   else clearSpot(field.back.u, field.back.v, 13, spot);
   spawn(s, spot.u, spot.v, facing(spot, goal));
 }
@@ -275,7 +306,10 @@ export function startField() {
   resetNature();
   resetFire();
   resetBodies();
+  resetGear();
   stockChests();
+  field.how = '';
+  field.feed.length = 0;
   field.active = true;
   field.time = 0;
   field.progress = 0;
@@ -309,8 +343,9 @@ export function startField() {
   field.me = net.role === 'server' ? NOBODY : field.soldiers[0];
   field.me.player = net.role !== 'server';
   planApproach();
+  planDrop();
   const goal = sectorNow();
-  const from = { u: field.approach[0], v: field.approach[1] };
+  const from = field.landing || { u: field.approach[0], v: field.approach[1] };
   const foes = FOES_IN[task] || FOES;
   field.soldiers.forEach((s, i) => {
     s.benched = i > ALLIES + foes;
@@ -327,6 +362,10 @@ export function startField() {
       return;
     }
     const pushing = s.team === field.attacker;
+    if (net.role !== 'client' && mustJump(s)) {
+      takeOff(s);
+      return;
+    }
     if (pushing) clearSpot(from.u, from.v, s.player ? 5 : 17, spot);
     else clearSpot(goal.u, goal.v, goal.radius * (s.player ? 0.4 : 0.8), spot);
     spawn(s, spot.u, spot.v, pushing ? facing(spot, goal) : facing(spot, from));
@@ -334,7 +373,9 @@ export function startField() {
   });
   field.task?.start?.();
   garrison(true);
-  notice(orderText(), otherOrder());
+  hangBots();
+  if (mustJump(field.me)) notice('Jump and land inside the ring');
+  else notice(orderText(), otherOrder());
 }
 
 function otherOrder() {
@@ -463,6 +504,7 @@ function turnTables() {
 
 export function updateSector(dt) {
   if (field.over) return;
+  updateWaiting();
   if (field.task?.step(dt)) {
     if (field.tickets <= 0 && !field.task.versus && !field.over) finish('lose', 'No reinforcements left', 'The enemy ran out of soldiers!');
     return;
@@ -473,7 +515,7 @@ export function updateSector(dt) {
   let d = 0;
   let inside = false;
   for (const s of field.soldiers) {
-    if (!s.alive || s.down || (s.u - goal.u) ** 2 + (s.v - goal.v) ** 2 > goal.radius * goal.radius) continue;
+    if (!s.alive || s.down || s.air || (s.u - goal.u) ** 2 + (s.v - goal.v) ** 2 > goal.radius * goal.radius) continue;
     if (s.player && s.team === field.attacker) inside = true;
     if (s.team === field.attacker) a += s.player ? 2 : 1;
     else d += s.player ? 2 : 1;
@@ -510,18 +552,23 @@ export function fallen(s, by, head) {
   s.reload = 0;
   s.throwing = 0;
   freeCover(s);
-  if (field.task?.counts ? field.task.counts(s) : s.team === field.attacker) field.tickets = Math.max(0, field.tickets - 1);
+  const slip = s.missed === field.time;
+  if (!slip && (field.task?.counts ? field.task.counts(s) : s.team === field.attacker)) field.tickets = Math.max(0, field.tickets - 1);
   field.task?.fallen?.(s);
   if (s.seat) leaveSeat(s);
   if (s.carry) field.task.step(0);
   s.board = null;
-  tell('down', s.id, by ? by.id : -1, head ? 1 : 0, s.fallSide);
-  layBody(s);
+  tell('down', s.id, by ? by.id : -1, head ? 1 : 0, s.fallSide, s.how || '');
+  if (!slip) layBody(s);
   if (net.role !== 'server') credit(s, by, head);
 }
 
-export function credit(s, by, head) {
+export function credit(s, by, head, how = s.how) {
   const { me } = field;
+  if (by && by !== s && by.human && s.human) {
+    field.feed.push({ at: field.time, by: by.human, who: s.human, byTeam: by.team, team: s.team, how, head });
+    if (field.feed.length > 5) field.feed.shift();
+  }
   if (s.team !== me.team) {
     field.drops.push({ u: s.u, v: s.v, y: s.y, until: field.time + 26, spin: Math.random() * 6.28, med: false });
     if (field.drops.length > 24) field.drops.shift();

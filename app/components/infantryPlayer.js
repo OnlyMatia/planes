@@ -4,9 +4,11 @@ import { canReturn, clamp, eyeOf, field, place, rand, respawn } from './infantry
 import { digStroke, paintAt } from './infantryDig.js';
 import { bodies } from './infantryBodies.js';
 import { helpUp, layLow } from './infantryDown.js';
+import { drop, flyDown } from './infantryDrop.js';
 import { callStrike, harm, hit, launchRocket, shoot, throwShell, trace, traceShell } from './infantryFight.js';
 import { sprayFire } from './infantryFire.js';
-import { GRENADE_FUSE, GRENADE_GAP, GRENADES, GUNS, START_SLOTS } from './infantryGuns.js';
+import { mineSpot, placeMine, veiled } from './infantryGear.js';
+import { FUSES, GRENADE_GAP, GUNS, MOST, START_SLOTS, START_THROWS, THROWS } from './infantryGuns.js';
 import { BAG_SLOTS, isGun, newGun } from './infantryLoot.js';
 import { castRay, castSight, clearLine, floorAt, holdBank, nav, pushOut, ray } from './infantryNav.js';
 import { debris, hurtProp, stuffOf, woundTree } from './infantryNature.js';
@@ -33,12 +35,12 @@ const CLIMB = 3.2;
 const PLANT = 2.6;
 
 export const kit = {
-  gun: 'rifle', at: 0, last: 1, slots: [], bag: [], grenades: GRENADES, fireAt: 0, held: false, switchAt: -10, readyAt: 0, bloom: 0,
+  gun: 'rifle', at: 0, last: 1, slots: [], bag: [], throws: { ...START_THROWS }, pick: 'grenade', toss: 'grenade', radios: 0, revives: 0, selfUp: 0, spot: null, fireAt: 0, held: false, switchAt: -10, readyAt: 0, bloom: 0,
   aim: 0, sprint: 0, air: 0, land: 0, bob: 0, reload: 0, cycle: 0, recoil: 0, fired: false, throwing: 0, tossed: false, throwAt: 0,
   lookX: 0, lookY: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, deadFor: 0, picked: -10, dry: -10, jumpAt: -10, mantle: null, chest: null, search: 0, powerUntil: -1, supplied: -1, holding: false, swing: 0, struck: false, heals: START_HEALS, healing: 0, healed: -10, arc: { points: [], first: 0 },
 };
 
-export const press = { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false };
+export const press = { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false, next: false };
 
 export const held = () => kit.slots[kit.at];
 
@@ -48,7 +50,7 @@ export function refill() {
     item.mag = GUNS[item.id].mag;
     item.reserve = Math.max(item.reserve, GUNS[item.id].reserve);
   }
-  kit.grenades = GRENADES;
+  kit.throws.grenade = MOST;
 }
 
 export function fixHands() {
@@ -74,14 +76,15 @@ export function fixHands() {
 export function resetKit() {
   kit.slots = START_SLOTS.map((id) => (id ? newGun(id) : null));
   kit.bag = Array(BAG_SLOTS).fill(null);
+  kit.throws = { ...START_THROWS };
   refill();
-  Object.assign(kit, { gun: 'rifle', at: 0, last: 1, fireAt: 0, held: false, readyAt: 0, bloom: 0, aim: 0, sprint: 0, air: 0, land: 0, reload: 0, cycle: 0, recoil: 0, fired: false, throwing: 0, throwAt: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, picked: -10, dry: -10, jumpAt: -10, mantle: null, chest: null, search: 0, powerUntil: -1, supplied: -1, holding: false, swing: 0, struck: false, heals: START_HEALS, healing: 0, healed: -10 });
+  Object.assign(kit, { pick: 'grenade', toss: 'grenade', radios: 0, revives: 0, selfUp: 0, spot: null, gun: 'rifle', at: 0, last: 1, fireAt: 0, held: false, readyAt: 0, bloom: 0, aim: 0, sprint: 0, air: 0, land: 0, reload: 0, cycle: 0, recoil: 0, fired: false, throwing: 0, throwAt: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, picked: -10, dry: -10, jumpAt: -10, mantle: null, chest: null, search: 0, powerUntil: -1, supplied: -1, holding: false, swing: 0, struck: false, heals: START_HEALS, healing: 0, healed: -10 });
   kit.arc.points.length = 0;
   clearPress();
 }
 
 export function clearPress() {
-  Object.assign(press, { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false });
+  Object.assign(press, { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false, next: false });
 }
 
 export function aimDirection(yaw, pitch, out = dir) {
@@ -115,6 +118,16 @@ function startReload() {
   playKit(kit.gun === 'launcher' ? 'rocket' : 'reload', gun.reload);
 }
 
+export function nextThrow(step = 1) {
+  const n = THROWS.length;
+  let i = THROWS.indexOf(kit.pick);
+  for (let k = 0; k < n; k++) {
+    i = (i + step + n) % n;
+    if (kit.throws[THROWS[i]] > 0) break;
+  }
+  kit.pick = THROWS[i];
+}
+
 function choose(me) {
   const n = kit.slots.length;
   if (press.slot >= 0 && press.slot < n) swap(press.slot);
@@ -126,7 +139,13 @@ function choose(me) {
   }
   if (press.rocket) swap(kit.gun === 'launcher' ? kit.last : kit.slots.findIndex((x) => x?.id === 'launcher'));
   if (press.reload) startReload();
-  if (press.grenade && kit.grenades > 0 && kit.throwing === 0 && field.time > kit.throwAt) {
+  if (press.next && kit.throwing === 0) {
+    nextThrow();
+    playKit('pin');
+  }
+  if (press.grenade && kit.throws[kit.pick] <= 0) nextThrow();
+  if (press.grenade && kit.throws[kit.pick] > 0 && kit.throwing === 0 && field.time > kit.throwAt) {
+    kit.toss = kit.pick;
     kit.throwing = 0.0001;
     kit.holding = true;
     kit.tossed = false;
@@ -137,8 +156,10 @@ function choose(me) {
   }
   if (press.strike) {
     aimDirection(me.yaw, me.pitch);
-    if (callStrike(me, dir.u, dir.y, dir.v)) playRadio();
-    else playEmpty();
+    if (kit.radios > 0 && callStrike(me, dir.u, dir.y, dir.v)) {
+      kit.radios -= 1;
+      playRadio();
+    } else playEmpty();
   }
 }
 
@@ -157,9 +178,17 @@ function lobFrom(me) {
 }
 
 function toss(me) {
+  if (kit.toss === 'mine') {
+    const at = mineSpot(me);
+    if (!at.ok) return false;
+    placeMine(me, at.u, at.y, at.v, at.yaw);
+    playKit('swap');
+    return true;
+  }
   const l = lobFrom(me);
-  throwShell(me, l.u, l.y, l.v, l.du, l.dy, l.dv, GRENADE_FUSE);
+  throwShell(me, l.u, l.y, l.v, l.du, l.dy, l.dv, FUSES[kit.toss], kit.toss);
   playThrow();
+  return true;
 }
 
 function strikeWith(me) {
@@ -280,14 +309,20 @@ function arms(me, dt, input, muzzleAt) {
   if (kit.throwing > 0) {
     if (kit.holding && !input.lob) kit.holding = false;
     kit.throwing = kit.holding ? Math.min(0.36, kit.throwing + dt / 0.75) : kit.throwing + dt / 0.75;
-    if (kit.holding) kit.arc.first = traceShell(lobFrom(me), GRENADE_FUSE, kit.arc.points);
+    const mine = kit.toss === 'mine';
+    kit.spot = mine && !kit.tossed ? mineSpot(me) : null;
+    if (kit.holding && !mine) kit.arc.first = traceShell(lobFrom(me), FUSES[kit.toss], kit.arc.points);
     else kit.arc.points.length = 0;
     if (!kit.tossed && kit.throwing > 0.57) {
       kit.tossed = true;
-      kit.grenades -= 1;
-      toss(me);
+      if (toss(me)) kit.throws[kit.toss] -= 1;
+      else playEmpty();
+      if (kit.throws[kit.pick] <= 0) nextThrow();
     }
-    if (kit.throwing >= 1) kit.throwing = 0;
+    if (kit.throwing >= 1) {
+      kit.throwing = 0;
+      kit.spot = null;
+    }
   }
   if (gun.melee) {
     swingPick(me, dt, firing || press.fire);
@@ -340,7 +375,7 @@ function pickUp(me) {
       const gun = GUNS[item.id];
       item.reserve = Math.max(item.reserve, Math.min(Math.round(gun.reserve * 1.6), item.reserve + gun.pack));
     }
-    if (Math.random() < 0.5) kit.grenades = Math.min(GRENADES, kit.grenades + 1);
+    if (Math.random() < 0.5) kit.throws.grenade = Math.min(MOST, kit.throws.grenade + 1);
     kit.picked = field.time;
     playPickup();
   }
@@ -470,6 +505,9 @@ export function backInAction() {
   refill();
   kit.reload = 0;
   kit.throwing = 0;
+  kit.spot = null;
+  kit.air = 0;
+  kit.selfUp = 0;
   kit.deadFor = 0;
   kit.mantle = null;
   kit.search = 0;
@@ -535,6 +573,14 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
   me.yaw += kit.lookX + upY;
   me.pitch = clamp(me.pitch + kit.lookY + upP - settle, -1.45, 1.45);
 
+  if (drop.stage) {
+    kit.holding = false;
+    kit.arc.points.length = 0;
+    if (bag.open) closeBag();
+    flyDown(me, kit, keys, press, dt);
+    clearPress();
+    return;
+  }
   if (me.down) {
     layLow(me, kit, keys, dt, RADIUS);
     clearPress();
@@ -563,7 +609,7 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
     clearPress();
     return;
   }
-  me.duck = !!keys.ControlLeft;
+  me.duck = !!keys.ControlLeft || (me.crouch > 0.5 && castRay(me.u, me.y + 0.9, me.v, 0, 1, 0, 0.9, false) < 0.88);
   const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
   const s = (keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0);
   const long = Math.hypot(f, s) || 1;
@@ -666,6 +712,7 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
   me.gun = kit.gun === 'lmg' ? 'lmg' : 'rifle';
   me.arm = kit.gun;
   me.quiet = !!GUNS[kit.gun].quiet;
+  me.spare = kit.revives > 0;
   me.aim = kit.aim;
 }
 
@@ -675,7 +722,7 @@ export function onFriend(me) {
   let best = 0;
   let found = null;
   for (const s of field.soldiers) {
-    if (s === me || !s.alive || s.inside || s.down) continue;
+    if (s === me || !s.alive || s.inside || s.down || s.air) continue;
     const du = s.u - me.u;
     const dv = s.v - me.v;
     const dy = s.y + 1.1 - ey;
@@ -688,7 +735,7 @@ export function onFriend(me) {
       found = { s, d };
     }
   }
-  if (!found) return null;
+  if (!found || veiled(me.u, ey, me.v, found.s.u, found.s.y + 1.1, found.s.v)) return null;
   return castSight(me.u, ey, me.v, dir.u, dir.y, dir.v, found.d) >= found.d - 0.6 ? found.s : null;
 }
 

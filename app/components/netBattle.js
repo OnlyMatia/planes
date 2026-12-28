@@ -6,8 +6,10 @@ import { addBody } from './infantryBodies.js';
 import { removeCells } from './infantryCarve.js';
 import { digStroke } from './infantryDig.js';
 import { BLEED, release } from './infantryDown.js';
+import { board, drop } from './infantryDrop.js';
 import { addFire, updateFires } from './infantryFire.js';
-import { GUN_IDS, GUNS } from './infantryGuns.js';
+import { addMine, addSmoke, dropMine, flashBang, updateGear } from './infantryGear.js';
+import { GUN_IDS, GUNS, STRIKE_COOLDOWN, THROWS } from './infantryGuns.js';
 import { blast, whiz } from './infantryFight.js';
 import { battle, otherSide } from './infantryMaps.js';
 import { nav } from './infantryNav.js';
@@ -44,6 +46,10 @@ export function beginRemote({ onLost, onStale }) {
     s.human = '';
   }
   field.time = 0;
+  field.landing = null;
+  field.waiting = false;
+  drop.stage = '';
+  drop.plane = null;
   field.notice.text = 'Joining the battle';
   field.notice.at = 0;
   Object.assign(remote, { on: true, joined: false, id: -1, line: openBattle(onLost), snaps: [], offset: null, sentAt: 0, onLost, onStale });
@@ -79,13 +85,14 @@ export function resumeRemote() {
 
 export const staleRemote = () => remote.on && battleKey() !== remote.key;
 
-function appear(lives, u, v, yaw) {
+function appear(lives, u, v, yaw, data) {
   const { me } = field;
   const armor = me.armor || 0;
   spawn(me, u, v, yaw);
   me.armor = armor;
   me.lives = lives;
   backInAction();
+  if (data) board(me, data);
 }
 
 const HISTORY = {
@@ -99,6 +106,13 @@ const HISTORY = {
   },
   fire([id, kind, ref, u, y, v, life, size]) {
     addFire(id, kind, ref, u, y, v, life, size);
+  },
+  mine([id, who, u, y, v, yaw, at, until]) {
+    addMine(id, who, field.soldiers[who].team, u, y, v, yaw, at, until);
+  },
+  unmine: ([id]) => dropMine(id),
+  smoke([id, u, y, v, at, until]) {
+    addSmoke(id, u, y, v, at, until);
   },
   dig([u, v, by]) {
     if (by !== remote.id || !remote.joined) digStroke(u, v);
@@ -156,9 +170,10 @@ const EVENTS = {
     field.fx.streams.push({ s, du, dy, dv, d });
     playFlame(place(s.u, s.y + 1.4, s.v, spot));
   },
-  spawn([id, lives, u, v, yaw]) {
-    if (id === remote.id) appear(lives, u, v, yaw);
+  spawn([id, lives, u, v, yaw, data]) {
+    if (id === remote.id) appear(lives, u, v, yaw, data);
   },
+  flash: ([u, y, v]) => flashBang(u, y, v, null),
   out([id, lives, u, v, y]) {
     const s = field.soldiers[id];
     if (s.seat?.who === s) s.seat.who = null;
@@ -167,7 +182,7 @@ const EVENTS = {
     Object.assign(s, { u, v, y, vu: 0, vv: 0 });
     if (id === remote.id) s.lives = lives;
   },
-  down([id, by, head, side]) {
+  down([id, by, head, side, how]) {
     const s = field.soldiers[id];
     release(s);
     s.alive = false;
@@ -180,12 +195,12 @@ const EVENTS = {
     s.carry = null;
     s.reload = 0;
     s.throwing = 0;
-    const killer = by >= 0 ? field.soldiers[by] : null;
-    credit(s, killer, !!head);
-    if (killer && killer !== field.me && killer !== s && (s === field.me || (killer.human && s.human))) {
-      game.awards.push({ text: `${killer.human || 'A soldier'} beat ${s === field.me ? 'you' : s.human || 'a soldier'}`, coins: 0, at: game.time });
-      if (game.awards.length > 12) game.awards.shift();
+    if (s === field.me) {
+      if (drop.stage === 'missed') s.missed = field.time;
+      drop.stage = '';
     }
+    s.air = 0;
+    credit(s, by >= 0 ? field.soldiers[by] : null, !!head, how);
   },
   hurt([id, amount, u, v]) {
     if (id !== remote.id) return;
@@ -206,8 +221,8 @@ const EVENTS = {
     setResult(field.over);
   },
   blast: ([kind, u, y, v]) => blast(kind, u, y, v, null, false),
-  grenade([id, u, y, v, du, dy, dv, fuse]) {
-    if (id !== remote.id) field.shells.push({ u, y, v, du, dy, dv, until: field.time + fuse, by: field.soldiers[id], spin: Math.random() * 6, rest: false });
+  grenade([id, u, y, v, du, dy, dv, fuse, kind]) {
+    if (id !== remote.id) field.shells.push({ u, y, v, du, dy, dv, until: field.time + fuse, by: field.soldiers[id], kind: THROWS[kind] || 'grenade', spin: Math.random() * 6, rest: false });
   },
   rocket([id, u, y, v, du, dy, dv, kind]) {
     if (id === remote.id && kind === 'rocket') return;
@@ -244,6 +259,7 @@ function setState(state) {
   field.contested = state.a > 0 && state.d > 0;
   field.tickets = state.k;
   field.troops = state.n;
+  field.takenAt = state.z ? Math.max(0, field.takenAt) : -10;
   if (state.task) field.task?.unpack?.(state.task, side);
 }
 
@@ -277,7 +293,8 @@ function enter(w) {
   setState(w.state);
   field.notice.text = battle.mission.order;
   field.notice.at = field.time;
-  if (w.alive) appear(w.lives, w.u, w.v, w.yaw);
+  updateGear();
+  if (w.alive) appear(w.lives, w.u, w.v, w.yaw, w.drop);
   else Object.assign(field.me, { alive: false, respawnAt: field.time + RESPAWN, diedAt: -100 });
   remote.joined = true;
 }
@@ -336,6 +353,7 @@ function follow(dt) {
       if (q.lives === s.gone) continue;
       Object.assign(s, { alive: true, fall: 0, hurt: 0, recoil: 0, u: q.u, v: q.v, y: q.y, gone: -1 });
     }
+    s.air = q.air;
     s.lives = q.lives;
     if (q.hp < s.hp) s.hurt = 1;
     s.hp = q.hp;
@@ -400,7 +418,7 @@ export function stepRemote(dt) {
   follow(dt);
   if (field.strike.at > 0 && field.time > field.strike.at + 5) {
     field.strike.at = -1;
-    field.strike.readyAt = field.time + 74;
+    field.strike.readyAt = field.time + STRIKE_COOLDOWN;
   }
   if (field.flyby && field.time > field.flyby.at + 10) field.flyby = null;
   return true;
@@ -415,6 +433,6 @@ export function reportRemote() {
     say(['look', mm(me.yaw), mm(me.pitch)]);
     return;
   }
-  const flags = (kit.reload > 0 || kit.healing > 0 || kit.helping > 0 ? 1 : 0) | (kit.throwing > 0 ? 2 : 0) | (kit.sprint > 0.5 ? 4 : 0) | (kit.gun === 'lmg' ? 8 : 0);
+  const flags = (kit.reload > 0 || kit.healing > 0 || kit.helping > 0 ? 1 : 0) | (kit.throwing > 0 ? 2 : 0) | (kit.sprint > 0.5 ? 4 : 0) | (kit.gun === 'lmg' ? 8 : 0) | (me.air << 4) | (kit.revives > 0 ? 64 : 0);
   say(['move', me.lives & 255, cm(me.u), cm(me.v), cm(me.y), mm(me.yaw), mm(me.pitch), cm(me.vu), cm(me.vv), cm(me.crouch), cm(kit.aim), flags, GUN_IDS.indexOf(kit.gun)]);
 }
