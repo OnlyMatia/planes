@@ -1,10 +1,13 @@
 import * as THREE from 'three';
-import { FIELD } from './infantryLayout.js';
-import { blockedAt, groundAt, isHard } from './infantryNav.js';
-import { toWorld } from './baseLayout.js';
+import { depthAt, dig, paintAt } from './infantryDig.js';
+import { gustGLSL, gustUniforms } from './infantryGust.js';
+import { trailDistance } from './infantryLayout.js';
+import { battle, FIELD } from './infantryMaps.js';
+import { blockedAt, groundAt } from './infantryNav.js';
+import { toWorld } from './infantrySite.js';
 
 const CHUNK = 8;
-const LEVELS = { high: { ring: 9, tufts: 210 }, medium: { ring: 7, tufts: 130 }, low: { ring: 0, tufts: 0 } };
+const LEVELS = { high: { ring: 8, tufts: 190 }, medium: { ring: 6, tufts: 130 }, low: { ring: 0, tufts: 0 } };
 const BLADES = 5;
 const at = { x: 0, z: 0 };
 
@@ -59,24 +62,27 @@ export class Grass {
     this.spots = new THREE.InstancedBufferAttribute(new Float32Array(count * 4).fill(-9999), 4).setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('aSpot', this.spots);
     geometry.instanceCount = count;
-    this.uniforms = { grassTime: { value: 0 }, grassReach: { value: (this.ring / 2) * CHUNK - 2 }, grassEye: { value: new THREE.Vector3() } };
+    this.uniforms = { grassTime: { value: 0 }, grassReach: { value: (this.ring / 2) * CHUNK - 2 }, grassEye: { value: new THREE.Vector3() }, grassTall: { value: battle.map.type === 'trench' ? 1.7 : battle.map.type === 'town' ? 1.2 : 1 }, ...gustUniforms };
     this.material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, metalness: 0, side: THREE.DoubleSide });
     this.material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aSpot;\nattribute vec3 aBlade;\nuniform float grassTime;\nuniform float grassReach;\nuniform vec3 grassEye;\nvarying vec4 vBlade;')
+        .replace('#include <common>', '#include <common>\nattribute vec4 aSpot;\nattribute vec3 aBlade;\nuniform float grassTime;\nuniform float grassReach;\nuniform vec3 grassEye;\nuniform float grassTall;\nvarying vec4 vBlade;' + gustGLSL)
         .replace(
           '#include <begin_vertex>',
           `float hue = fract(aSpot.w * 7.13);
 float turn = aSpot.w * 6.2832;
 float away = distance(aSpot.xz, grassEye.xz);
 float grow = smoothstep(grassReach, grassReach * 0.62, away) * step(-9000.0, aSpot.y);
-float tall = mix(0.15, 0.34, fract(aSpot.w * 3.71)) * grow;
+float tall = mix(0.15, 0.34, fract(aSpot.w * 3.71)) * grow * grassTall;
 mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
 vec3 transformed = vec3(spin * position.xz * mix(0.85, 1.5, hue) * grow, 0.0).xzy;
 transformed.y = position.y * tall;
 float sway = sin(grassTime * 1.7 + aSpot.x * 0.35 + aSpot.z * 0.21) * 0.6 + sin(grassTime * 3.9 + aSpot.x * 1.3) * 0.4;
 transformed.xz += vec2(0.75, 0.4) * sway * 0.055 * aBlade.x * aBlade.x * grow;
+vec2 blown = gustPush(aSpot.xz);
+transformed.xz += blown * aBlade.x * aBlade.x * 0.34 * grow;
+transformed.y -= min(length(blown) * 0.4, 0.75) * transformed.y;
 transformed += aSpot.xyz;
 vBlade = vec4(aBlade.x, hue, fract(aSpot.w * 13.7), aBlade.y);`,
         );
@@ -105,7 +111,8 @@ vBlade = vec4(aBlade.x, hue, fract(aSpot.w * 13.7), aBlade.y);`,
       const o = (from + k) * 4;
       const id = r();
       const inside = u > FIELD.u0 && u < FIELD.u1 && v > FIELD.v0 && v < FIELD.v1;
-      if (isHard(u, v) || (inside && blockedAt(u, v) && r() < 0.6)) {
+      const soil = inside ? paintAt(u, v) : 0;
+      if (soil < -0.2 || soil > 0.22 + 0.5 * r() || (inside && Math.abs(depthAt(u, v)) > 0.3) || (inside && blockedAt(u, v) && r() < 0.6) || (inside && r() < 0.8 && trailDistance(u, v) < 1.5)) {
         a[o + 1] = -9999;
         continue;
       }
@@ -124,6 +131,15 @@ vBlade = vec4(aBlade.x, hue, fract(aSpot.w * 13.7), aBlade.y);`,
     this.uniforms.grassTime.value = time;
     this.uniforms.grassEye.value.copy(eye).sub(this.origin);
     const n = this.ring;
+    if (dig.touched.length) {
+      for (const d of dig.touched) for (let k = 0; k < this.held.length; k++) {
+        if (!this.held[k]) continue;
+        const [i, j] = this.held[k].split(',').map(Number);
+        if (d.u + d.reach > i * CHUNK && d.u - d.reach < (i + 1) * CHUNK && d.v + d.reach > j * CHUNK && d.v - d.reach < (j + 1) * CHUNK) this.held[k] = null;
+      }
+      dig.touched.length = 0;
+      this.pending = true;
+    }
     const ci = Math.floor(u / CHUNK + 0.5) - Math.floor(n / 2);
     const cj = Math.floor(v / CHUNK + 0.5) - Math.floor(n / 2);
     if (ci === this.lastI && cj === this.lastJ && !this.pending) return;

@@ -166,7 +166,8 @@ void main() {
     float len = drawn + min(length(axis.xy) * 0.018, iC.y * 14.0);
     mv.xy += dir * position.x * len + vec2(-dir.y, dir.x) * position.y * drawn;
   } else {
-    fade = kind > 1.5 ? 1.0 : smoothstep(size * 0.35 + 1.0, size * 1.1 + iE.z, dist);
+    float clear = size * 1.1 + iE.z;
+    fade = kind > 1.5 ? 1.0 : smoothstep(min(size * 0.35 + 1.0, clear * 0.45), clear, dist);
     if (fade <= 0.0) return;
     mv.xy += position.xy * size;
   }

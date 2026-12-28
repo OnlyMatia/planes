@@ -15,12 +15,10 @@ export const THEME = {
 };
 export const menuPanel = { width: 480 };
 
-const WING = 'polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%)';
-const HINT = 'Everything saves by itself. Esc goes back.';
-
+const wing = (cut) => `polygon(0 0, 100% 0, calc(100% - ${cut}px) 100%, 0 100%)`;
 const shade = (amount) => `color-mix(in srgb, var(--haze) ${amount}%, transparent)`;
 
-export function MenuShell({ view, title, coins = false, width = '30rem', footer = HINT, tall = false, hint = null, children }) {
+export function MenuShell({ view, title, coins = false, width = '30rem', footer = null, top = false, tall = false, hint = null, children }) {
   const root = useRef(null);
   const column = useRef(null);
   useMenuNav(root, view);
@@ -36,35 +34,59 @@ export function MenuShell({ view, title, coins = false, width = '30rem', footer 
     return () => watcher.disconnect();
   }, []);
   return (
-    <div ref={root} data-menu style={{ ...THEME, '--col': `min(100vw, ${width})` }} className="absolute inset-0 z-10 touch-none overflow-hidden text-(--ink) select-none [@media(min-width:1600px)_and_(min-height:900px)]:[zoom:1.25]">
+    <div ref={root} data-menu style={{ ...THEME, '--col': `min(100%, ${width})` }} className="menu-size absolute inset-0 z-10 touch-none overflow-hidden text-(--ink) select-none">
       <div
-        className="absolute inset-0 transition-opacity duration-700 starting:opacity-0 motion-reduce:transition-none"
+        className="absolute inset-0 transition-opacity duration-500 starting:opacity-0 motion-reduce:transition-none"
         style={{
-          background: `linear-gradient(90deg, ${shade(97)} 0, ${shade(95)} calc(var(--col) * 0.6), ${shade(84)} var(--col), ${shade(34)} calc(var(--col) + 7rem), transparent calc(var(--col) + 15rem))`,
+          background: `linear-gradient(90deg, ${shade(97)} 0, ${shade(95)} calc(var(--col) * 0.6), ${shade(86)} var(--col), ${shade(34)} calc(var(--col) + 7rem), transparent calc(var(--col) + 15rem))`,
         }}
       />
-      {hint && (
-        <p className="pointer-events-none absolute right-8 bottom-6 hidden text-lg sm:block" style={{ textShadow: '0 1px 6px rgb(0 0 0 / 0.75)' }}>
-          {hint}
-        </p>
-      )}
-      <div ref={column} data-panel className="absolute inset-y-0 left-0 flex touch-auto w-(--col) flex-col justify-center px-6 py-6 sm:pl-10 lg:pl-14">
+      {hint && <p className="pointer-events-none absolute right-10 bottom-8 hidden text-lg sm:block">{hint}</p>}
+      <div ref={column} data-panel className={`absolute inset-y-0 left-0 flex w-(--col) touch-auto flex-col px-6 py-9 sm:pl-14 ${top || tall ? '' : 'justify-center'}`}>
         {(title || coins) && (
-          <header className="mb-4 flex shrink-0 items-center justify-between gap-6">
-            {title && <h2 className="text-4xl leading-none font-bold">{title}</h2>}
+          <header className="mb-5 flex shrink-0 items-center justify-between gap-6">
+            {title && <h2 className="text-5xl leading-none font-bold">{title}</h2>}
             {coins && <CoinBalance />}
           </header>
         )}
         <div data-scroll className={`-mx-4 min-h-0 px-4 py-1.5 ${tall ? 'flex-1 overflow-hidden' : 'overflow-x-hidden overflow-y-auto [scrollbar-color:var(--ink)_transparent] [scrollbar-width:thin]'}`}>
           {children}
         </div>
-        {footer && <p className="mt-4 shrink-0 text-sm text-(--ink)/80">{footer}</p>}
+        {footer && <p className="mt-4 shrink-0 text-base text-(--ink)/80">{footer}</p>}
       </div>
     </div>
   );
 }
 
-export function NavItem({ children, value, primary = false, autoFocus = false, disabled = false, onClick, ...rest }) {
+export function PlayButton({ children, className = '', autoFocus = false, onClick, ...rest }) {
+  return (
+    <button
+      type="button"
+      data-nav
+      data-autofocus={autoFocus || undefined}
+      onClick={onClick}
+      onMouseMove={focusOnHover}
+      className={`group relative block cursor-pointer text-left font-bold text-(--haze) outline-none ${className}`}
+      {...rest}
+    >
+      <span aria-hidden="true" className="absolute inset-0 bg-(--mark) group-focus:bg-(--ink)" style={{ clipPath: wing(26) }} />
+      <span aria-hidden="true" className="absolute inset-1 bg-(--mark)" style={{ clipPath: wing(25) }} />
+      <span className="relative block pr-14 pl-6">{children}</span>
+    </button>
+  );
+}
+
+export function NavItem({ children, value, primary = false, inline = false, autoFocus = false, disabled = false, onClick, ...rest }) {
+  if (primary && !disabled) {
+    return (
+      <PlayButton autoFocus={autoFocus} onClick={onClick} className="mb-2 w-full py-2.5 text-3xl leading-tight" {...rest}>
+        <span className="flex items-baseline justify-between gap-4">
+          {children}
+          {value}
+        </span>
+      </PlayButton>
+    );
+  }
   return (
     <button
       type="button"
@@ -73,17 +95,17 @@ export function NavItem({ children, value, primary = false, autoFocus = false, d
       aria-disabled={disabled || undefined}
       onClick={disabled ? undefined : onClick}
       onMouseMove={focusOnHover}
-      style={{ clipPath: WING }}
-      className={`-ml-4 flex w-[calc(100%+1rem)] cursor-pointer items-baseline justify-between gap-4 py-1.5 pr-9 pl-4 text-left outline-none focus:bg-(--ink) focus:text-(--haze) aria-disabled:cursor-default aria-disabled:opacity-60 ${primary ? 'text-3xl font-bold' : 'text-xl'}`}
+      style={{ clipPath: wing(18) }}
+      className={`-ml-4 flex cursor-pointer items-baseline gap-4 py-2 pl-4 text-left outline-none focus:bg-(--ink) focus:text-(--haze) aria-disabled:cursor-default aria-disabled:opacity-60 ${inline ? 'pr-8' : 'w-[calc(100%+1rem)] justify-between pr-9'} ${primary ? 'text-2xl font-bold' : 'text-xl'}`}
       {...rest}
     >
       <span>{children}</span>
-      {value && <span className="text-base opacity-80">{value}</span>}
+      {value && <span className="text-lg opacity-80">{value}</span>}
     </button>
   );
 }
 
-export function Strip({ label, options, value, onChange, autoFocus = false, columns = 0 }) {
+export function Strip({ label, options, value, onChange, autoFocus = false, columns = 0, big = false }) {
   return (
     <div role="radiogroup" aria-label={label} className={columns ? 'grid gap-1' : 'flex gap-1'} style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}>
       {options.map(({ id, name }) => {
@@ -102,8 +124,8 @@ export function Strip({ label, options, value, onChange, autoFocus = false, colu
             tabIndex={active ? 0 : -1}
             onFocus={choose}
             onClick={choose}
-            style={{ clipPath: 'polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%)' }}
-            className={`min-w-0 flex-1 cursor-pointer py-1.5 pr-4 pl-3 text-left text-lg leading-tight whitespace-nowrap outline-none focus:bg-(--mark) focus:font-bold focus:text-(--haze) ${active ? 'bg-(--ink) text-(--haze)' : 'bg-(--ink)/15 hover:bg-(--ink)/30'}`}
+            style={{ clipPath: wing(10) }}
+            className={`min-w-0 flex-1 cursor-pointer pl-3 text-left leading-tight whitespace-nowrap outline-none focus-visible:bg-(--mark) focus-visible:text-(--haze) ${big ? 'min-h-11 pr-3 text-xl' : 'py-1.5 pr-4 text-lg'} ${active ? 'bg-(--ink) text-(--haze)' : 'bg-(--ink)/15 hover:bg-(--ink)/30'}`}
           >
             {name}
           </button>
@@ -169,41 +191,19 @@ export function LevelPicker({ name, level, bought, max = 15, onPick, onLook, onF
   );
 }
 
-export function BackItem({ onBack, tight = false }) {
+export function BackItem({ onBack }) {
   return (
-    <div className={tight ? 'mt-1' : 'mt-4'}>
+    <div className="mt-4">
       <NavItem onClick={onBack}>Back</NavItem>
     </div>
-  );
-}
-
-export function Notice({ children, className = '' }) {
-  return (
-    <p role="status" aria-live="polite" className={`min-h-6 text-base leading-6 ${className}`}>
-      {children}
-    </p>
   );
 }
 
 export function Warning({ children }) {
   if (!children) return null;
   return (
-    <p role="alert" className="mb-4 border-l-4 border-(--mark) bg-(--ink)/10 py-2 pr-3 pl-3 text-base">
+    <p role="alert" className="mb-4 max-w-xl border-l-4 border-(--mark) bg-(--haze)/80 py-2 pr-4 pl-3 text-lg leading-snug">
       {children}
     </p>
-  );
-}
-
-export function ConfirmPanel({ title, text, confirm, cancel = 'Cancel', focusConfirm = false, onConfirm, onCancel }) {
-  return (
-    <div role="alertdialog" aria-label={title}>
-      <p className="mb-5 max-w-sm text-lg leading-snug">{text}</p>
-      <NavItem onClick={onConfirm} autoFocus={focusConfirm}>
-        {confirm}
-      </NavItem>
-      <NavItem onClick={onCancel} autoFocus={!focusConfirm}>
-        {cancel}
-      </NavItem>
-    </div>
   );
 }

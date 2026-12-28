@@ -60,7 +60,12 @@ export default function SunLight({ mode = 'ffa', quality = 'high', onFoot = fals
     l.position.copy(middle).addScaledVector(dirVec, reach);
     target.position.copy(middle);
     target.updateMatrixWorld();
-    if (onFoot) shareFieldShadow(l);
+    if (onFoot) {
+      shareFieldShadow(l);
+      s.turn = !s.turn;
+      l.shadow.autoUpdate = false;
+      l.shadow.needsUpdate = s.turn;
+    } else l.shadow.autoUpdate = true;
     const box = l.shadow.camera;
     if (box.right !== half) {
       box.far = onFoot ? FIELD_REACH * 2 : 90;
@@ -87,10 +92,10 @@ export default function SunLight({ mode = 'ffa', quality = 'high', onFoot = fals
       return;
     }
     const flash = atmosphere.flash;
-    l.intensity = damp(l.intensity, env.lightIntensity * (0.05 + 0.95 * s.sun) * (1 - 0.6 * s.inside), 4, dt);
+    l.intensity = damp(l.intensity, env.lightIntensity * (onFoot ? 1 + 1.7 * env.night : 1) * (0.05 + 0.95 * s.sun) * (1 - 0.6 * s.inside), 4, dt);
     l.color.copy(env.lightColor);
     h.intensity = flash * 2;
-    scene.environmentIntensity = (0.75 + 0.25 * s.sun) * (1 - 0.3 * s.inside) * (1 + 0.5 * env.night) + flash;
+    scene.environmentIntensity = (0.75 + 0.25 * s.sun) * (1 - 0.3 * s.inside) * (1 + (onFoot ? 2 : 0.5) * env.night) + flash;
   }, 0.3);
 
   return (

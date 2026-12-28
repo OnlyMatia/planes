@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  allowedDevOrigins: ['*.trycloudflare.com', '192.168.*.*', '10.*.*.*', '172.*.*.*'],
   async headers() {
     return ['/models/:path*', '/terrain/:path*'].map((source) => ({
       source,

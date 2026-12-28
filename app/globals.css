@@ -1,26 +1,46 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+body {
+  background: #0a131c;
+  color: #e8eff3;
+  font-family: Arial, Helvetica, sans-serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+.menu-size {
+  zoom: 1;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@media (max-width: 1199px), (max-height: 719px) {
+  .menu-size {
+    zoom: 0.86;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@media (max-width: 979px), (max-height: 599px) {
+  .menu-size {
+    zoom: 0.72;
+  }
+}
+
+@media (min-width: 1600px) and (min-height: 900px) {
+  .menu-size {
+    zoom: 1.28;
+  }
+}
+
+@media (min-width: 2300px) and (min-height: 1250px) {
+  .menu-size {
+    zoom: 1.75;
+  }
+}
+
+@keyframes bagfind {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }

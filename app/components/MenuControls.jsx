@@ -5,7 +5,7 @@ import { focusOnHover } from './menuNav.js';
 export function Row({ label, children }) {
   return (
     <div className="-ml-4 flex min-h-12 items-center gap-4 border-l-4 border-transparent pl-3 focus-within:border-(--mark) focus-within:bg-(--ink)/10">
-      <span className="w-40 shrink-0 text-lg">{label}</span>
+      <span className="w-44 shrink-0 text-lg">{label}</span>
       <div className="flex flex-1 items-center gap-4 pr-4">{children}</div>
     </div>
   );

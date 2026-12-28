@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { GRENADES, GUN_ORDER, GUNS } from './infantryGuns.js';
-import { FOE_MARKS, HURTS, LINES, MATES, nodes, resetInfantryHud } from './infantryHudSync.js';
-import { SECTORS } from './infantryLayout.js';
+import FootBag from './FootBag.jsx';
+import { GRENADES, START_SLOTS } from './infantryGuns.js';
+import { HEALS } from './infantryMeds.js';
+import { HURTS, LINES, MATES, nodes, resetInfantryHud, STEPS } from './infantryHudSync.js';
 
 const FONT = "Bahnschrift, 'DIN Alternate', 'Roboto Condensed', 'Liberation Sans Narrow', 'Arial Narrow', sans-serif";
 const SHADOW = '0 1px 2px rgba(0,0,0,0.75), 0 0 6px rgba(0,0,0,0.45)';
@@ -11,7 +12,8 @@ const DROP = 'drop-shadow(0 1px 1.5px rgba(0,0,0,0.7))';
 const PLATE = 'rgba(9,13,18,0.6)';
 const TRACK = 'rgba(255,255,255,0.16)';
 const BIG = '[@media(min-width:1600px)_and_(min-height:900px)]:[zoom:1.25]';
-const SHORT = { rifle: 'Rifle', lmg: 'MG', sniper: 'Sniper', launcher: 'Rocket' };
+const PLUS = [[-34, 0.1, 1.1], [-20, 0.28, 0.8], [-6, 0, 1.3], [9, 0.36, 0.9], [22, 0.16, 1.2], [35, 0.44, 0.75], [-28, 0.52, 0.7], [29, 0.6, 0.8]];
+const SEATS = ['Drive', 'Cannon', 'Machine gun'];
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 
 function Bar({ name, color, className = '' }) {
@@ -25,7 +27,7 @@ function Bar({ name, color, className = '' }) {
 function Row({ hotkey, label, children }) {
   return (
     <div className="flex h-6 items-center gap-2">
-      <span className="w-4 text-center text-[11px] font-bold text-amber-200">{hotkey}</span>
+      <span className="w-5 text-center text-[11px] font-bold text-amber-200">{hotkey}</span>
       <span className="flex-1">{label}</span>
       {children}
     </div>
@@ -38,7 +40,7 @@ export default function InfantryHud() {
   useEffect(() => {
     const hud = { root: root.current };
     for (const el of root.current.querySelectorAll('[data-foot]')) hud[el.dataset.foot] = el;
-    for (const list of ['steps', 'mates', 'foes', 'arms', 'hurts', 'slots', 'bombs', 'lines']) hud[list] = [...hud[list].children];
+    for (const list of ['steps', 'mates', 'arms', 'hurts', 'slots', 'bombs', 'lines', 'seats', 'heals', 'flags', 'pluses']) hud[list] = [...hud[list].children];
     resetInfantryHud();
     nodes.hud = hud;
     const canvas = hud.map;
@@ -72,20 +74,34 @@ export default function InfantryHud() {
           <circle r="0.7" fill="#ff4a30" />
         </svg>
       </div>
+      <div data-foot="glow" className="absolute inset-0 opacity-0" style={{ background: 'radial-gradient(ellipse at center, transparent 38%, rgba(70,214,120,0.42) 100%)' }}>
+        <div data-foot="pluses">
+          {PLUS.map(([x, , size], i) => (
+            <svg key={i} width="34" height="34" viewBox="0 0 12 12" className="absolute bottom-[12%]" style={{ left: `calc(50% + ${x}vw)`, color: 'rgb(150,245,176)', width: 34 * size, filter: DROP }}>
+              <path d="M4 0 H8 V4 H12 V8 H8 V12 H4 V8 H0 V4 H4 Z" fill="currentColor" />
+            </svg>
+          ))}
+        </div>
+      </div>
+      <div data-foot="fire" className="absolute inset-0 opacity-0" style={{ background: 'radial-gradient(ellipse at center, transparent 42%, rgba(255,120,24,0.5) 100%)' }} />
       <div data-foot="red" className="absolute inset-0 opacity-0" style={{ background: 'radial-gradient(ellipse at center, transparent 45%, rgba(190,24,10,0.62) 100%)' }} />
 
       <div data-foot="mates">
         {range(MATES).map((i) => (
           <div key={i} className="absolute top-0 left-0 opacity-0" style={{ filter: DROP }}>
             <div className="absolute h-0 w-0 -translate-x-1/2 -translate-y-full border-x-[5px] border-t-[7px] border-x-transparent border-t-sky-300" />
+            <div className="absolute bottom-2 left-0 -translate-x-1/2 text-xs font-semibold whitespace-nowrap" />
           </div>
         ))}
       </div>
 
-      <div data-foot="foes">
-        {range(FOE_MARKS).map((i) => (
-          <div key={i} className="absolute top-0 left-0 opacity-0" style={{ filter: DROP }}>
-            <div className="absolute h-2 w-2 -translate-x-1/2 -translate-y-full rotate-45 bg-red-500" />
+      <div data-foot="flags">
+        {['rgb(110,200,255)', 'rgb(255,92,74)', 'rgb(110,200,255)'].map((tone, i) => (
+          <div key={i} className="absolute top-0 left-0 opacity-0" style={{ filter: DROP, color: tone }}>
+            <svg width="34" height="34" viewBox="-17 -17 34 34" className="absolute" style={{ left: -17, top: -17 }}>
+              {i < 2 ? <path d="M-8 14 V-13 M-8 -12 H11 L6 -5.5 L11 1 H-8" fill="currentColor" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" /> : <path d="M-11 0 L0 -11 L11 0 M-7.5 -2 V10 H7.5 V-2" fill="rgba(9,13,18,0.45)" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" />}
+            </svg>
+            <div className="absolute top-5 left-0 -translate-x-1/2 px-1 text-xs font-semibold whitespace-nowrap text-white tabular-nums" style={{ background: PLATE }} />
           </div>
         ))}
       </div>
@@ -99,13 +115,30 @@ export default function InfantryHud() {
       </div>
 
       <div className="absolute top-1/2 left-1/2">
-        <div data-foot="cross" className="absolute opacity-0" style={{ filter: DROP }}>
-          <div data-foot="arms">
-            {range(4).map((i) => (
-              <div key={i} className="absolute h-0.5 w-2.5 bg-current" style={{ left: 0, top: -1, transformOrigin: '0 1px' }} />
-            ))}
+        <div data-foot="cross" className="absolute text-white">
+          <div data-foot="arms0" className="absolute opacity-0">
+            <div data-foot="arms">
+              {range(4).map((i) => (
+                <div key={i} className="absolute h-[3px] w-3.5 bg-current" style={{ left: 0, top: -1.5, transformOrigin: '0 1.5px', boxShadow: '0 0 0 1px rgba(0,0,0,0.75)' }} />
+              ))}
+            </div>
           </div>
-          <div className="absolute h-0.5 w-0.5 bg-current" style={{ left: -1, top: -1 }} />
+          <div data-foot="dot" className="absolute h-1 w-1 rounded-full bg-current opacity-0" style={{ left: -2, top: -2, boxShadow: '0 0 0 1px rgba(0,0,0,0.75)' }} />
+        </div>
+        <div data-foot="redDot" className="absolute opacity-0">
+          <div className="absolute h-2 w-2 rounded-full" style={{ left: -4, top: -4, background: '#ff2415', boxShadow: '0 0 0 1px rgba(60,0,0,0.65), 0 0 7px 2px rgba(255,50,30,0.6)' }} />
+          <div className="absolute h-9 w-9 rounded-full border" style={{ left: -18, top: -18, borderColor: 'rgba(255,60,40,0.55)' }} />
+        </div>
+        <div data-foot="tankSight" className="absolute opacity-0">
+          <svg width="120" height="120" viewBox="-60 -60 120 120" className="absolute text-white" style={{ left: -60, top: -60, filter: DROP }}>
+            <path d="M-52 0 H-18 M52 0 H18 M0 52 V18 M0 -52 V-18" fill="none" stroke="currentColor" strokeWidth="2" />
+          </svg>
+          <svg data-foot="barrel" width="28" height="28" viewBox="-14 -14 28 28" className="absolute text-amber-200 opacity-0" style={{ left: -14, top: -14, filter: DROP }}>
+            <circle r="9" fill="none" stroke="currentColor" strokeWidth="2.2" />
+          </svg>
+          <div className="absolute h-1.5 w-28 overflow-hidden" style={{ left: -56, top: 66, background: TRACK }}>
+            <div data-foot="shell" className="h-full w-full origin-left bg-white" />
+          </div>
         </div>
         <svg data-foot="mark" width="44" height="44" viewBox="-22 -22 44 44" className="absolute opacity-0" style={{ left: -22, top: -22, filter: DROP }}>
           <path d="M-16 -16 L-7 -7 M16 -16 L7 -7 M-16 16 L-7 7 M16 16 L7 7" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
@@ -121,6 +154,9 @@ export default function InfantryHud() {
           ))}
         </div>
         <div data-foot="hint" className="absolute top-24 -translate-x-1/2 px-3 py-0.5 text-base font-semibold whitespace-nowrap opacity-0" style={{ background: PLATE }} />
+        <div data-foot="searchRow" className="absolute top-32 h-2 w-44 -translate-x-1/2 overflow-hidden opacity-0" style={{ background: TRACK }}>
+          <div data-foot="search" className="h-full w-full origin-left bg-amber-200" />
+        </div>
       </div>
 
       <div className={`${BIG} absolute top-4 left-4 flex gap-4 px-3 py-1.5`} style={{ background: PLATE }}>
@@ -137,19 +173,20 @@ export default function InfantryHud() {
       </div>
 
       <div className={`${BIG} absolute inset-x-0 top-4 flex justify-center max-[900px]:origin-top max-[900px]:scale-[0.8]`}>
-        <div className="w-72 px-4 py-2" style={{ background: PLATE }}>
+        <div className="w-80 px-4 py-2" style={{ background: PLATE }}>
+          <div data-foot="mission" className="truncate text-xs font-semibold text-amber-200" />
           <div className="flex items-baseline justify-between gap-3 whitespace-nowrap">
             <b data-foot="sector" className="text-xl leading-tight" />
             <span>
-              Troops left <b data-foot="tickets" className="ml-0.5 text-base tabular-nums" />
+              <span data-foot="countLabel" /> <b data-foot="tickets" className="ml-0.5 text-base tabular-nums" />
             </span>
           </div>
           <Bar name="progress" color="rgb(110,200,255)" className="mt-1 h-2" />
           <div className="mt-1.5 flex items-center justify-between">
             <span data-foot="state" className="text-xs font-semibold" />
             <span data-foot="steps" className="flex gap-1">
-              {SECTORS.map((s) => (
-                <span key={s.id} className="h-2 w-4" />
+              {range(STEPS).map((i) => (
+                <span key={i} className="h-2 w-4" />
               ))}
             </span>
           </div>
@@ -157,6 +194,7 @@ export default function InfantryHud() {
       </div>
 
       <b data-foot="notice" className="absolute inset-x-0 top-[21%] text-center text-4xl leading-tight opacity-0" />
+      <div data-foot="order" className="absolute inset-x-0 top-[29%] text-center text-xl leading-tight font-semibold opacity-0" />
 
       <div className={`${BIG} absolute bottom-10 left-4 origin-bottom-left max-[900px]:scale-[0.7]`}>
         <div className="w-44 px-3 py-2" style={{ background: PLATE }}>
@@ -165,22 +203,45 @@ export default function InfantryHud() {
             <b data-foot="health" className="text-2xl leading-none tabular-nums" />
           </div>
           <Bar name="healthBar" color="rgb(143,211,166)" className="h-2" />
+          <div data-foot="armorRow" className="mt-1.5 flex items-center gap-2 text-xs opacity-0">
+            <span>Armor</span>
+            <Bar name="armorBar" color="rgb(110,200,255)" className="flex-1" />
+          </div>
         </div>
       </div>
 
-      <div className={`${BIG} absolute right-4 bottom-10 origin-bottom-right max-[900px]:scale-[0.7]`}>
-        <div data-foot="slots" className="mb-1 flex gap-1">
-          {GUN_ORDER.map((id, i) => (
-            <span key={id} className="flex-1 px-1.5 py-0.5 text-center text-xs font-semibold whitespace-nowrap" style={{ background: PLATE }}>
-              {i + 1} {SHORT[id] || GUNS[id].name}
-            </span>
+      <div data-foot="tank" className={`${BIG} absolute right-4 bottom-10 w-64 origin-bottom-right opacity-0 max-[900px]:scale-[0.7]`}>
+        <div data-foot="seats" className="mb-1 grid gap-1">
+          {SEATS.map((name, i) => (
+            <div key={name} className="flex justify-between px-3 py-1 font-semibold" style={{ background: PLATE }}>
+              <span>
+                {i + 1} {name}
+              </span>
+              <span />
+            </div>
           ))}
         </div>
-        <div className="w-60 px-3 py-2" style={{ background: PLATE }}>
+        <div className="px-3 py-2" style={{ background: PLATE }}>
+          <div className="flex items-baseline justify-between">
+            <span>Tank</span>
+            <b data-foot="tankHp" className="text-xl leading-none tabular-nums" />
+          </div>
+          <Bar name="tankBar" color="rgb(143,211,166)" className="mt-1 h-2" />
+          <div className="mt-1.5 text-xs">1 to 3 change seats, F gets out</div>
+        </div>
+      </div>
+
+      <div data-foot="kit" className={`${BIG} absolute right-4 bottom-10 origin-bottom-right max-[900px]:scale-[0.7]`}>
+        <div data-foot="slots" className="mb-1 flex gap-1">
+          {START_SLOTS.map((id, i) => (
+            <span key={i} className="min-w-11 flex-1 px-1.5 py-0.5 text-center text-xs font-semibold whitespace-nowrap" style={{ background: PLATE }} />
+          ))}
+        </div>
+        <div className="min-w-72 px-3 py-2" style={{ background: PLATE }}>
           <div className="flex items-baseline justify-between gap-2">
             <span data-foot="gun" className="truncate font-semibold" />
             <span className="whitespace-nowrap">
-              <b data-foot="mag" className="text-3xl leading-none tabular-nums" /> / <span data-foot="reserve" className="text-base tabular-nums" />
+              <b data-foot="mag" className="text-3xl leading-none tabular-nums" /> <span data-foot="reserve" className="text-base tabular-nums" />
             </span>
           </div>
           <Bar name="load" color="#ffffff" className="mt-1 mb-1.5" />
@@ -191,16 +252,32 @@ export default function InfantryHud() {
               ))}
             </span>
           </Row>
+          <Row hotkey="H" label="First aid">
+            <span data-foot="heals" className="flex gap-1">
+              {range(HEALS).map((i) => (
+                <svg key={i} width="12" height="12" viewBox="0 0 12 12">
+                  <path d="M4 0 H8 V4 H12 V8 H8 V12 H4 V8 H0 V4 H4 Z" fill="currentColor" />
+                </svg>
+              ))}
+            </span>
+          </Row>
           <Row hotkey="E" label="Air strike">
             <span data-foot="strike" className="font-semibold whitespace-nowrap tabular-nums" />
           </Row>
           <Bar name="strikeBar" color="rgb(140,232,166)" className="h-1" />
+          <Row hotkey="Tab" label="Bag">
+            <span data-foot="stash" className="font-semibold tabular-nums" />
+          </Row>
         </div>
       </div>
 
       <div data-foot="down" className="absolute top-[64%] left-1/2 -translate-x-1/2 px-6 py-2 text-center opacity-0" style={{ background: PLATE }}>
-        <div className="text-2xl font-bold">You are out</div>
+        <div data-foot="downTitle" className="text-2xl font-bold" />
         <div data-foot="downText" className="text-lg tabular-nums" />
+        <div data-foot="liftRow" className="mx-auto mt-1.5 h-2 w-64 overflow-hidden opacity-0" style={{ background: TRACK }}>
+          <div data-foot="liftBar" className="h-full w-full origin-left" style={{ background: 'rgb(143,232,166)' }} />
+        </div>
+        <div data-foot="downHelp" className="mt-1 text-sm opacity-0">Hold F to give up</div>
       </div>
 
       <div data-foot="lines" className="absolute top-[42%] flex flex-col items-start gap-0.5" style={{ left: 'calc(50% + 9rem)' }}>
@@ -211,6 +288,7 @@ export default function InfantryHud() {
           </div>
         ))}
       </div>
+      <FootBag />
     </div>
   );
 }

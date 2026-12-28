@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { Kit, ball, box, extrude, frame, lathe, loft, open, paint, rod, roundRect, shell, side, sideFrame, slab, tileNoise, tube } from './meshKit.js';
+import { buildPen, MORE } from './weaponMore.js';
 
 export const VIEW_SCALE = 4;
-export const WEAPON_IDS = ['rifle', 'lmg', 'sniper', 'launcher'];
+export const WEAPON_IDS = ['rifle', 'lmg', 'sniper', 'launcher', 'pick'];
 
 const PI = Math.PI, H = PI / 2;
 const UPPER = 0.29, FORE = 0.262;
@@ -10,18 +11,18 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a + (b - a) * t;
 
-const steel = paint('#43474d', 0.36, 0.85, 0, 0, 1), black = paint('#2c2e32', 0.47, 0.5, 0, 0, 0.8), matte = paint('#1d1e21', 0.72, 0.1, 0, 0.6, 0.5), poly = paint('#2a2b2e', 0.6, 0, 0, 1, 0.12), bright = paint('#8b8e92', 0.24, 1), dark = paint('#050506', 0.9);
-const rubber = paint('#111214', 0.85, 0, 0, 0.7), brass = paint('#b98a3a', 0.28, 0.95), screw = paint('#3a3d41', 0.32, 0.95, 0, 0, 0.6), glass = paint('#10121c', 0.04, 0.4);
-const slate = paint('#39424a', 0.58, 0, 0, 1, 0.2), olive = paint('#444a38', 0.6, 0, 0, 1, 0.2), sand = paint('#6b604b', 0.6, 0, 0, 1, 0.2), amber = paint('#c98a1c', 0.55, 0, 0, 0, 0.3), copper = paint('#8f4f2c', 0.35, 0.9);
+export const steel = paint('#43474d', 0.36, 0.85, 0, 0, 1), black = paint('#2c2e32', 0.47, 0.5, 0, 0, 0.8), matte = paint('#1d1e21', 0.72, 0.1, 0, 0.6, 0.5), poly = paint('#2a2b2e', 0.6, 0, 0, 1, 0.12), bright = paint('#8b8e92', 0.24, 1), dark = paint('#050506', 0.9);
+export const rubber = paint('#111214', 0.85, 0, 0, 0.7), brass = paint('#b98a3a', 0.28, 0.95), screw = paint('#3a3d41', 0.32, 0.95, 0, 0, 0.6), glass = paint('#10121c', 0.04, 0.4);
+export const slate = paint('#39424a', 0.58, 0, 0, 1, 0.2), olive = paint('#444a38', 0.6, 0, 0, 1, 0.2), sand = paint('#6b604b', 0.6, 0, 0, 1, 0.2), amber = paint('#c98a1c', 0.55, 0, 0, 0, 0.3), copper = paint('#8f4f2c', 0.35, 0.9);
 
-function rail(k, y, z0, z1, w = 0.021, plain = false) {
+export function rail(k, y, z0, z1, w = 0.021, plain = false) {
   k.add(open(box(w * 0.74, 0.007, z1 - z0, 0.001), 1, -1, 0.001), [0, y + 0.0025, (z0 + z1) / 2], steel);
   const n = Math.round((z1 - z0) / 0.0132);
   for (let i = 0; i < n; i++) k.add(plain ? slab(w * 0.95, 0.005, 0.0072) : open(box(w, 0.005, 0.0072, 0.0012, [0.86, 1]), 1, -1, 0.0012), [0, y + 0.0075, z0 + (i + 0.5) * (z1 - z0) / n], steel);
 }
-function pin(k, x, y, z, r = 0.0035, m = screw) { k.add(lathe([[-0.0014, r], [0.0002, r], [0.0009, r * 0.72], [0.0003, r * 0.4], [0.0003, 0]], 8), [x, y, z, 0, x > 0 ? H : -H, 0], m); }
-function slot(k, x, y, z, w, h) { k.add(open(extrude(roundRect(w, h, h * 0.48, 2), 0.003, 0.0004), 2, -1, 0.00255), [x, y, z, 0, x > 0 ? H : -H, 0], dark); }
-function pistolGrip(k, mat, y = 0.004, z = 0) {
+export function pin(k, x, y, z, r = 0.0035, m = screw) { k.add(lathe([[-0.0014, r], [0.0002, r], [0.0009, r * 0.72], [0.0003, r * 0.4], [0.0003, 0]], 8), [x, y, z, 0, x > 0 ? H : -H, 0], m); }
+export function slot(k, x, y, z, w, h) { k.add(open(extrude(roundRect(w, h, h * 0.48, 2), 0.003, 0.0004), 2, -1, 0.00255), [x, y, z, 0, x > 0 ? H : -H, 0], dark); }
+export function pistolGrip(k, mat, y = 0.004, z = 0) {
   const g = (a) => 1 + 0.03 * Math.cos(a * 2);
   k.add(loft([
     { y: -0.112, rx: 0.012, rz: 0.018, z: -0.044, e: 2.6 }, { y: -0.108, rx: 0.0165, rz: 0.0245, z: -0.0425, e: 2.6 }, { y: -0.092, rx: 0.0165, rz: 0.0235, z: -0.036, e: 2.6, f: g }, { y: -0.08, rx: 0.0158, rz: 0.0215, z: -0.031, e: 2.6, f: g },
@@ -29,11 +30,11 @@ function pistolGrip(k, mat, y = 0.004, z = 0) {
   ], 18, true, false), [0, y, z], mat);
   k.add(box(0.03, 0.005, 0.042, 0.0015), [0, y - 0.113, z - 0.0445, 0.05, 0, 0], rubber);
 }
-function trigger(k, y = 0.006, z = 0.02, L = 0.05) {
+export function trigger(k, y = 0.006, z = 0.02, L = 0.05) {
   k.add(sideFrame(roundRect(L + 0.016, 0.044, 0.012, 3, z + L / 2 - 0.004, y - 0.012), roundRect(L + 0.009, 0.036, 0.009, 3, z + L / 2 - 0.004, y - 0.011), 0.011, 0.0018), null, black);
   k.add(tube([[0, y + 0.004, z + 0.022], [0, y - 0.006, z + 0.0235], [0, y - 0.016, z + 0.021], [0, y - 0.024, z + 0.0265]], [0.0036, 0.0036, 0.0034, 0.0026], 8, { up: [1, 0, 0], flat: 1.3, dome: true }), null, screw);
 }
-function brake(k, y, z0, z1, r, ports = 3) {
+export function brake(k, y, z0, z1, r, ports = 3) {
   k.add(lathe([[z0, 0.006], [z0, r - 0.0015], [z0 + 0.0015, r], [z1 - 0.003, r], [z1, r - 0.003], [z1, 0.0045], [z1 - 0.03, 0.004], [z1 - 0.03, 0]], 18), [0, y, 0], steel);
   const n = ports;
   for (let i = 0; i < n; i++) {
@@ -46,7 +47,7 @@ function brake(k, y, z0, z1, r, ports = 3) {
 function flip(g) { return g.rotateY(PI); }
 function bake(k, cell = 0.006, s = 0.7) { return flip(k.bake(null, cell, 6, s).geometry()); }
 
-function buildRifle() {
+export function buildRifle({ skin = slate, dot = true, quiet = false } = {}) {
   const k = new Kit();
   k.add(side([[-0.108, 0.035], [0.135, 0.035], [0.135, 0.076], [0.129, 0.081], [-0.09, 0.081], [-0.108, 0.064]], 0.038, 0.0042, 0.003), null, steel);
   k.add(side([[-0.103, 0.038], [-0.103, 0.014], [-0.05, 0.004], [0.022, 0.002], [0.042, -0.02], [0.046, -0.034], [0.114, -0.028], [0.118, 0.038]], 0.033, 0.0036, 0.003), null, black);
@@ -64,7 +65,7 @@ function buildRifle() {
   }
   rail(k, 0.0815, -0.088, 0.128);
   const hg = (w, a, b) => extrude([[-w * 0.6, 0.031], [w * 0.6, 0.031], [w, 0.043], [w, 0.071], [w * 0.62, 0.083], [-w * 0.62, 0.083], [-w, 0.071], [-w, 0.043]], b - a, 0.003, 0.002);
-  k.add(hg(0.0245, 0.13, 0.392), [0, 0, 0.263], slate);
+  k.add(hg(0.0245, 0.13, 0.392), [0, 0, 0.263], skin);
   k.add(hg(0.026, 0.13, 0.15), [0, 0, 0.143], black);
   k.add(hg(0.0255, 0.38, 0.396), [0, 0, 0.388], black);
   rail(k, 0.082, 0.134, 0.392, 0.021, true);
@@ -73,7 +74,7 @@ function buildRifle() {
   k.add(lathe([[0.38, 0.0105], [0.4, 0.0105], [0.402, 0.0092], [0.49, 0.0088], [0.492, 0.0105], [0.5, 0.0105]], 16), [0, 0.057, 0], steel);
   k.add(extrude(roundRect(0.021, 0.036, 0.006, 3), 0.026, 0.002), [0, 0.063, 0.412], steel);
   k.add(rod(0.385, 0.426, 0.0045, 10), [0, 0.076, 0], steel);
-  brake(k, 0.057, 0.498, 0.562, 0.0128, 3);
+  if (!quiet) brake(k, 0.057, 0.498, 0.562, 0.0128, 3);
   k.add(box(0.017, 0.007, 0.03, 0.002, [0.8, 0.8]), [0, 0.096, 0.365], black);
   k.add(box(0.016, 0.007, 0.024, 0.002, [0.8, 0.8]), [0, 0.0955, -0.074], black);
   k.add(side([[0.206, 0.032], [0.296, 0.032], [0.288, 0.02], [0.232, -0.021], [0.214, -0.021]], 0.026, 0.005, 0.004), null, poly);
@@ -83,7 +84,7 @@ function buildRifle() {
   k.add(box(0.016, 0.018, 0.03, 0.002), [-0.029, 0.06, 0.33], black);
   k.add(tube([[-0.0385, 0.066, 0.302], [-0.036, 0.075, 0.27], [-0.02, 0.086, 0.24], [-0.013, 0.088, 0.21]], 0.0018, 6), null, rubber);
   k.add(lathe([[-0.24, 0], [-0.24, 0.013], [-0.238, 0.0145], [-0.118, 0.0145], [-0.116, 0.0185], [-0.106, 0.0185], [-0.104, 0.016]], 18), [0, 0.056, 0], steel);
-  k.add(side([[-0.292, 0.072], [-0.292, -0.05], [-0.276, -0.054], [-0.262, -0.044], [-0.246, 0.008], [-0.205, 0.026], [-0.152, 0.03], [-0.15, 0.072], [-0.156, 0.079], [-0.28, 0.079]], 0.036, 0.006, 0.004), null, slate);
+  k.add(side([[-0.292, 0.072], [-0.292, -0.05], [-0.276, -0.054], [-0.262, -0.044], [-0.246, 0.008], [-0.205, 0.026], [-0.152, 0.03], [-0.15, 0.072], [-0.156, 0.079], [-0.28, 0.079]], 0.036, 0.006, 0.004), null, skin);
   k.add(side([[-0.27, 0.05], [-0.262, 0.0], [-0.238, 0.02], [-0.2, 0.036], [-0.18, 0.05]], 0.0368, 0.0008, 0.003), null, dark);
   k.add(side([[-0.3, 0.074], [-0.303, -0.046], [-0.299, -0.052], [-0.288, -0.05], [-0.288, 0.076], [-0.297, 0.077]], 0.0375, 0.005, 0.002), null, rubber);
   for (let i = 0; i < 7; i++) k.add(slab(0.032, 0.004, 0.003), [0, 0.06 - i * 0.0165, -0.3015], poly);
@@ -91,14 +92,16 @@ function buildRifle() {
   k.add(box(0.012, 0.01, 0.04, 0.003), [0, 0.026, -0.18, 0.3, 0, 0], black);
   pistolGrip(k, poly); trigger(k);
 
-  k.add(box(0.026, 0.012, 0.052, 0.0025), [0, 0.0965, 0.018], black);
-  k.add(box(0.036, 0.009, 0.03, 0.002), [0, 0.0925, 0.02], black);
-  for (const s of [-1, 1]) pin(k, s * 0.0185, 0.0925, 0.02, 0.0038);
-  k.add(frame(roundRect(0.043, 0.041, 0.011, 4), roundRect(0.0345, 0.0325, 0.008, 4), 0.042, 0.0016), [0, 0.1235, 0.018], matte);
-  k.add(frame(roundRect(0.0455, 0.0435, 0.012, 4), roundRect(0.0385, 0.0365, 0.0095, 4), 0.007, 0.0014), [0, 0.1235, 0.0375], matte);
-  k.add(lathe([[0, 0.0075], [0.006, 0.0075], [0.0072, 0.006], [0.0072, 0]], 14), [0, 0.1435, 0.018, -H, 0, 0], screw);
-  k.add(lathe([[0, 0.0075], [0.006, 0.0075], [0.0072, 0.006], [0.0072, 0]], 14), [-0.021, 0.1235, 0.018, 0, -H, 0], screw);
-  k.add(box(0.012, 0.006, 0.01, 0.002), [0, 0.1055, 0.0], black);
+  if (dot) {
+    k.add(box(0.026, 0.012, 0.052, 0.0025), [0, 0.0965, 0.018], black);
+    k.add(box(0.036, 0.009, 0.03, 0.002), [0, 0.0925, 0.02], black);
+    for (const s of [-1, 1]) pin(k, s * 0.0185, 0.0925, 0.02, 0.0038);
+    k.add(frame(roundRect(0.043, 0.041, 0.011, 4), roundRect(0.0345, 0.0325, 0.008, 4), 0.042, 0.0016), [0, 0.1235, 0.018], matte);
+    k.add(frame(roundRect(0.0455, 0.0435, 0.012, 4), roundRect(0.0385, 0.0365, 0.0095, 4), 0.007, 0.0014), [0, 0.1235, 0.0375], matte);
+    k.add(lathe([[0, 0.0075], [0.006, 0.0075], [0.0072, 0.006], [0.0072, 0]], 14), [0, 0.1435, 0.018, -H, 0, 0], screw);
+    k.add(lathe([[0, 0.0075], [0.006, 0.0075], [0.0072, 0.006], [0.0072, 0]], 14), [-0.021, 0.1235, 0.018, 0, -H, 0], screw);
+    k.add(box(0.012, 0.006, 0.01, 0.002), [0, 0.1055, 0.0], black);
+  }
 
   const m = new Kit();
   m.add(side([[0.049, 0.022], [0.104, 0.026], [0.107, -0.03], [0.114, -0.078], [0.129, -0.132], [0.079, -0.146], [0.062, -0.09], [0.053, -0.036]], 0.0232, 0.0028, 0.002), null, poly);
@@ -113,7 +116,7 @@ function buildRifle() {
   b.add(box(0.014, 0.006, 0.03, 0.002), [0, 0.0757, -0.094], black);
   return {
     body: k, mag: m, bolt: b, boltTravel: 0.034, sight: [0, 0.1235, 0.018], lens: { w: 0.0355, h: 0.0335, r: 0.008, y: 0.1235, z: 0.03, kind: 0 }, muzzle: [0, 0.057, 0.565],
-    hip: [0.118, -0.172, -0.385, 0.01, 0.035, -0.02], aimZ: -0.225, sprint: [0.075, -0.205, -0.35, -0.2, 0.95, 0.12], load: [0.08, -0.125, -0.37, 0.3, 0.3, -0.42],
+    hip: [0.118, -0.172, -0.385, 0.01, 0.035, -0.02], aimZ: -0.178, sprint: [0.075, -0.205, -0.35, -0.2, 0.95, 0.12], load: [0.08, -0.125, -0.37, 0.3, 0.3, -0.42],
     left: grab([0, -0.039, 0.078], [0.002, 0.052, 0.31], [-0.86, 0.38, 0.42], [-0.42, -0.9, 0.0]), magGrip: grab([0, -0.028, 0.09], [0.002, -0.085, 0.09], [-0.62, 0.46, 0.64], [0.7, -0.05, 0.7]),
   };
 }
@@ -188,25 +191,25 @@ function buildLmg() {
   b.add(tube([[-0.024, 0.051, -0.03], [-0.04, 0.052, -0.03], [-0.05, 0.055, -0.03]], [0.004, 0.0055, 0.0058], 10, { dome: true }), null, steel);
   return {
     body: k, mag: m, bolt: b, optic: o, cover: c, coverAt: [0, 0.084, 0.13], boltTravel: 0.045, sight: [0, 0.1365, -0.066], lens: { w: 0.0445, h: 0.0395, r: 0.0035, y: 0.1365, z: -0.055, kind: 1 }, muzzle: [0, Y, 0.588],
-    hip: [0.132, -0.182, -0.395, 0.012, 0.045, -0.03], aimZ: -0.245, sprint: [0.085, -0.225, -0.36, -0.12, 0.85, 0.16], load: [0.11, -0.135, -0.39, 0.2, 0.28, 0.1],
+    hip: [0.132, -0.182, -0.395, 0.012, 0.045, -0.03], aimZ: -0.2, sprint: [0.085, -0.225, -0.36, -0.12, 0.85, 0.16], load: [0.11, -0.135, -0.39, 0.2, 0.28, 0.1],
     left: grab([0, -0.045, 0.08], [0.0, 0.03, 0.27], [-0.86, 0.4, 0.4], [-0.44, -0.9, 0.0]), magGrip: grab([0, -0.034, 0.085], [0.066, -0.1, 0.074], [-0.62, 0.2, 0.72], [0.1, -0.95, 0.3]),
   };
 }
 
-function buildSniper() {
+export function buildSniper({ skin = sand, end = true } = {}) {
   const k = new Kit(), Y = 0.05;
   k.add(lathe([[-0.12, 0.012], [-0.12, 0.0165], [-0.117, 0.0185], [0.15, 0.0185], [0.156, 0.0205], [0.176, 0.0205], [0.18, 0.018]], 22), [0, Y, 0], steel);
-  k.add(side([[-0.125, 0.034], [0.18, 0.034], [0.4, 0.03], [0.405, 0.022], [0.39, 0.006], [0.17, -0.004], [0.13, -0.014], [0.05, -0.014], [0.03, 0.002], [-0.05, 0.004], [-0.125, 0.012]], 0.04, 0.005, 0.004), null, sand);
-  k.add(extrude([[-0.0235, 0.012], [0.0235, 0.012], [0.026, 0.02], [0.026, 0.046], [0.021, 0.056], [0.016, 0.056], [0.0155, 0.036], [-0.0155, 0.036], [-0.016, 0.056], [-0.021, 0.056], [-0.026, 0.046], [-0.026, 0.02]], 0.215, 0.002), [0, 0, 0.29], sand);
+  k.add(side([[-0.125, 0.034], [0.18, 0.034], [0.4, 0.03], [0.405, 0.022], [0.39, 0.006], [0.17, -0.004], [0.13, -0.014], [0.05, -0.014], [0.03, 0.002], [-0.05, 0.004], [-0.125, 0.012]], 0.04, 0.005, 0.004), null, skin);
+  k.add(extrude([[-0.0235, 0.012], [0.0235, 0.012], [0.026, 0.02], [0.026, 0.046], [0.021, 0.056], [0.016, 0.056], [0.0155, 0.036], [-0.0155, 0.036], [-0.016, 0.056], [-0.021, 0.056], [-0.026, 0.046], [-0.026, 0.02]], 0.215, 0.002), [0, 0, 0.29], skin);
   for (const s of [-1, 1]) for (let i = 0; i < 4; i++) slot(k, s * 0.0254, 0.034, 0.215 + i * 0.05, 0.036, 0.01);
   k.add(side([[-0.004, 0.044], [0.076, 0.044], [0.076, 0.064], [-0.004, 0.064]], 0.0365, 0.001, 0.004), [-0.0012, 0, 0], dark);
   for (const s of [-1, 1]) for (const [y, z] of [[0.02, -0.1], [0.018, -0.03], [0.018, 0.145], [0.02, 0.38]]) pin(k, s * 0.0202, y, z, 0.0038);
   k.add(lathe([[0.17, 0.0155], [0.2, 0.0145], [0.62, 0.0108], [0.622, 0.0125], [0.632, 0.0125]], 20), [0, Y, 0], steel);
   for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2 + 0.52; k.add(slab(0.003, 0.0042, 0.16), [Math.cos(a) * 0.0113, Y + Math.sin(a) * 0.0113, 0.5, 0.0, 0, a], dark); }
-  brake(k, Y, 0.63, 0.712, 0.0165, 4);
+  if (end) brake(k, Y, 0.63, 0.712, 0.0165, 4);
   rail(k, 0.0685, -0.1, 0.15);
-  k.add(side([[-0.125, 0.034], [-0.125, 0.012], [-0.2, 0.004], [-0.205, 0.03], [-0.2, 0.046], [-0.13, 0.05]], 0.034, 0.005, 0.004), null, sand);
-  k.add(sideFrame([[-0.19, 0.05], [-0.33, 0.05], [-0.338, 0.044], [-0.342, -0.064], [-0.336, -0.07], [-0.3, -0.066], [-0.215, -0.012], [-0.19, 0.0]], [[-0.216, 0.03], [-0.296, 0.03], [-0.306, 0.024], [-0.312, -0.03], [-0.31, -0.038], [-0.298, -0.038], [-0.226, 0.006], [-0.216, 0.012]], 0.034, 0.005), null, sand);
+  k.add(side([[-0.125, 0.034], [-0.125, 0.012], [-0.2, 0.004], [-0.205, 0.03], [-0.2, 0.046], [-0.13, 0.05]], 0.034, 0.005, 0.004), null, skin);
+  k.add(sideFrame([[-0.19, 0.05], [-0.33, 0.05], [-0.338, 0.044], [-0.342, -0.064], [-0.336, -0.07], [-0.3, -0.066], [-0.215, -0.012], [-0.19, 0.0]], [[-0.216, 0.03], [-0.296, 0.03], [-0.306, 0.024], [-0.312, -0.03], [-0.31, -0.038], [-0.298, -0.038], [-0.226, 0.006], [-0.216, 0.012]], 0.034, 0.005), null, skin);
   k.add(box(0.034, 0.022, 0.12, 0.007), [0, 0.068, -0.255], poly);
   for (const z of [-0.225, -0.285]) k.add(rod(0.035, 0.06, 0.0045, 10), [0, 0, z, -H, 0, 0], bright);
   for (let i = 0; i < 2; i++) k.add(box(0.035, 0.12, 0.006, 0.002), [0, -0.01, -0.3465 - i * 0.0075], black);
@@ -300,7 +303,42 @@ function buildLauncher() {
   };
 }
 
-function grab(hand, at, z, y) {
+function buildPick() {
+  const k = new Kit(), wood = paint('#86673f', 0.78, 0, 0, 0.8, 0.2), grain = paint('#a88a5c', 0.85, 0, 0, 0.8), forged = paint('#5b5f64', 0.5, 0.55, 0, 0.5, 1), honed = paint('#b4b8bd', 0.3, 0.85, 0, 0, 0.5), E = 0.8;
+  const stick = [[0, 0.011, 0.016], [0.006, 0.0165, 0.0225], [0.03, 0.0175, 0.0245], [0.06, 0.0165, 0.0225], [0.11, 0.015, 0.0195], [0.2, 0.0145, 0.0185], [0.32, 0.0148, 0.019], [0.44, 0.015, 0.0195], [0.56, 0.0152, 0.02], [0.66, 0.0158, 0.021], [0.735, 0.0168, 0.0225], [0.765, 0.0175, 0.0235], [0.836, 0.0178, 0.024], [0.842, 0.016, 0.022]];
+  k.add(loft(stick.map(([y, rx, rz], i) => ({ y, rx, rz, e: 2.2, z: 0.003 * Math.sin(i * 0.9), x: 0.0012 * Math.sin(i * 1.7) })), 22), [0, 0, 0, H, 0, 0], wood);
+  for (let v = 0; v < k.p.length / 3; v++) {
+    const x = k.p[v * 3], y = k.p[v * 3 + 1], z = k.p[v * 3 + 2], a = Math.atan2(y, x);
+    const tone = (0.84 + 0.2 * Math.sin(a * 7 + z * 2.1) + 0.14 * Math.sin(a * 3 - z * 5) + 0.08 * Math.sin(z * 23 + a)) * (1 - 0.3 * smooth(0.6, 0.76, z)) * (1 - 0.16 * smooth(0.02, 0.09, z) * (1 - smooth(0.2, 0.34, z)));
+    for (let c = 0; c < 3; c++) k.c[v * 4 + c] *= tone * (c === 2 ? 0.94 : 1);
+  }
+  k.add(loft([{ y: 0.8425, rx: 0.0158, rz: 0.0218, e: 2.2 }, { y: 0.8432, rx: 0.002, rz: 0.004 }], 18, false, true), [0, 0, 0, H, 0, 0], grain);
+  k.add(box(0.0052, 0.035, 0.012, 0.0014), [0, 0, 0.842, 0, 0, 0.1], forged);
+  k.add(box(0.022, 0.0042, 0.01, 0.0012), [0, 0.001, 0.8415, 0, 0, 0.1], honed);
+  const horn = [[-0.285, 0.0015, 0.0015, -0.05], [-0.279, 0.0036, 0.0038, -0.048], [-0.25, 0.0066, 0.0072, -0.0385], [-0.21, 0.0092, 0.0104, -0.0275], [-0.16, 0.0118, 0.0134, -0.0165], [-0.1, 0.0145, 0.017, -0.007], [-0.056, 0.0172, 0.0215, -0.002], [-0.042, 0.0225, 0.0285, 0], [-0.034, 0.0268, 0.0328, 0], [0, 0.0282, 0.0338, 0], [0.034, 0.0268, 0.0328, 0], [0.043, 0.0225, 0.0265, 0], [0.058, 0.0195, 0.019, -0.002], [0.1, 0.0235, 0.0142, -0.007], [0.15, 0.029, 0.0106, -0.0155], [0.195, 0.0345, 0.0078, -0.026], [0.215, 0.0368, 0.0066, -0.0315], [0.238, 0.039, 0.0045, -0.039], [0.2525, 0.0402, 0.0012, -0.044]];
+  const ring = ([y, rx, rz, z], i) => ({ y, rx, rz, z, e: i < 2 ? 2.4 : 4.2 });
+  const all = horn.map(ring);
+  k.add(loft(all.slice(0, 4), 20, true, false), [0, 0, E], honed);
+  k.add(loft(all.slice(3, 17), 24, false, false), [0, 0, E], forged);
+  k.add(loft(all.slice(16), 24, false, true), [0, 0, E], honed);
+  k.add(lathe([[E - 0.052, 0.0215], [E - 0.05, 0.0255], [E - 0.034, 0.027], [E - 0.03, 0.022]], 20), null, forged);
+  k.add(lathe([[E + 0.03, 0.022], [E + 0.034, 0.0265], [E + 0.037, 0.0255], [E + 0.037, 0.0185]], 20), null, forged);
+  for (const s of [-1, 1]) {
+    k.add(side([[E - 0.16, -0.007], [E - 0.03, -0.0095], [E - 0.03, 0.0095], [E - 0.16, 0.007], [E - 0.168, 0]], 0.0035, 0.001), [s * 0.0174, 0, 0], forged);
+    pin(k, s * 0.0194, 0, E - 0.145, 0.0042); pin(k, s * 0.0194, 0, E - 0.085, 0.0042);
+  }
+  return { body: k, tool: true, sight: [0, 0, 0], muzzle: [0, -0.27, E - 0.046], hip: [0, 0, 0, 0, 0, 0], aimZ: 0, sprint: [0.03, -0.075, 0.03, -0.12, 0.12, 0.1], load: [0, 0, 0, 0, 0, 0] };
+}
+
+const DIG = [
+  { at: [-0.035, -0.222, -0.555], up: [0.8, 0.37, -0.48], bite: [-0.3, -0.78, -0.5], low: 0.185, hold: 0.565, left: -2.65, right: -2.45, tilt: 0.42, lean: 0.12 },
+  { at: [0.1, 0.02, -0.4], up: [0.44, 0.68, 0.5], bite: [-0.15, 0.62, -0.76], low: 0.13, hold: 0.6, left: -1.3, right: -2.15, tilt: 0.3, lean: 0.12 },
+  { at: [0.035, -0.255, -0.62], up: [-0.06, -0.15, -0.98], bite: [-0.2, -1, 0.1], low: 0.12, hold: 0.36, left: 0.25, right: -2.9, tilt: 0.75, lean: 0.55 },
+  { at: [0.01, -0.21, -0.53], up: [0.2, 0.14, -0.95], bite: [-0.22, -0.95, -0.15], low: 0.14, hold: 0.42, left: -0.3, right: -2.75, tilt: 0.6, lean: 0.4 },
+];
+const HALF = 0.34;
+
+export function grab(hand, at, z, y) {
   const Z = new THREE.Vector3(-z[0], z[1], -z[2]).normalize(), Yv = new THREE.Vector3(-y[0], y[1], -y[2]);
   Yv.addScaledVector(Z, -Yv.dot(Z)).normalize();
   const X = new THREE.Vector3().crossVectors(Yv, Z);
@@ -309,7 +347,7 @@ function grab(hand, at, z, y) {
   return M.setPosition(-at[0] - p.x, at[1] - p.y, -at[2] - p.z);
 }
 
-function buildHand(right) {
+function buildHand(right, fist = false) {
   const k = new Kit();
   k.mirror = right;
   const knit = paint('#383d45', 0.86, 0, 1), leather = paint('#2a2b2f', 0.7, 0, 0, 0.8), pad = paint('#4b535d', 0.55, 0, 0, 1), strap = paint('#111214', 0.8, 0, 1);
@@ -322,7 +360,7 @@ function buildHand(right) {
   const F = [
     [-0.0305, 0.084, [0.043, 0.026, 0.022], 0.0106], [-0.0098, 0.088, [0.047, 0.03, 0.023], 0.0108], [0.011, 0.085, [0.044, 0.028, 0.022], 0.0103], [0.03, 0.077, [0.036, 0.022, 0.02], 0.0094],
   ];
-  const curls = right ? [[0.12, 0.42, 0.3], [0.5, 1.25, 0.85], [0.55, 1.28, 0.85], [0.6, 1.3, 0.85]] : [[0.42, 0.72, 0.5], [0.46, 0.82, 0.55], [0.5, 0.86, 0.58], [0.55, 0.9, 0.6]];
+  const curls = fist ? [[0.52, 1.2, 0.95], [0.54, 1.24, 0.95], [0.58, 1.26, 0.95], [0.64, 1.28, 0.95]] : right ? [[0.12, 0.42, 0.3], [0.5, 1.25, 0.85], [0.55, 1.28, 0.85], [0.6, 1.3, 0.85]] : [[0.42, 0.72, 0.5], [0.46, 0.82, 0.55], [0.5, 0.86, 0.58], [0.55, 0.9, 0.6]];
   F.forEach(([x, z0, L, r], i) => {
     let y = -0.001, z = z0 - 0.014, a = 0;
     const fan = (i - 1.4) * (right ? 0.03 : 0.05);
@@ -335,12 +373,12 @@ function buildHand(right) {
       step((l - 0.004 - tail) * 0.5, r * (0.97 - j * 0.05)); step((l - 0.004 - tail) * 0.5, r * (j === 2 ? 0.86 : 1.0 - j * 0.05));
       if (j === 2) { step(0.005, r * 0.55); }
     });
-    k.add(tube(pts, rad, 10, { up: [1, 0, 0], dome: true }), null, i === 0 && right ? leather : knit);
+    k.add(tube(pts, rad, 10, { up: [1, 0, 0], dome: true }), null, i === 0 && right && !fist ? leather : knit);
     const a1 = curls[i][0];
     k.add(box(r * 1.55, 0.005, 0.021, 0.002, [0.8, 0.85]), [x, 0.0102 - Math.sin(a1) * 0.01, z0 + 0.012, a1 * 0.7, 0, 0], pad);
     k.add(box(r * 1.35, 0.004, 0.014, 0.0016, [0.8, 0.85]), [pts[4][0], pts[4][1] + Math.cos(a1) * (r - 0.0006), pts[4][2] + Math.sin(a1) * (r - 0.0006), a1, 0, 0], pad);
   });
-  const T = right ? [[-0.026, -0.004, 0.018], [-0.037, -0.013, 0.035], [-0.043, -0.026, 0.05], [-0.043, -0.037, 0.065], [-0.039, -0.045, 0.081], [-0.036, -0.0485, 0.09]] : [[-0.026, -0.004, 0.018], [-0.037, -0.011, 0.032], [-0.046, -0.025, 0.043], [-0.0475, -0.041, 0.0485], [-0.044, -0.056, 0.053], [-0.0415, -0.0645, 0.056]];
+  const T = fist ? [[-0.026, -0.004, 0.018], [-0.037, -0.015, 0.036], [-0.041, -0.031, 0.052], [-0.037, -0.047, 0.068], [-0.03, -0.0585, 0.085], [-0.026, -0.061, 0.095]] : right ? [[-0.026, -0.004, 0.018], [-0.037, -0.013, 0.035], [-0.043, -0.026, 0.05], [-0.043, -0.037, 0.065], [-0.039, -0.045, 0.081], [-0.036, -0.0485, 0.09]] : [[-0.026, -0.004, 0.018], [-0.037, -0.011, 0.032], [-0.046, -0.025, 0.043], [-0.0475, -0.041, 0.0485], [-0.044, -0.056, 0.053], [-0.0415, -0.0645, 0.056]];
   k.add(tube(T, [0.0125, 0.0135, 0.0122, 0.0118, 0.0105, 0.0068], 10, { up: [1, 0, 0], dome: true }), null, leather);
   k.add(loft([{ y: -0.048, rx: 0.031, rz: 0.0255 }, { y: -0.044, rx: 0.0335, rz: 0.028 }, { y: -0.018, rx: 0.0315, rz: 0.0255 }, { y: -0.014, rx: 0.029, rz: 0.0225 }], 18, true, false), [0, 0, 0, H, 0, 0], strap);
   k.add(ball(0.027, 0.024, 0.028, 12, 5), [0, 0, -0.04], strap);
@@ -467,10 +505,10 @@ function makeLens(def) {
   const g = new THREE.ShapeGeometry(shape).translate(-(def.x || 0), def.y, -def.z);
   const m = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
-    uniforms: { uKind: { value: def.kind }, uGlow: { value: 1 }, uTint: { value: new THREE.Color(def.kind === 1 ? '#35ff9a' : '#ff2a1c') }, uBox: { value: new THREE.Vector4(-(def.x || 0), def.y, def.w / 2, def.h / 2) } },
+    uniforms: { uKind: { value: def.kind }, uGlow: { value: 1 }, uShade: { value: 1 }, uTint: { value: new THREE.Color(def.kind === 1 ? '#35ff9a' : '#ff2a1c') }, uBox: { value: new THREE.Vector4(-(def.x || 0), def.y, def.w / 2, def.h / 2) } },
     vertexShader: 'varying vec3 vP;\nvarying vec3 vEye;\nvoid main() { vP = position; vEye = (inverse(modelViewMatrix) * vec4(0.0, 0.0, 0.0, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform float uKind; uniform float uGlow; uniform vec3 uTint; uniform vec4 uBox;
+      uniform float uKind; uniform float uGlow; uniform float uShade; uniform vec3 uTint; uniform vec4 uBox;
       varying vec3 vP; varying vec3 vEye;
       float ring(float d, float r, float w) { return 1.0 - smoothstep(w * 0.55, w, abs(d - r)); }
       void main() {
@@ -493,9 +531,9 @@ function makeLens(def) {
         vec2 e = abs((vP.xy - uBox.xy) / uBox.zw);
         float edge = pow(max(e.x, e.y), 6.0);
         float sheen = smoothstep(0.35, 0.0, abs(e.y - e.x * 0.4 - 0.25)) * 0.05;
-        vec3 glass = mix(vec3(0.24, 0.42, 0.62), vec3(0.62, 0.4, 0.75), clamp(vP.y * 30.0 - uBox.y * 30.0 + 0.5, 0.0, 1.0));
+        vec3 glass = mix(vec3(0.24, 0.42, 0.62), vec3(0.62, 0.4, 0.75), clamp(vP.y * 30.0 - uBox.y * 30.0 + 0.5, 0.0, 1.0)) * uShade;
         float glow = clamp((mark + halo) * uGlow, 0.0, 1.0);
-        float alpha = max(0.05 + edge * 0.16 + sheen, glow);
+        float alpha = max(0.008 + edge * 0.07 + sheen * 0.25, glow);
         gl_FragColor = vec4(mix(glass, mix(uTint, vec3(1.0, 0.9, 0.85), mark * 0.25), glow), alpha);
         #include <colorspace_fragment>
       }`,
@@ -505,13 +543,13 @@ function makeLens(def) {
 
 const NEAR_BEFORE = (renderer) => { renderer.getContext().depthRange(0, 0.012); };
 const NEAR_AFTER = (renderer) => { renderer.getContext().depthRange(0, 1); };
-function dress(mesh, order = 1000) {
+function dress(mesh, order = -1000) {
   mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = false; mesh.renderOrder = order;
   mesh.onBeforeRender = NEAR_BEFORE; mesh.onAfterRender = NEAR_AFTER;
   return mesh;
 }
 
-const BUILDERS = { rifle: buildRifle, lmg: buildLmg, sniper: buildSniper, launcher: buildLauncher };
+const BUILDERS = { rifle: buildRifle, lmg: buildLmg, sniper: buildSniper, launcher: buildLauncher, pick: buildPick, ...MORE };
 const view = (q) => new THREE.Vector3(-q[0], q[1], -q[2]);
 
 export function createViewModel({ team = 0 } = {}) {
@@ -534,6 +572,7 @@ export function createViewModel({ team = 0 } = {}) {
     if (d.lens) { g.glass = dress(makeLens(d.lens), 1001); g.group.add(g.glass); disposables.push(g.glass.geometry, g.glass.material); }
     g.magHome = view(d.magAt || [0, 0, 0]); g.boltHome = view(d.boltAt || [0, 0, 0]); g.muzzleAt = view(d.muzzle);
     if (g.cover) g.cover.position.copy(view(d.coverAt));
+    if (d.tool) { g.left = new THREE.Matrix4(); g.right = new THREE.Matrix4(); g.tip = g.muzzleAt.clone(); }
     const s = view(d.sight);
     g.aim = [-s.x, -s.y, d.aimZ - s.z, 0, 0, 0];
     g.group.visible = false;
@@ -545,6 +584,8 @@ export function createViewModel({ team = 0 } = {}) {
   const arms = { UL: raw(buildArm(false, false), 0.01, 0.5), LL: raw(buildArm(false, true), 0.008, 0.5), HL: raw(buildHand(false), 0.0045, 0.75), UR: raw(buildArm(true, false), 0.01, 0.5), LR: raw(buildArm(true, true), 0.008, 0.5), HR: raw(buildHand(true), 0.0045, 0.75) };
   for (const m of Object.values(arms)) root.add(m);
   triangles.arms = Object.values(arms).reduce((n, m) => n + m.geometry.index.count / 3, 0);
+  const fists = { HL: raw(buildHand(false, true), 0.0045, 0.75), HR: raw(buildHand(true, true), 0.0045, 0.75) };
+  for (const m of Object.values(fists)) { m.visible = false; root.add(m); }
   const nadeKit = new Kit();
   { const g = createGrenadeGeometry(); const c = g.getAttribute('color'), n = c.count; const tone = new Uint16Array(n * 4), surf = new Uint8Array(n * 4);
     for (let i = 0; i < n; i++) { tone[i * 4] = c.getX(i) * 65535; tone[i * 4 + 1] = c.getY(i) * 65535; tone[i * 4 + 2] = c.getZ(i) * 65535; tone[i * 4 + 3] = 0.5 * 65535; surf[i * 4 + 2] = 120; surf[i * 4 + 3] = 40; }
@@ -552,6 +593,11 @@ export function createViewModel({ team = 0 } = {}) {
   const nade = dress(new THREE.Mesh(nadeKit.g, material));
   nade.matrixAutoUpdate = false; nade.visible = false;
   root.add(nade);
+
+  const pen = raw(buildPen(), 0.003, 0.6);
+  pen.visible = false;
+  root.add(pen);
+  const penAt = new THREE.Matrix4().makeRotationZ(H).setPosition(0.004, -0.05, 0.075);
 
   const rightGrip = grab([0, -0.031, 0.098], [0, -0.04, -0.012], [0.04, -0.08, 1], [-1, 0.0, 0.05]);
   const nadeAt = new THREE.Matrix4().makeRotationZ(-H).setPosition(-0.004, -0.046, 0.082);
@@ -595,6 +641,39 @@ export function createViewModel({ team = 0 } = {}) {
     HM.matrix.copy(hand);
   }
 
+  function clasp(out, right, t, phi, lean) {
+    const m = right ? -1 : 1;
+    v3.set(Math.cos(phi) * Math.cos(lean), Math.sin(phi) * Math.cos(lean), -Math.sin(lean)); v1.set(0, 0, m);
+    v2.crossVectors(v3, v1).normalize(); v1.crossVectors(v2, v3);
+    out.makeBasis(v1, v2, v3);
+    v4.set(0, -0.0315, 0.088).applyMatrix4(out);
+    return out.setPosition(-v4.x, -v4.y, -t - v4.z);
+  }
+  function stance(k, q) {
+    v3.set(...k.up).normalize().negate(); v2.set(...k.bite).negate(); v2.addScaledVector(v3, -v2.dot(v3)).normalize(); v1.crossVectors(v2, v3);
+    return q.setFromRotationMatrix(M1.makeBasis(v1, v2, v3));
+  }
+  function dig(g, swing) {
+    const legs = [[0, 1, 0, 0.38], [1, 2, 0.38, 0.55], [2, 2, 0.55, 0.66], [2, 3, 0.66, 0.8], [3, 0, 0.8, 1]];
+    const leg = legs.find((l) => swing <= l[3]) || legs[4], a = DIG[leg[0]], b = DIG[leg[1]];
+    const u = clamp((swing - leg[2]) / (leg[3] - leg[2]), 0, 1);
+    const t = leg[0] === 1 ? u * u * (1.6 - 0.6 * u) : leg[0] === 0 ? u * u * (3 - 2 * u) : leg[1] === 3 ? u * u : leg[0] === 3 ? 1 - (1 - u) * (1 - u) : u;
+    stance(a, q1); stance(b, q2); q1.slerp(q2, t);
+    p1.set(mix(a.at[0], b.at[0], t), mix(a.at[1], b.at[1], t), mix(a.at[2], b.at[2], t));
+    if (leg[0] === 0) { const c = Math.sin(u * PI); p1.x += 0.035 * c; p1.z += 0.03 * c; }
+    if (leg[0] === 1) { const c = Math.sin(t * PI); p1.y += 0.07 * c; p1.z -= 0.05 * c; }
+    if (swing > 0.55 && swing < 0.72) {
+      const f = (swing - 0.55) / 0.17, shake = Math.exp(-f * 4.5) * Math.sin(f * 34) * (1 - f);
+      p1.y += shake * 0.011; p1.z += (Math.exp(-f * 5) * 0.014 + shake * 0.004) * (1 - f);
+      q1.multiply(q2.setFromEuler(E.set(shake * 0.045, shake * 0.012, shake * 0.03)));
+    }
+    v1.set(0, 0, HALF).applyQuaternion(q1);
+    g.group.position.copy(p1).add(v1); g.group.quaternion.copy(q1); g.group.updateMatrix();
+    g.left.multiplyMatrices(g.group.matrix, clasp(M1, false, mix(a.low, b.low, t), mix(a.left, b.left, t), mix(a.tilt, b.tilt, t)));
+    g.right.multiplyMatrices(g.group.matrix, clasp(M1, true, mix(a.hold, b.hold, t), mix(a.right, b.right, t), mix(a.lean, b.lean, t)));
+    g.muzzleAt.copy(g.tip).applyMatrix4(g.group.matrix);
+  }
+
   function update(dt, s) {
     dt = Math.min(dt || 0, 0.1);
     st.time = s.time === undefined ? st.time + dt : s.time;
@@ -603,11 +682,13 @@ export function createViewModel({ team = 0 } = {}) {
       if (next && st.equip >= 0.42) { guns[shown].group.visible = false; shown = next; next = null; gun(shown).group.visible = true; }
     }
     const g = guns[shown];
+    if (g.glass) g.glass.material.uniforms.uShade.value = s.light ?? 1;
     const eq = st.equip >= 1 ? 0 : next ? smooth(0, 0.42, st.equip) : 1 - smooth(0.42, 1, st.equip);
-    const reload = clamp(s.reload || 0, 0, 1), thr = clamp(s.throwing || 0, 0, 1), cycle = g.manual ? clamp(s.cycle || 0, 0, 1) : 0;
+    const reload = g.tool ? 0 : clamp(s.reload || 0, 0, 1), thr = clamp(s.throwing || 0, 0, 1), cycle = g.manual ? clamp(s.cycle || 0, 0, 1) : 0;
     const rw = smooth(0, 0.13, reload) * (1 - smooth(0.88, 1, reload)), tw = smooth(0, 0.14, thr) * (1 - smooth(0.8, 1, thr));
-    const aim = smooth(0, 1, clamp(s.aim || 0, 0, 1)) * (1 - rw) * (1 - tw), hip = 1 - aim;
+    const aim = g.tool ? 0 : smooth(0, 1, clamp(s.aim || 0, 0, 1)) * (1 - rw) * (1 - tw), hip = 1 - aim;
     const sprint = smooth(0, 1, clamp(s.sprint || 0, 0, 1)) * hip * (1 - rw) * (1 - tw);
+    const heal = clamp(s.heal || 0, 0, 1), hw = smooth(0, 0.14, heal) * (1 - smooth(0.86, 1, heal));
     const recoil = clamp(s.recoil || 0, 0, 1.2), crouch = clamp(s.crouch || 0, 0, 1), land = clamp(s.land || 0, 0, 1);
     if (s.fired) { st.bolt = 0; st.side = Math.random() < 0.5 ? -1 : 1; }
     st.bolt = Math.min(1, st.bolt + dt / 0.075);
@@ -637,11 +718,13 @@ export function createViewModel({ team = 0 } = {}) {
       const pull = smooth(0.2, 0.24, reload) - smooth(0.24, 0.34, reload), push = smooth(0.64, 0.7, reload) - smooth(0.7, 0.8, reload);
       pose[1] += -0.014 * pull + 0.016 * push; pose[3] += -0.05 * pull + 0.05 * push;
     }
+    pose[1] -= hw * 0.34; pose[3] -= hw * 0.7; pose[2] += hw * 0.06;
     pose[1] -= eq * 0.3; pose[3] -= eq * 0.75; pose[5] += eq * 0.25; pose[2] += eq * 0.08;
     rig.position.set(pose[0], pose[1], pose[2]);
     rig.quaternion.setFromEuler(E.set(pose[3], pose[4], pose[5]));
     rig.updateMatrix();
 
+    if (g.tool) dig(g, clamp(s.swing || 0, 0, 1));
     const kick = st.bolt < 1 ? Math.sin(st.bolt * PI) : 0;
     let slide = kick * (g.boltTravel || 0);
     if (g.boltTravel && s.empty && reload < 0.82) slide = g.boltTravel;
@@ -664,13 +747,13 @@ export function createViewModel({ team = 0 } = {}) {
       const moving = reload > 0 ? 1 : 0;
       mag.position.set(g.magHome.x - 0.16 * low * moving, g.magHome.y - 0.36 * low * moving, g.magHome.z - 0.3 * out * moving + 0.1 * low * moving);
       mag.rotation.set(0.5 * low * moving, 0.25 * low * moving, 0);
-    } else {
+    } else if (mag) {
       const drop = smooth(0.2, 0.36, reload) * (1 - smooth(0.46, 0.64, reload)), near = smooth(0.18, 0.25, reload) * (1 - smooth(0.63, 0.7, reload));
       mag.visible = true;
       mag.position.set(g.magHome.x - 0.12 * drop, g.magHome.y - 0.115 * near - 0.36 * drop, g.magHome.z + 0.012 * near + 0.1 * drop);
       mag.rotation.set(-0.35 * drop, 0, 0.3 * drop);
     }
-    mag.updateMatrix();
+    mag?.updateMatrix();
     g.bolt?.updateMatrix();
 
     ML.multiplyMatrices(rig.matrix, g.left);
@@ -686,7 +769,7 @@ export function createViewModel({ team = 0 } = {}) {
       mixMatrix(ML, M1, smooth(0, 0.16, thr) * (1 - smooth(0.82, 1, thr)));
       if (thr > 0.15 && thr < 0.57) { nade.visible = true; nade.matrix.multiplyMatrices(ML, nadeAt); }
     }
-    MR.multiplyMatrices(rig.matrix, rightGrip);
+    MR.multiplyMatrices(rig.matrix, g.tool ? g.right : rightGrip);
     if (g.manual && cycle > 0) {
       const on = smooth(0.02, 0.18, cycle) * (1 - smooth(0.82, 0.98, cycle));
       v4.set(-g.knob[0], g.knob[1], -g.knob[2]).applyMatrix4(g.bolt.matrix);
@@ -697,9 +780,20 @@ export function createViewModel({ team = 0 } = {}) {
       MT.multiplyMatrices(rig.matrix, M1);
       mixMatrix(MR, MT, on);
     }
-    const sway = st.x * 0.2;
-    limb(arms.UL, arms.LL, arms.HL, ML, -0.2 + sway + 0.05 * aim, -0.31 - 0.02 * eq, -0.06, -0.7, -0.75, 0.25);
-    limb(arms.UR, arms.LR, arms.HR, MR, 0.225 + sway - 0.03 * aim, -0.31 - 0.05 * eq, 0.17 + 0.04 * aim, 0.7, -0.7, 0.05);
+    pen.visible = false;
+    if (heal > 0) {
+      const press = smooth(0.36, 0.5, heal) * (1 - smooth(0.72, 0.82, heal)), beat = heal > 0.5 && heal < 0.72 ? Math.sin((heal - 0.5) * 60) * 0.004 : 0;
+      free(M1, -0.045, -0.2 + 0.012 * press + beat, -0.4, 0.93, 0.16, -0.32, 0.05, 0.94, 0.34);
+      mixMatrix(ML, M1, hw);
+      free(M2, 0.075 - 0.13 * press, -0.03 - 0.075 * press - beat, -0.34 - 0.035 * press, -0.62, 0.05, -0.78, 0.5, 0.78, -0.36);
+      mixMatrix(MR, M2, hw);
+      pen.visible = heal > 0.07 && heal < 0.93;
+      pen.matrix.multiplyMatrices(MR, penAt);
+    }
+    const sway = st.x * 0.2, HL = (g.tool && thr < 0.08 && hw < 0.05) ? fists.HL : arms.HL, HR = g.tool || hw > 0.05 ? fists.HR : arms.HR;
+    arms.HL.visible = HL === arms.HL; fists.HL.visible = !arms.HL.visible; arms.HR.visible = HR === arms.HR; fists.HR.visible = !arms.HR.visible;
+    limb(arms.UL, arms.LL, HL, ML, -0.2 + sway + 0.05 * aim, -0.31 - 0.02 * eq, -0.06, g.tool ? -0.35 : -0.7, g.tool ? -1 : -0.75, 0.25);
+    limb(arms.UR, arms.LR, HR, MR, 0.225 + sway - 0.03 * aim, -0.31 - 0.05 * eq, 0.17 + 0.04 * aim, 0.7, -0.7, 0.05);
     root.matrixWorldNeedsUpdate = true;
   }
 
@@ -715,6 +809,9 @@ export function createViewModel({ team = 0 } = {}) {
   update(0, idle);
   return {
     root, equip, update, triangles, gun,
+    prepare(id) {
+      if (BUILDERS[id]) gun(id);
+    },
     muzzle(out) { return out.copy(guns[shown].muzzleAt).applyQuaternion(rig.quaternion).add(rig.position).applyQuaternion(root.quaternion).add(root.position); },
     current() { return shown; },
     dispose() { for (const d of disposables) d.dispose(); root.removeFromParent(); },

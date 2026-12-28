@@ -34,6 +34,7 @@ export default function Effects({ mode = 'ffa' }) {
 
   useEffect(() => {
     const clouds = mode !== 'fleet';
+    const share = mode === 'ground' ? 0.65 : 1;
     const noise = clouds ? createCloudNoise(gl) : null;
     cloudState.data = noise ? noise.data : null;
     cloudState.size = noise ? noise.size : 0;
@@ -54,12 +55,12 @@ export default function Effects({ mode = 'ffa' }) {
     }
 
     const history = new CameraHistory();
-    const cloudPass = clouds ? new CloudPass(camera, noise.target.texture, history, quality().clouds) : null;
+    const cloudPass = clouds ? new CloudPass(camera, noise.target.texture, history, quality().clouds * share) : null;
     const motionBlur = new MotionBlurPass(camera, history);
     motionBlur.enabled = false;
     const exposure = clouds ? new ExposureEffect() : null;
     const meter = clouds ? new MeterPass(exposure) : null;
-    const unsubscribe = onSettings(() => cloudPass?.setResolutionScale(quality().clouds));
+    const unsubscribe = onSettings(() => cloudPass?.setResolutionScale(quality().clouds * share));
 
     composer.addPass(new RenderPass(scene, camera));
     if (clouds) {

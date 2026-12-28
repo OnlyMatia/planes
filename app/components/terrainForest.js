@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { QUALITY } from './settings.js';
 import { skyGLSL } from './sky.js';
+import { battleClearGLSL } from './battleClear.js';
 import { BASE_SITE, FOREST, TERRAIN } from './terrain.js';
 import { craterGLSL } from './terrainCraters.js';
 import { regionGLSL } from './terrainRegion.js';
@@ -266,6 +267,7 @@ ${terrainShadowGLSL}
 ${cloudShadowGLSL}
 ${regionGLSL}
 ${craterGLSL}
+${battleClearGLSL}
 
 uvec4 pcg(uvec4 v) {
   v = v * 1664525u + 1013904223u;
@@ -369,6 +371,7 @@ bool findTree(out Tree t) {
   t.dist = distance(camPos, t.base);
   if (roadDistance(xz) < (hedge ? 5.0 : 7.5)) return false;
   t.burnt = 0.0;
+  if (inBattle(xz)) return false;
   if (dentCount > 0.5) {
     float hit = dentNear(xz).x;
     if (hit < 1.4) return false;

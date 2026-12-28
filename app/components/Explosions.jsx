@@ -184,12 +184,14 @@ function emitExplosion(pool, debris, ex, space) {
   const gravity = space ? 0 : -14;
   findDrift(origin);
 
+  const foot = game.mode === 'ground';
+  const small = foot ? 0.3 : 1;
   particle.position.copy(origin);
   particle.velocity.copy(drift);
-  put(pool, { kind: FLASH, drag: 1, life: 0.32, size: 26 * s, grow: 44 * s, heat: 26, cool: 9 });
+  if (foot) put(pool, { kind: FLASH, drag: 1, life: 0.11, size: 5 * s, grow: 9 * s, heat: 6, cool: 14 });
+  else put(pool, { kind: FLASH, drag: 1, life: 0.32, size: 26 * s, grow: 44 * s, heat: 26, cool: 9 });
 
-  const small = game.mode === 'ground' ? 0.3 : 1;
-  const smoke = Math.round(22 * amount);
+  const smoke = Math.round((foot ? 15 : 22) * amount);
   for (let i = 0; i < smoke; i++) {
     dir.randomDirection();
     particle.position.copy(origin).addScaledVector(dir, rand(1, 4) * s);
@@ -198,18 +200,18 @@ function emitExplosion(pool, debris, ex, space) {
       kind: PUFF,
       drag: 1.9,
       gravity: space ? 0 : rand(1, 3.5),
-      life: rand(3.6, 5.4) * (small < 1 ? 0.62 : 1),
+      life: rand(3.6, 5.4) * (foot ? 0.5 : 1),
       size: rand(2.5, 4) * s,
-      grow: rand(11, 18) * s,
-      heat: 0.75,
-      cool: 2.4,
+      grow: rand(11, 18) * s * (foot ? 0.62 : 1),
+      heat: foot ? 0.2 : 0.75,
+      cool: foot ? 6 : 2.4,
       shade: rand(0.2, 0.42),
-      opacity: 0.92,
+      opacity: foot ? 0.62 : 0.92,
       delay: rand(0, 0.12),
     });
   }
 
-  const fire = Math.round(26 * amount);
+  const fire = Math.round((foot ? 17 : 26) * amount);
   for (let i = 0; i < fire; i++) {
     dir.randomDirection();
     const speed = rand(0.15, 1);
@@ -219,11 +221,11 @@ function emitExplosion(pool, debris, ex, space) {
       kind: PUFF,
       drag: 3.4,
       gravity: space ? 0 : rand(3, 8),
-      life: rand(0.9, 1.9),
+      life: rand(0.9, 1.9) * (foot ? 0.55 : 1),
       size: rand(1.6, 3) * s,
-      grow: rand(7, 12) * s,
-      heat: rand(1.5, 2.1),
-      cool: rand(1.7, 2.6),
+      grow: rand(7, 12) * s * (foot ? 0.6 : 1),
+      heat: rand(1.5, 2.1) * (foot ? 0.8 : 1),
+      cool: rand(1.7, 2.6) * (foot ? 2.6 : 1),
       shade: 0.12,
       opacity: 0.9,
     });
@@ -292,10 +294,10 @@ export default function Explosions() {
       if (ex.age >= ex.duration) ex.active = false;
     }
     const flash = flashes[2];
-    flash.intensity *= Math.exp(-dt * 4);
+    flash.intensity *= Math.exp(-dt * (game.mode === 'ground' ? 11 : 4));
     if (light.current) {
       light.current.position.copy(flash.position);
-      light.current.intensity = flash.intensity * (game.mode === 'ground' ? 2.2 : 6);
+      light.current.intensity = flash.intensity * (game.mode === 'ground' ? 0.35 : 6);
     }
   });
 

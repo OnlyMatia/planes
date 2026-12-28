@@ -44,42 +44,48 @@ const TIPS = [
 const SOLDIER = {
   fly: [
     ['Mouse', 'Look around'],
-    ['W A S D', 'Walk'],
-    ['Shift', 'Run'],
+    ['W A S D', 'Walk, or drive the tank'],
+    ['Left Shift', 'Hold to run'],
+    ['Left Ctrl', 'Hold to crouch, let go to stand up'],
     ['Space', 'Jump'],
-    ['C', 'Crouch or stand up'],
+    ['Space twice', 'Climb on what is in front of you'],
+    ['F', 'Open a chest, search a soldier, help a friend up, get in or out of the tank'],
+    ['Tab', 'Open your bag. Drag guns where you want them'],
+    ['H', 'Heal yourself with a first aid kit'],
     ['N', 'Music on or off'],
     ['Esc', 'Pause'],
   ],
   fight: [
-    ['Left click', 'Shoot'],
+    ['Left click', 'Shoot, or dig with the pickaxe'],
     ['Right click', 'Hold to aim'],
     ['R', 'Reload'],
-    ['1 to 4', 'Rifle, machine gun, sniper, rocket launcher'],
-    ['Wheel', 'Next or previous gun'],
+    ['1 to 6', 'What you carry in your hands'],
+    ['5', 'Pickaxe at the start: dig a trench or break a wall'],
     ['Q', 'Rocket launcher and back'],
-    ['G', 'Grenade'],
+    ['G', 'Hold to see where the grenade lands, let go to throw'],
     ['E', 'Air strike by your own jet, where you look'],
+    ['1 to 3', 'In the tank: drive, cannon, machine gun'],
   ],
   brief: [
     ['W A S D', 'walk'],
-    ['Shift', 'run'],
+    ['Left Shift', 'run'],
+    ['Left Ctrl', 'crouch'],
     ['Left click', 'shoot'],
     ['Right click', 'aim'],
-    ['R', 'reload'],
-    ['1 to 4', 'guns'],
-    ['Q', 'rocket'],
-    ['G', 'grenade'],
+    ['1 to 6', 'guns and pickaxe'],
+    ['Tab', 'bag'],
+    ['G', 'hold, then throw'],
     ['E', 'air strike'],
-    ['C', 'crouch'],
-    ['Space', 'jump'],
+    ['H', 'heal'],
+    ['F', 'chest or tank'],
+    ['Space twice', 'climb'],
   ],
   tips: [
-    'Stand inside the yellow zone to capture it. It goes faster when you are there yourself.',
-    'Crouch behind sandbags. Your health comes back when nobody hits you for a while.',
-    'Green packs from enemy soldiers give you ammo and grenades.',
-    'Blue markers are your squad. Your bullets hurt them too.',
-    'Each fallen friend costs one of your troops. Run out and the battle is lost.',
+    'Your health does not come back by itself. Collect white first aid kits and press H.',
+    'Break a window and climb through it with Space twice. Most houses have stairs.',
+    'Every shot breaks only the part you hit. Break the walls at the bottom and the whole building falls.',
+    'The tank drives over cars, walls and trees.',
+    'Aim to shoot straighter. Crouching helps too.',
   ],
 };
 
@@ -157,9 +163,9 @@ export default function ControlsPanel({ shipClass, mode, onBack }) {
         <Group title={mode === 'ground' ? 'Move' : 'Fly'} rows={fly} keyWidth="w-20" />
         <Group title="Fight" rows={fight} keyWidth="w-20" />
         {moves && <Group title="Moves" rows={moves} keyWidth="w-32" />}
-        <section>
+        <section className="sm:col-span-2">
           <h3 className="mb-1 text-xl font-bold">Tips</h3>
-          <ul>
+          <ul className="grid gap-x-10 sm:grid-cols-2">
             {tips.map((tip) => (
               <li key={tip} className="border-b border-(--ink)/15 py-1 text-base leading-snug">
                 {tip}

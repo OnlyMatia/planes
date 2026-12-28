@@ -12,6 +12,7 @@ const SHIFT = 0.45;
 
 const clearGLSL = `
 bool nearBase(vec2 xz) {
+  if (inBattle(xz)) return true;
   vec2 d = xz - vec2(${BASE_SITE.x.toFixed(1)}, ${BASE_SITE.z.toFixed(1)});
   d -= worldSize * floor(d / worldSize + 0.5);
   return length(d) < ${(BASE_SITE.radius + 160).toFixed(1)};

@@ -4,7 +4,10 @@ import { useState, useSyncExternalStore } from 'react';
 import { Row, Slider } from './MenuControls.jsx';
 import { focusOnHover } from './menuNav.js';
 import { BackItem } from './MenuParts.jsx';
-import { DEFAULTS, onSettings, settings, updateSettings } from './settings.js';
+import { updateSettings } from './settings.js';
+import { useSetting } from './useSetting.js';
+
+export { useSetting };
 
 const QUALITY_OPTIONS = [
   ['low', 'Low'],
@@ -26,12 +29,16 @@ const SKY_OPTIONS = [
   ['storm', 'Storm'],
 ];
 
-export function useSetting(key) {
-  return useSyncExternalStore(
-    onSettings,
-    () => settings[key],
-    () => DEFAULTS[key],
-  );
+const SOUNDS = [
+  ['volume', 'Everything'],
+  ['music', 'Music'],
+  ['engine', 'Engine and wind'],
+  ['effects', 'Guns and explosions'],
+  ['alerts', 'Cockpit alerts'],
+];
+
+function preview(id) {
+  import('./soundPreview.js').then((m) => m.previewSound(id)).catch(() => {});
 }
 
 function watchFullscreen(fn) {
@@ -92,50 +99,70 @@ function Choice({ label, options, value, onChange, columns }) {
   );
 }
 
+function Level({ id, label }) {
+  const value = Math.round(useSetting(id) * 100);
+  const change = (v) => {
+    updateSettings({ [id]: v / 100 });
+    if (id !== 'music') preview(id);
+  };
+  return <Slider label={label} value={value} min={0} max={100} step={5} text={value ? `${value}%` : 'Off'} onChange={change} />;
+}
+
+function FullScreen() {
+  const [failed, setFailed] = useState(false);
+  const on = useSyncExternalStore(
+    watchFullscreen,
+    () => !!document.fullscreenElement,
+    () => false,
+  );
+  const change = async (wanted) => {
+    setFailed(false);
+    try {
+      if (wanted) await document.documentElement.requestFullscreen();
+      else await document.exitFullscreen();
+    } catch {
+      setFailed(true);
+    }
+  };
+  return (
+    <>
+      <Toggle label="Full screen" value={on} disabled={!document.fullscreenEnabled} onChange={change} />
+      {failed && (
+        <p role="alert" className="mt-2 text-base text-(--mark)">
+          The browser did not allow this. Try the F11 key.
+        </p>
+      )}
+    </>
+  );
+}
+
 export default function SettingsPanel({ onBack }) {
   const sensitivity = useSetting('sensitivity');
   const invertY = useSetting('invertY');
   const quality = useSetting('quality');
   const sky = useSetting('sky');
   const view = useSetting('view');
-  const [failed, setFailed] = useState(false);
-  const fullscreen = useSyncExternalStore(
-    watchFullscreen,
-    () => !!document.fullscreenElement,
-    () => false,
-  );
-
-  const toggleFullscreen = async (on) => {
-    setFailed(false);
-    try {
-      if (on) await document.documentElement.requestFullscreen();
-      else await document.exitFullscreen();
-    } catch {
-      setFailed(true);
-    }
-  };
 
   return (
     <>
-      <Slider
-        label="Mouse sensitivity"
-        value={sensitivity}
-        min={0.3}
-        max={2.5}
-        step={0.1}
-        text={sensitivity.toFixed(1)}
-        onChange={(v) => updateSettings({ sensitivity: v })}
-      />
-      <Toggle label="Invert up and down" value={invertY} onChange={(v) => updateSettings({ invertY: v })} />
-      <Choice label="Quality" options={QUALITY_OPTIONS} value={quality} onChange={(v) => updateSettings({ quality: v })} />
-      <Choice label="Camera" options={VIEW_OPTIONS} value={view} onChange={(v) => updateSettings({ view: v })} />
-      <Choice label="Time and weather" options={SKY_OPTIONS} value={sky} columns={3} onChange={(v) => updateSettings({ sky: v })} />
-      <Toggle label="Full screen" value={fullscreen} disabled={!document.fullscreenEnabled} onChange={toggleFullscreen} />
-      {failed && (
-        <p role="alert" className="mt-2 text-base text-(--mark)">
-          The browser did not allow this. Try the F11 key.
-        </p>
-      )}
+      <div className="grid gap-x-14 gap-y-6 sm:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        <section>
+          <h3 className="mb-2 text-2xl font-bold">Game</h3>
+          <Slider label="Mouse speed" value={sensitivity} min={0.3} max={2.5} step={0.1} text={sensitivity.toFixed(1)} autoFocus onChange={(v) => updateSettings({ sensitivity: v })} />
+          <Toggle label="Flip up and down" value={invertY} onChange={(v) => updateSettings({ invertY: v })} />
+          <Choice label="Picture quality" options={QUALITY_OPTIONS} value={quality} onChange={(v) => updateSettings({ quality: v })} />
+          <Choice label="Camera" options={VIEW_OPTIONS} value={view} onChange={(v) => updateSettings({ view: v })} />
+          <Choice label="Sky" options={SKY_OPTIONS} value={sky} columns={3} onChange={(v) => updateSettings({ sky: v })} />
+          <FullScreen />
+        </section>
+        <section>
+          <h3 className="mb-2 text-2xl font-bold">Sound</h3>
+          {SOUNDS.map(([id, label]) => (
+            <Level key={id} id={id} label={label} />
+          ))}
+          <p className="mt-3 text-lg text-(--ink)/80">In the game, N turns the music on or off.</p>
+        </section>
+      </div>
       <BackItem onBack={onBack} />
     </>
   );

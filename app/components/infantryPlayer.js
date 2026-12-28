@@ -1,11 +1,21 @@
+import { bag, closeBag, openBag } from './footBag.js';
 import { game } from './game.js';
-import { clamp, eyeOf, field, place, rand, respawn } from './infantry.js';
-import { callStrike, launchRocket, shoot, throwShell } from './infantryFight.js';
-import { GRENADE_FUSE, GRENADE_GAP, GRENADES, GUN_ORDER, GUNS } from './infantryGuns.js';
-import { castRay, floorAt, isHard, pushOut } from './infantryNav.js';
+import { canReturn, clamp, eyeOf, field, place, rand, respawn } from './infantry.js';
+import { digStroke, paintAt } from './infantryDig.js';
+import { bodies } from './infantryBodies.js';
+import { helpUp, layLow } from './infantryDown.js';
+import { callStrike, harm, hit, launchRocket, shoot, throwShell, trace, traceShell } from './infantryFight.js';
+import { sprayFire } from './infantryFire.js';
+import { GRENADE_FUSE, GRENADE_GAP, GRENADES, GUNS, START_SLOTS } from './infantryGuns.js';
+import { BAG_SLOTS, isGun, newGun } from './infantryLoot.js';
+import { castRay, castSight, clearLine, floorAt, holdBank, nav, pushOut, ray } from './infantryNav.js';
+import { debris, hurtProp, stuffOf, woundTree } from './infantryNature.js';
+import { collectMeds, HEALS, START_HEALS, healSelf } from './infantryMeds.js';
+import { firstSeat, rideTank, tankNear } from './infantryTank.js';
+import { ask, cm, mm, net } from './netState.js';
 import { settings } from './settings.js';
 import { strideLength } from './soldierModel.js';
-import { playEmpty, playKit, playPickup, playRadio, playShot, playStep, playThrow } from './sfxInfantry.js';
+import { playDig, playEmpty, playFlame, playKit, playPickup, playRadio, playShot, playStep, playThrow } from './sfxInfantry.js';
 
 const LOOK = 0.0021;
 const WALK = 4.2;
@@ -15,32 +25,63 @@ const AIMED = 2.5;
 const GRAVITY = 14;
 const JUMP = 4.7;
 const RADIUS = 0.36;
-const HEAL_AFTER = 5;
-const HEAL = 20;
 const dir = { u: 0, y: 0, v: 0 };
+const last = { u: 0, y: 0, v: 0 };
 const stepSpot = { x: 0, y: 0, z: 0 };
+const DOUBLE = 0.4;
+const CLIMB = 3.2;
+const PLANT = 2.6;
 
 export const kit = {
-  gun: 'rifle', last: 'rifle', next: null, stock: {}, grenades: GRENADES, fireAt: 0, held: false, switchAt: -10, readyAt: 0, bloom: 0,
+  gun: 'rifle', at: 0, last: 1, slots: [], bag: [], grenades: GRENADES, fireAt: 0, held: false, switchAt: -10, readyAt: 0, bloom: 0,
   aim: 0, sprint: 0, air: 0, land: 0, bob: 0, reload: 0, cycle: 0, recoil: 0, fired: false, throwing: 0, tossed: false, throwAt: 0,
-  lookX: 0, lookY: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, deadFor: 0, picked: -10, dry: -10,
+  lookX: 0, lookY: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, deadFor: 0, picked: -10, dry: -10, jumpAt: -10, mantle: null, chest: null, search: 0, powerUntil: -1, supplied: -1, holding: false, swing: 0, struck: false, heals: START_HEALS, healing: 0, healed: -10, arc: { points: [], first: 0 },
 };
 
-export const press = { fire: false, reload: false, grenade: false, strike: false, jump: false, crouch: false, slot: -1, wheel: 0, rocket: false };
+export const press = { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false };
+
+export const held = () => kit.slots[kit.at];
 
 export function refill() {
-  for (const id of GUN_ORDER) kit.stock[id] = { mag: GUNS[id].mag, reserve: GUNS[id].reserve };
+  for (const item of [...kit.slots, ...kit.bag]) {
+    if (!isGun(item)) continue;
+    item.mag = GUNS[item.id].mag;
+    item.reserve = Math.max(item.reserve, GUNS[item.id].reserve);
+  }
   kit.grenades = GRENADES;
 }
 
+export function fixHands() {
+  if (!kit.slots[kit.at]) {
+    const at = kit.slots.findIndex(Boolean);
+    if (at < 0) {
+      const spare = kit.bag.findIndex(Boolean);
+      kit.slots[0] = kit.bag[spare];
+      kit.bag[spare] = null;
+    }
+    kit.at = Math.max(0, at);
+  }
+  const { id } = held();
+  if (id === kit.gun) return;
+  kit.gun = id;
+  kit.reload = 0;
+  kit.cycle = 0;
+  kit.bloom = 0;
+  kit.swing = 0;
+  kit.readyAt = field.time + GUNS[id].raise + 0.38;
+}
+
 export function resetKit() {
+  kit.slots = START_SLOTS.map((id) => (id ? newGun(id) : null));
+  kit.bag = Array(BAG_SLOTS).fill(null);
   refill();
-  Object.assign(kit, { gun: 'rifle', last: 'lmg', next: null, fireAt: 0, held: false, readyAt: 0, bloom: 0, aim: 0, sprint: 0, air: 0, land: 0, reload: 0, cycle: 0, recoil: 0, fired: false, throwing: 0, throwAt: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, picked: -10, dry: -10 });
+  Object.assign(kit, { gun: 'rifle', at: 0, last: 1, fireAt: 0, held: false, readyAt: 0, bloom: 0, aim: 0, sprint: 0, air: 0, land: 0, reload: 0, cycle: 0, recoil: 0, fired: false, throwing: 0, throwAt: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, picked: -10, dry: -10, jumpAt: -10, mantle: null, chest: null, search: 0, powerUntil: -1, supplied: -1, holding: false, swing: 0, struck: false, heals: START_HEALS, healing: 0, healed: -10 });
+  kit.arc.points.length = 0;
   clearPress();
 }
 
 export function clearPress() {
-  Object.assign(press, { fire: false, reload: false, grenade: false, strike: false, jump: false, crouch: false, slot: -1, wheel: 0, rocket: false });
+  Object.assign(press, { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false });
 }
 
 export function aimDirection(yaw, pitch, out = dir) {
@@ -51,9 +92,13 @@ export function aimDirection(yaw, pitch, out = dir) {
   return out;
 }
 
-function swap(id) {
-  if (!GUNS[id] || id === kit.gun) return;
-  kit.last = kit.gun;
+function swap(at) {
+  const item = kit.slots[at];
+  if (!item || at === kit.at || kit.holding) return;
+  const { id } = item;
+  kit.swing = 0;
+  kit.last = kit.at;
+  kit.at = at;
   kit.gun = id;
   kit.reload = 0;
   kit.cycle = 0;
@@ -64,24 +109,29 @@ function swap(id) {
 
 function startReload() {
   const gun = GUNS[kit.gun];
-  const stock = kit.stock[kit.gun];
-  if (kit.reload > 0 || kit.throwing > 0 || stock.mag >= gun.mag || stock.reserve <= 0) return;
+  const stock = held();
+  if (gun.melee || kit.reload > 0 || kit.throwing > 0 || stock.mag >= gun.mag || stock.reserve <= 0) return;
   kit.reload = 0.0001;
   playKit(kit.gun === 'launcher' ? 'rocket' : 'reload', gun.reload);
 }
 
 function choose(me) {
-  if (press.slot >= 0 && press.slot < GUN_ORDER.length) swap(GUN_ORDER[press.slot]);
+  const n = kit.slots.length;
+  if (press.slot >= 0 && press.slot < n) swap(press.slot);
   if (press.wheel) {
-    const at = GUN_ORDER.indexOf(kit.gun);
-    swap(GUN_ORDER[(at + press.wheel + GUN_ORDER.length) % GUN_ORDER.length]);
+    let at = kit.at;
+    do at = (at + press.wheel + n) % n;
+    while (!kit.slots[at]);
+    swap(at);
   }
-  if (press.rocket) swap(kit.gun === 'launcher' ? kit.last : 'launcher');
+  if (press.rocket) swap(kit.gun === 'launcher' ? kit.last : kit.slots.findIndex((x) => x?.id === 'launcher'));
   if (press.reload) startReload();
   if (press.grenade && kit.grenades > 0 && kit.throwing === 0 && field.time > kit.throwAt) {
     kit.throwing = 0.0001;
+    kit.holding = true;
     kit.tossed = false;
     kit.reload = 0;
+    kit.swing = 0;
     kit.throwAt = field.time + GRENADE_GAP;
     playKit('pin');
   }
@@ -92,16 +142,94 @@ function choose(me) {
   }
 }
 
-function toss(me) {
+const launch = { u: 0, y: 0, v: 0, du: 0, dy: 0, dv: 0 };
+
+function lobFrom(me) {
   aimDirection(me.yaw, clamp(me.pitch + 0.16, -1.2, 1.3));
   const side = 0.24;
-  throwShell(me, me.u + dir.u * 0.5 + Math.cos(me.yaw) * side, eyeOf(me) - 0.05, me.v + dir.v * 0.5 - Math.sin(me.yaw) * side, dir.u * 18 + me.vu * 0.6, dir.y * 18 + 1.2, dir.v * 18 + me.vv * 0.6, GRENADE_FUSE);
+  launch.u = me.u + dir.u * 0.5 + Math.cos(me.yaw) * side;
+  launch.y = eyeOf(me) - 0.05;
+  launch.v = me.v + dir.v * 0.5 - Math.sin(me.yaw) * side;
+  launch.du = dir.u * 18 + me.vu * 0.6;
+  launch.dy = dir.y * 18 + 1.2;
+  launch.dv = dir.v * 18 + me.vv * 0.6;
+  return launch;
+}
+
+function toss(me) {
+  const l = lobFrom(me);
+  throwShell(me, l.u, l.y, l.v, l.du, l.dy, l.dv, GRENADE_FUSE);
   playThrow();
+}
+
+function strikeWith(me) {
+  aimDirection(me.yaw, me.pitch);
+  const ey = eyeOf(me);
+  const reach = 3.7;
+  trace(me, me.u, ey, me.v, dir.u, dir.y, dir.v, reach);
+  const solid = hit.distance < 2.8 ? ray.solid : null;
+  if (hit.soldier && hit.distance < 2.8) {
+    ask('stab', hit.soldier.id, hit.head ? 1 : 0);
+    harm(hit.soldier, GUNS.pick.damage * (hit.head ? 1.3 : 1), me, hit.head);
+    playDig('cloth');
+    return;
+  }
+  const u = hit.u;
+  const y = hit.y;
+  const v = hit.v;
+  if (hit.distance >= reach - 0.01 || hit.soldier || (ray.solid && !solid)) {
+    playThrow();
+    return;
+  }
+  if (solid?.type === 'tree') {
+    woundTree(solid.tree, 190, u, y, v, dir.u, dir.v, true);
+    ask('chop', solid.tree.id, cm(u), cm(y), cm(v), mm(dir.u), mm(dir.v));
+    debris('wood', u, y, v, 8, 1, -dir.u, -dir.v);
+    playDig('wood');
+    return;
+  }
+  if (solid) {
+    const stuff = stuffOf(solid.type);
+    debris(stuff, u, y, v, 6, 0.8, -dir.u, -dir.v);
+    playDig(stuff);
+    if (solid.prop) ask('pick', solid.prop.id, cm(u), cm(y), cm(v), mm(dir.u), mm(dir.v));
+    if (solid.prop) hurtProp(solid.prop, stuff === 'stone' || stuff === 'metal' ? 170 : 210, dir.u, dir.v, me, 1.4, { u, y, v });
+    return;
+  }
+  const flat = Math.hypot(dir.u, dir.v) || 1;
+  const ahead = hit.distance < 1.9 && dir.y < -0.8 ? 0.35 : 0.1;
+  const du = u + (dir.u / flat) * ahead;
+  const dv = v + (dir.v / flat) * ahead;
+  if (paintAt(du, dv) < -0.35) {
+    debris('stone', u, y, v, 6, 0.8);
+    playDig('stone');
+    return;
+  }
+  digStroke(du, dv);
+  ask('dig', cm(du), cm(dv));
+  debris('dirt', u, y, v, 16, 1.1, -dir.u, -dir.v);
+  playDig('dirt');
+}
+
+function swingPick(me, dt, wants) {
+  if (kit.swing > 0) {
+    kit.swing += dt / GUNS.pick.gap;
+    if (!kit.struck && kit.swing > 0.52) {
+      kit.struck = true;
+      strikeWith(me);
+      kit.riseP -= 0.012;
+    }
+    if (kit.swing >= 1) kit.swing = 0;
+    return;
+  }
+  if (!wants || field.time < kit.readyAt || kit.throwing > 0) return;
+  kit.swing = 0.0001;
+  kit.struck = false;
 }
 
 function fire(me, muzzle) {
   const gun = GUNS[kit.gun];
-  const stock = kit.stock[kit.gun];
+  const stock = held();
   const loose = (gun.hip + (gun.aimed - gun.hip) * kit.aim) * (1 + Math.min(1, kit.speed / 5) * 0.7 * (1 - kit.aim * 0.6) + kit.air * 1.1) * (1 - me.crouch * 0.25) + kit.bloom * (1 - kit.aim * 0.45);
   const a = Math.random() * Math.PI * 2;
   const r = Math.sqrt(Math.random()) * loose;
@@ -115,29 +243,55 @@ function fire(me, muzzle) {
   const kick = gun.kick * (1 - kit.aim * 0.32) * (1 - me.crouch * 0.2);
   kit.riseP += kick * rand(0.85, 1.15);
   kit.riseY += kick * rand(-0.42, 0.42);
-  me.loud = field.time;
+  if (!gun.quiet) me.loud = field.time;
   const ey = eyeOf(me);
+  if (gun.flame) {
+    sprayFire(me, dir.u, dir.y, dir.v);
+    ask('flame', mm(dir.u), mm(dir.y), mm(dir.v));
+    playFlame(null);
+    return;
+  }
   if (gun.rocket) launchRocket(me, me.u + dir.u * 0.9, ey + dir.y * 0.9, me.v + dir.v * 0.9, dir.u, dir.y, dir.v);
-  else shoot(me, muzzle, me.u, ey, me.v, dir.u, dir.y, dir.v, gun.damage, { head: gun.head, fall: gun.fall, size: kit.gun === 'sniper' ? 2 : 1, reach: 620, shown: kit.gun !== 'rifle' || stock.mag % 2 === 0 });
-  field.fx.flashes.push({ x: muzzle.x, y: muzzle.y, z: muzzle.z, own: true, size: gun.rocket ? 1.8 : kit.gun === 'sniper' ? 1.5 : 1 });
+  else {
+    const power = gun.damage * (field.time < kit.powerUntil ? 1.6 : 1);
+    const how = { gun: gun.id, head: gun.head, fall: gun.fall, quiet: !!gun.quiet, chip: gun.chip || 1, size: gun.scope && !gun.quiet && gun.id !== 'marks' ? 2 : 1, reach: 620, shown: !gun.quiet && (kit.gun !== 'rifle' || stock.mag % 2 === 0) };
+    for (let i = 0; i < (gun.pellets || 1); i++) {
+      if (i > 0) {
+        const b = Math.random() * Math.PI * 2;
+        const q = Math.sqrt(Math.random()) * loose;
+        aimDirection(me.yaw + (Math.cos(b) * q) / Math.max(0.3, Math.cos(me.pitch)), me.pitch + Math.sin(b) * q);
+        how.shown = i < 4;
+      }
+      shoot(me, muzzle, me.u, ey, me.v, dir.u, dir.y, dir.v, power, how);
+    }
+  }
+  if (!gun.quiet) field.fx.flashes.push({ x: muzzle.x, y: muzzle.y, z: muzzle.z, own: true, size: gun.rocket ? 1.8 : gun.id === 'heavy' ? 1.9 : gun.scope || gun.pellets ? 1.5 : 1 });
   playShot(kit.gun, null);
 }
 
-function arms(me, dt, firing, muzzleAt) {
+function arms(me, dt, input, muzzleAt) {
+  const { firing } = input;
   const gun = GUNS[kit.gun];
-  const stock = kit.stock[kit.gun];
+  const stock = held();
   const t = field.time;
   kit.fired = false;
   kit.recoil *= Math.exp(-dt * 13);
   kit.bloom = Math.max(0, kit.bloom - dt * 0.055);
   if (kit.throwing > 0) {
-    kit.throwing += dt / 0.75;
+    if (kit.holding && !input.lob) kit.holding = false;
+    kit.throwing = kit.holding ? Math.min(0.36, kit.throwing + dt / 0.75) : kit.throwing + dt / 0.75;
+    if (kit.holding) kit.arc.first = traceShell(lobFrom(me), GRENADE_FUSE, kit.arc.points);
+    else kit.arc.points.length = 0;
     if (!kit.tossed && kit.throwing > 0.57) {
       kit.tossed = true;
       kit.grenades -= 1;
       toss(me);
     }
     if (kit.throwing >= 1) kit.throwing = 0;
+  }
+  if (gun.melee) {
+    swingPick(me, dt, firing || press.fire);
+    return;
   }
   if (kit.cycle > 0) {
     kit.cycle += dt / gun.gap;
@@ -154,7 +308,7 @@ function arms(me, dt, firing, muzzleAt) {
   }
   const wants = gun.auto ? firing : press.fire;
   if (wants && kit.reload > 0 && stock.mag > 0 && press.fire) kit.reload = 0;
-  if (wants && t >= kit.fireAt && t >= kit.readyAt && kit.reload === 0 && kit.throwing === 0 && kit.sprint < 0.45) {
+  if (wants && t >= kit.fireAt && t >= kit.readyAt && kit.reload === 0 && kit.throwing === 0 && kit.healing === 0 && kit.sprint < 0.45) {
     if (stock.mag > 0) fire(me, muzzleAt());
     else if (press.fire) {
       playEmpty();
@@ -173,20 +327,168 @@ function pickUp(me) {
       continue;
     }
     if ((d.u - me.u) ** 2 + (d.v - me.v) ** 2 > 2.2) continue;
+    if (d.med && kit.heals >= HEALS) continue;
     field.drops.splice(i, 1);
-    kit.stock.rifle.reserve = Math.min(240, kit.stock.rifle.reserve + 45);
-    kit.stock.lmg.reserve = Math.min(300, kit.stock.lmg.reserve + 50);
-    kit.stock.sniper.reserve = Math.min(40, kit.stock.sniper.reserve + 5);
-    if (Math.random() < 0.4) kit.stock.launcher.reserve = Math.min(6, kit.stock.launcher.reserve + 1);
+    if (d.med) {
+      kit.heals += 1;
+      kit.healed = field.time;
+      playPickup();
+      continue;
+    }
+    for (const item of [...kit.slots, ...kit.bag]) {
+      if (!isGun(item) || (item.id === 'launcher' && Math.random() < 0.6)) continue;
+      const gun = GUNS[item.id];
+      item.reserve = Math.max(item.reserve, Math.min(Math.round(gun.reserve * 1.6), item.reserve + gun.pack));
+    }
     if (Math.random() < 0.5) kit.grenades = Math.min(GRENADES, kit.grenades + 1);
     kit.picked = field.time;
     playPickup();
   }
 }
 
+const trial = { u: 0, v: 0 };
+
+function fitsAt(u, v, y, tall) {
+  trial.u = u;
+  trial.v = v;
+  pushOut(trial, 0.27, y, tall, true);
+  return Math.hypot(trial.u - u, trial.v - v) < 0.12;
+}
+
+function wayOver(me, m) {
+  const tall = m.tight ? 1.05 : 1.6;
+  const top = Math.max(m.peak, m.ty);
+  if (!clearLine(me.u, me.y + 1, me.v, me.u, top + tall, me.v)) return false;
+  for (const h of m.tight ? [0.4, 0.95] : [0.4, 1, 1.55]) if (!clearLine(me.u, top + h, me.v, m.tu, top + h, m.tv)) return false;
+  return fitsAt(m.tu, m.tv, m.ty, m.tight ? 1.05 : 1.65);
+}
+
+function crosses(b, me) {
+  const du = me.u - b.u;
+  const dy = me.y - b.y;
+  const dv = me.v - b.v;
+  const l = Math.hypot(du, dy, dv);
+  if (l < 0.004) return false;
+  for (const h of me.crouch > 0.5 ? [0.7, 1] : [0.7, 1.15, 1.58]) if (castRay(b.u, b.y + h, b.v, du / l, dy / l, dv / l, l + 0.02, false) < l) return true;
+  return false;
+}
+
+function ledgeUnder(me, from, reach) {
+  const su = Math.sin(me.yaw);
+  const cv = Math.cos(me.yaw);
+  const top = (d) => floorAt(me.u + su * d, me.v + cv * d, from + reach - 0.5, 0.05, true);
+  for (let d = 0.35; d < 2.1; d += 0.15) {
+    const here = top(d);
+    if (here < from + 0.5) continue;
+    if (top(d + 0.3) > here + 0.12) continue;
+    let deep = d + 0.45;
+    let height = top(deep);
+    const over = (k, y) => clearLine(me.u, y, me.v, me.u + su * k, y, me.v + cv * k);
+    if (!over(d + 0.3, here + 0.45)) continue;
+    const tight = !clearLine(me.u + su * (d + 0.15), here + 0.1, me.v + cv * (d + 0.15), me.u + su * (d + 0.15), here + 1.75, me.v + cv * (d + 0.15));
+    if (tight) {
+      if (!over(d + 1.15, here + 0.6)) continue;
+      deep = d + 1.1;
+      height = floorAt(me.u + su * deep, me.v + cv * deep, here, 0.05, true);
+    } else if (height < here - 0.35) {
+      deep = d + 0.18;
+      height = here;
+    }
+    const found = { u: me.u, v: me.v, y: me.y, tu: me.u + su * deep, tv: me.v + cv * deep, ty: tight ? height : Math.max(here, height), peak: here + 0.02, tight, t: 0, span: 0.34 + 0.2 * Math.max(0, here - me.y) + (tight ? 0.25 : 0) };
+    if (wayOver(me, found)) return found;
+  }
+  return null;
+}
+
+function ledgeAhead(me) {
+  const from = kit.air ? Math.min(me.y, floorAt(me.u, me.v, me.y, 0.2, true)) : me.y;
+  return ledgeUnder(me, from, 1.45) || ledgeUnder(me, from, 2.2) || ledgeUnder(me, me.y, CLIMB);
+}
+
+function climbOn(me, dt) {
+  const m = kit.mantle;
+  m.t += dt / m.span;
+  const up = Math.min(1, m.t / 0.66);
+  const over = clamp((m.t - 0.42) / 0.58, 0, 1);
+  me.y = m.y + (Math.max(m.peak, m.ty) - m.y) * (1 - (1 - up) ** 2);
+  if (m.ty < m.peak && m.t > 0.75) me.y += (m.ty - m.peak) * Math.min(1, (m.t - 0.75) / 0.25);
+  if (m.tight) me.crouch += (1 - me.crouch) * (1 - Math.exp(-dt * 14));
+  me.u = m.u + (m.tu - m.u) * over * over * (3 - 2 * over);
+  me.v = m.v + (m.tv - m.v) * over * over * (3 - 2 * over);
+  me.vu = 0;
+  me.vv = 0;
+  me.vy = 0;
+  kit.air = 0;
+  kit.speed = 2;
+  kit.sprint += (1 - kit.sprint) * (1 - Math.exp(-dt * 16));
+  kit.aim *= Math.exp(-dt * 14);
+  kit.fired = false;
+  if (m.t < 1) return;
+  kit.mantle = null;
+  kit.land = 0.35;
+  playStep(null, true, 6);
+}
+
+function useChest(me, dt) {
+  let near = null;
+  let best = 2.3;
+  for (const c of nav.chests.concat(bodies.list)) {
+    if (c.dead || (c.type === 'body' && c.looted) || Math.abs((c.solids?.[0]?.y ?? c.y) - me.y) > 1.8) continue;
+    const du = c.u - me.u;
+    const dv = c.v - me.v;
+    const d = Math.hypot(du, dv);
+    if (d < (c.type === 'body' ? Math.min(best, 2.1) : best) && (d < 1.2 || (du * Math.sin(me.yaw) + dv * Math.cos(me.yaw)) / d > 0.35)) {
+      best = d;
+      near = c;
+    }
+  }
+  const plant = !near && field.task?.reach ? field.task.reach(me) : null;
+  if (plant) near = plant;
+  if (kit.search > 0 && near !== kit.chest) kit.search = 0;
+  kit.chest = near;
+  if (!near) return;
+  if (press.use && kit.search === 0) {
+    if (!plant) {
+      openBag(near);
+      return;
+    }
+    kit.search = 0.0001;
+    playKit('pin');
+    kit.reload = 0;
+  }
+  if (kit.search === 0) return;
+  kit.search += dt / PLANT;
+  kit.readyAt = Math.max(kit.readyAt, field.time + 0.15);
+  if (kit.search < 1) return;
+  kit.search = 0;
+  kit.chest = null;
+  if (net.role === 'client') ask('plant');
+  else field.task.plant(me);
+}
+
+export function backInAction() {
+  refill();
+  kit.reload = 0;
+  kit.throwing = 0;
+  kit.deadFor = 0;
+  kit.mantle = null;
+  kit.search = 0;
+  kit.healing = 0;
+  kit.heals = Math.max(kit.heals, START_HEALS);
+  kit.riseP = 0;
+  kit.riseY = 0;
+  kit.readyAt = field.time + 0.5;
+}
+
 export function stepPlayer(dt, keys, input, muzzleAt) {
   const me = field.me;
   const t = field.time;
+  if (field.supplyAt > kit.supplied) {
+    kit.supplied = field.supplyAt;
+    refill();
+    me.armor = Math.max(me.armor, 50);
+  }
+  if (bag.open && (!me.alive || me.down || me.seat || (bag.chest && (bag.chest.dead || Math.hypot(bag.chest.u - me.u, bag.chest.v - me.v) > 3.4)))) closeBag();
   if (!me.alive) {
     kit.deadFor += dt;
     kit.aim = 0;
@@ -198,15 +500,13 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
     input.look.dx = 0;
     input.look.dy = 0;
     clearPress();
-    if (t >= me.respawnAt && !field.over && field.tickets > 0) {
+    kit.holding = false;
+    kit.arc.points.length = 0;
+    kit.swing = 0;
+    if (net.role === 'client') return;
+    if (t >= me.respawnAt && canReturn(me)) {
       respawn(me);
-      refill();
-      kit.reload = 0;
-      kit.throwing = 0;
-      kit.deadFor = 0;
-      kit.riseP = 0;
-      kit.riseY = 0;
-      kit.readyAt = t + 0.5;
+      backInAction();
     }
     return;
   }
@@ -235,23 +535,59 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
   me.yaw += kit.lookX + upY;
   me.pitch = clamp(me.pitch + kit.lookY + upP - settle, -1.45, 1.45);
 
-  if (press.crouch) me.duck = !me.duck;
+  if (me.down) {
+    layLow(me, kit, keys, dt, RADIUS);
+    clearPress();
+    return;
+  }
+  healSelf(me, kit, press, dt);
+  if (me.seat) {
+    kit.arc.points.length = 0;
+    rideTank(dt, keys, input, press, kit);
+    clearPress();
+    return;
+  }
+  if (kit.mantle) {
+    climbOn(me, dt);
+    clearPress();
+    return;
+  }
+  const tank = press.use && !kit.chest && !kit.patient ? tankNear(me) : null;
+  if (tank) {
+    kit.holding = false;
+    kit.throwing = 0;
+    kit.arc.points.length = 0;
+    kit.reload = 0;
+    kit.swing = 0;
+    tank.enter(me, firstSeat(tank));
+    clearPress();
+    return;
+  }
+  me.duck = !!keys.ControlLeft;
   const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
   const s = (keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0);
   const long = Math.hypot(f, s) || 1;
-  const running = (keys.ShiftLeft || keys.ShiftRight) && f > 0 && !input.zoom && !input.firing && kit.throwing === 0;
-  if (running) me.duck = false;
-  if (press.jump && kit.air === 0) {
-    if (me.duck) me.duck = false;
-    else {
-      me.vy = JUMP;
-      kit.air = 1;
+  const running = (keys.ShiftLeft || keys.ShiftRight) && !me.duck && f > 0 && !input.zoom && !input.firing && kit.throwing === 0;
+  if (press.jump) {
+    const ledge = t - kit.jumpAt < DOUBLE ? ledgeAhead(me) : null;
+    kit.jumpAt = t;
+    if (ledge) {
+      kit.mantle = ledge;
+      kit.jumpAt = -10;
+      kit.reload = 0;
+      playStep(null, true, 5);
+      clearPress();
+      return;
     }
+  }
+  if (press.jump && kit.air === 0) {
+    me.vy = JUMP;
+    kit.air = 1;
   }
   me.crouch += ((me.duck ? 1 : 0) - me.crouch) * (1 - Math.exp(-dt * 11));
   kit.aim += ((wantAim && kit.reload === 0 ? 1 : 0) - kit.aim) * (1 - Math.exp(-dt * (gun.id === 'rifle' ? 15 : 11)));
   kit.sprint += ((running && kit.air === 0 && !busy ? 1 : 0) - kit.sprint) * (1 - Math.exp(-dt * 12));
-  const pace = (running ? SPRINT : me.duck ? CROUCH : WALK + (AIMED - WALK) * kit.aim) * gun.pace * (f < 0 ? 0.8 : 1);
+  const pace = (kit.healing > 0 ? 0.55 : 1) * (me.carry ? 0.92 : 1) * (running ? SPRINT : me.duck ? CROUCH : WALK + (AIMED - WALK) * kit.aim) * gun.pace * (f < 0 ? 0.8 : 1);
   const su = Math.sin(me.yaw);
   const cv = Math.cos(me.yaw);
   const gu = ((su * f + cv * s) / long) * pace * (f || s ? 1 : 0);
@@ -261,10 +597,17 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
   me.vv += (gv - me.vv) * grip;
   const bu = me.u;
   const bv = me.v;
-  me.u += me.vu * dt;
-  me.v += me.vv * dt;
+  last.y = me.y;
+  const parts = Math.max(1, Math.ceil((Math.hypot(me.vu, me.vv) * dt) / 0.12));
+  for (let i = 1; i < parts; i++) {
+    me.u += (me.vu * dt) / parts;
+    me.v += (me.vv * dt) / parts;
+    pushOut(me, RADIUS, me.y, 1.7 - me.crouch * 0.6, true);
+  }
+  me.u += (me.vu * dt) / parts;
+  me.v += (me.vv * dt) / parts;
   for (const o of field.soldiers) {
-    if (o === me || !o.alive) continue;
+    if (o === me || !o.alive || o.down || o.seat) continue;
     const du = me.u - o.u;
     const dv = me.v - o.v;
     const d = Math.hypot(du, dv);
@@ -272,11 +615,13 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
     const push = (0.62 - d) * 0.6;
     me.u += (du / d) * push;
     me.v += (dv / d) * push;
+    if (net.role === 'client') continue;
     o.u -= (du / d) * push * 0.7;
     o.v -= (dv / d) * push * 0.7;
   }
-  pushOut(me, RADIUS, me.y, 1.1);
-  const floor = floorAt(me.u, me.v, me.y + (kit.air ? 0.1 : 0), 0.2);
+  if (!kit.air) holdBank(me, bu, bv);
+  pushOut(me, RADIUS, me.y, 1.7 - me.crouch * 0.6, true);
+  const floor = floorAt(me.u, me.v, me.y + (kit.air ? 0.1 : 0), 0.2, true);
   if (kit.air) {
     me.vy -= GRAVITY * dt;
     me.y += me.vy * dt;
@@ -285,26 +630,42 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
       kit.land = Math.min(1, -me.vy / 7);
       kit.air = 0;
       me.vy = 0;
-      playStep(null, isHard(me.u, me.v), 7);
+      playStep(null, false, 7);
     }
   } else if (me.y - floor > 0.55) {
     kit.air = 1;
     me.vy = 0;
   } else me.y += (floor - me.y) * (1 - Math.exp(-dt * 16));
+  last.u = bu;
+  last.v = bv;
+  if (crosses(last, me)) {
+    me.u = bu;
+    me.v = bv;
+    me.vu *= 0.3;
+    me.vv *= 0.3;
+    if (crosses(last, me)) {
+      me.y = last.y;
+      me.vy = Math.min(0, me.vy);
+    }
+  }
   kit.land *= Math.exp(-dt * 7);
   const run = Math.hypot(me.u - bu, me.v - bv);
   kit.speed += (Math.min(9, run / dt) - kit.speed) * (1 - Math.exp(-dt * 12));
   if (!kit.air) {
     const before = Math.floor(me.stride / Math.PI);
     me.stride += (run / strideLength(kit.speed)) * Math.PI * 2;
-    if (Math.floor(me.stride / Math.PI) !== before && kit.speed > 0.8) playStep(null, isHard(me.u, me.v), kit.speed);
+    if (Math.floor(me.stride / Math.PI) !== before && kit.speed > 0.8) playStep(null, false, kit.speed);
   }
-  if (t - me.lastHit > HEAL_AFTER) me.hp = Math.min(100, me.hp + HEAL * dt);
+  collectMeds(me, kit);
+  helpUp(me, kit, press, dt);
+  useChest(me, dt);
   choose(me);
-  arms(me, dt, input.firing, muzzleAt);
+  arms(me, dt, input, muzzleAt);
   pickUp(me);
   clearPress();
   me.gun = kit.gun === 'lmg' ? 'lmg' : 'rifle';
+  me.arm = kit.gun;
+  me.quiet = !!GUNS[kit.gun].quiet;
   me.aim = kit.aim;
 }
 
@@ -314,7 +675,7 @@ export function onFriend(me) {
   let best = 0;
   let found = null;
   for (const s of field.soldiers) {
-    if (s === me || !s.alive) continue;
+    if (s === me || !s.alive || s.inside || s.down) continue;
     const du = s.u - me.u;
     const dv = s.v - me.v;
     const dy = s.y + 1.1 - ey;
@@ -328,7 +689,7 @@ export function onFriend(me) {
     }
   }
   if (!found) return null;
-  return castRay(me.u, ey, me.v, dir.u, dir.y, dir.v, found.d, false) >= found.d - 0.6 ? found.s : null;
+  return castSight(me.u, ey, me.v, dir.u, dir.y, dir.v, found.d) >= found.d - 0.6 ? found.s : null;
 }
 
 export function deathView(me, out) {

@@ -36,7 +36,7 @@ export default function StrikeJet({ classId }) {
     const g = group.current;
     const b = bombs.current;
     if (!g || !b) return;
-    const k = field.strike;
+    const k = field.flyby || field.strike;
     const late = k.at > 0 ? field.time - k.at : -99;
     g.visible = late > -LEAD && late < LEAD;
     b.visible = g.visible;

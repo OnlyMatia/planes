@@ -163,7 +163,7 @@ export function updateLight(altitude = 2000) {
   const greyGround = ground * 0.38;
   write(env.ambientGround, mix(rgb[0], greyGround, overcast), mix(rgb[1], greyGround, overcast), mix(rgb[2], greyGround * 0.98, overcast));
 
-  env.exposure = mix(1, 2.1, env.night) * (1 + 0.28 * overcast) * (1 + 0.25 * env.dusk);
+  env.exposure = mix(1, 2.1, env.night) * (1 + 0.28 * overcast) * (1 + 0.25 * env.dusk) * (1 + (0.16 + 0.62 * env.night) * (env.onFoot || 0));
   env.visibility = Math.max(0.35, (1 - 0.4 * env.night) * (1 - 0.42 * env.rain));
 }
 

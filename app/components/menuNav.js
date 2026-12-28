@@ -49,14 +49,23 @@ function enter(el, current) {
 }
 
 export function focusStart(root) {
-  const target = root?.querySelector('[data-autofocus]') || root?.querySelector(ITEMS);
-  target?.focus({ preventScroll: true });
-  target?.scrollIntoView({ block: 'nearest' });
+  const items = root?.querySelectorAll(ITEMS);
+  if (!items?.length) return false;
+  const target = root.querySelector('[data-autofocus]') || items[0];
+  target.focus({ preventScroll: true });
+  if (items.length > 1) target.scrollIntoView({ block: 'nearest' });
+  return true;
 }
 
 export function useMenuNav(ref, view) {
   useEffect(() => {
-    focusStart(ref.current);
+    const root = ref.current;
+    if (!root || focusStart(root)) return;
+    const watcher = new MutationObserver(() => {
+      if (focusStart(root)) watcher.disconnect();
+    });
+    watcher.observe(root, { childList: true, subtree: true });
+    return () => watcher.disconnect();
   }, [ref, view]);
 
   useEffect(() => {
@@ -77,7 +86,7 @@ export function useMenuNav(ref, view) {
       const items = [...root.querySelectorAll(ITEMS)];
       if (!items.length) return;
       const active = items.includes(document.activeElement) ? document.activeElement : null;
-      if (dx && active?.type === 'range') return;
+      if (dx && (active?.type === 'range' || active?.type === 'text')) return;
       e.preventDefault();
       const current = active || (items.includes(last) ? last : null);
       if (!current) {

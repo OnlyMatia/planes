@@ -19,6 +19,43 @@ function shot(rate, seed, { seconds = 0.7, crack = 1, body = 1, deep = 70, tail 
   return finish(out, rate, { peak: 0.95, fadeOut: seconds * 0.4, bottom: 34 });
 }
 
+function hushed(rate, seed, { deep = 120, low = 1500, seconds = 0.26 }) {
+  const n = Math.floor(seconds * rate);
+  const r = rng(seed);
+  const puff = sweep(noiseInto(n, r), rate, (t) => 320 + low * Math.exp(-t / 0.02), { q: 0.7 });
+  const out = new Float32Array(n);
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    phase += (TAU * (deep + deep * Math.exp(-t / 0.01))) / rate;
+    out[i] = puff[i] * (1.5 * Math.exp(-t / 0.02) + 0.35 * Math.exp(-t / 0.07)) * Math.min(1, t / 0.0012) + Math.sin(phase) * Math.exp(-t / 0.022) * 0.5;
+  }
+  ring(out, rate, 0.03, plate(r, 1300, 4200, 6, 0.004, 0.012), 0.12);
+  return finish(out, rate, { peak: 0.8, fadeOut: seconds * 0.4, bottom: 60 });
+}
+
+function flames(rate, seed) {
+  const n = Math.floor(1.6 * rate);
+  const r = rng(seed);
+  const deep = sweep(noiseInto(n, r), rate, () => 300, { q: 0.6 });
+  const high = sweep(noiseInto(n, r), rate, () => 1500, { q: 0.6 });
+  const out = new Float32Array(n);
+  let wave = 0.6;
+  let goal = 0.6;
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    if (i % Math.floor(rate * 0.045) === 0) goal = between(r, 0.35, 1);
+    wave += (goal - wave) * 0.0016 * (24000 / rate);
+    const edge = Math.min(1, t / 0.3) * Math.min(1, (1.6 - t) / 0.6);
+    out[i] = (deep[i] * 1.5 + high[i] * 0.34 * wave) * wave * edge;
+  }
+  for (let k = 0; k < 16; k++) {
+    const at = between(r, 0.1, 1.3);
+    pulse(out, rate, at, between(r, 0.1, 0.4), between(r, 0.0004, 0.0012), 1);
+  }
+  return finish(out, rate, { peak: 0.8, fadeOut: 0.5, bottom: 50 });
+}
+
 function far(rate, seed) {
   const n = Math.floor(1.1 * rate);
   const r = rng(seed);
@@ -119,6 +156,10 @@ export const FOOT_RECIPES = {
   shotHeavy0: [48000, (rate) => shot(rate, 617, { body: 1.35, deep: 56, bright: 5000, tail: 0.14 })],
   shotHeavy1: [48000, (rate) => shot(rate, 619, { body: 1.3, deep: 59, bright: 5300, tail: 0.14 })],
   shotSniper: [48000, (rate) => shot(rate, 631, { seconds: 2, crack: 1.4, body: 1.9, deep: 47, bright: 8200, tail: 0.34, gear: 0.03 })],
+  shotHush0: [32000, (rate) => hushed(rate, 647, {})],
+  shotHush1: [32000, (rate) => hushed(rate, 649, { deep: 104, low: 1200, seconds: 0.34 })],
+  flames0: [24000, (rate) => flames(rate, 655)],
+  flames1: [24000, (rate) => flames(rate, 657)],
   shotFar0: [16000, (rate) => far(rate, 641)],
   shotFar1: [16000, (rate) => far(rate, 643)],
   stepHard0: [32000, (rate) => footstep(rate, 651, true)],

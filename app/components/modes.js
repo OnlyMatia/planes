@@ -1,15 +1,5 @@
 import * as THREE from 'three';
 
-export const MODES = {
-  ffa: { id: 'ffa', name: 'Free-for-all', description: 'A huge dogfight: 20 jets above the mountains, everyone for themselves.' },
-  assault: { id: 'assault', name: 'Base assault', description: 'Fly the canyons to an enemy air base, knock out its guns, missiles and hangars, then bomb the command bunker.' },
-  ground: { id: 'ground', name: 'Ground war', description: 'You are a soldier. Storm the enemy base on foot with your squad, zone by zone, all the way to the command bunker.' },
-  race: { id: 'race', name: 'Canyon race', description: 'Fly through 20 gates in the canyons. Fastest time wins.' },
-  fleet: { id: 'fleet', name: 'Fleet battle', description: 'Two teams in space. Get your bombers to the enemy ship seven times.' },
-};
-
-export const MODE_ORDER = ['ffa', 'assault', 'ground', 'race', 'fleet'];
-
 export const FLEET = {
   capitals: [
     { team: 0, design: 'bastion', position: new THREE.Vector3(0, 0, -8000) },

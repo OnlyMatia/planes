@@ -24,19 +24,23 @@ const current = () => preview;
 const nothing = () => null;
 
 let shown = null;
-const starts = new Map();
+let first = null;
 
 function firstModel(classId) {
-  if (!starts.has(classId)) starts.set(classId, loadModel(SHIP_MODEL_URLS[classId]).catch(() => loadModel(SHIP_MODEL_URLS.f35)));
-  return starts.get(classId);
+  const id = SHIP_MODEL_URLS[classId] ? classId : 'f35';
+  return loadModel(SHIP_MODEL_URLS[id])
+    .then((scene) => ({ id, scene }))
+    .catch(() => loadModel(SHIP_MODEL_URLS.f35).then((scene) => ({ id: 'f35', scene })));
 }
 
 export function useShipScene(classId) {
   const [, refresh] = useState(0);
   const url = SHIP_MODEL_URLS[classId] || SHIP_MODEL_URLS.f35;
+  if (!first) first = firstModel(classId);
+  const start = use(first);
   const scene = loadedModel(url);
-  if (scene) shown = { id: classId, scene };
-  else if (!shown) shown = { id: loadedModel(url) ? classId : 'f35', scene: use(firstModel(classId)) };
+  if (scene && shown?.scene !== scene) shown = { id: SHIP_MODEL_URLS[classId] ? classId : 'f35', scene };
+  else if (!shown) shown = start;
   useEffect(() => {
     if (loadedModel(url)) return;
     let live = true;

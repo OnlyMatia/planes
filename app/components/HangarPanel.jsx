@@ -5,7 +5,7 @@ import { CLASS_ORDER, GROUPS, SHIP_CLASSES } from './classes.js';
 import { Coins, formatMoney } from './CoinBalance.jsx';
 import { computeFit } from './loadout.js';
 import LoadoutPanel from './LoadoutPanel.jsx';
-import { Meter, NavItem, Strip } from './MenuParts.jsx';
+import { Meter, NavItem, Strip, Warning } from './MenuParts.jsx';
 import PaintPanel from './PaintPanel.jsx';
 import { buyJet, selectJet } from './profile.js';
 import { capStages, isEvolved, stagesFromLevels } from './stages.js';
@@ -101,7 +101,7 @@ function JetList({ selected, hangar, coins }) {
   );
 }
 
-export default function HangarPanel({ onPlay, onBack }) {
+export default function HangarPanel({ onPlay, onBack, warning }) {
   const { jets, hangar, coins, selected } = useProfile();
   const [tab, setTab] = useState('jets');
   const [track, setTrack] = useState(null);
@@ -146,20 +146,23 @@ export default function HangarPanel({ onPlay, onBack }) {
         {shown === 'upgrades' && <UpgradePanel key={selected} classId={selected} start={track} />}
         {shown === 'paint' && <PaintPanel key={selected} classId={selected} />}
       </div>
-      <div className="mt-3 flex shrink-0 items-center gap-3 border-t-2 border-(--ink)/20 pt-1">
-        <div className="flex-1 pl-4">
-          {owned ? (
-            <NavItem primary onClick={onPlay}>
-              Play
-            </NavItem>
-          ) : (
-            <NavItem primary disabled={short > 0} onClick={() => buyJet(selected)} value={<Coins amount={cls.price} className="text-xl font-bold" />}>
-              {short > 0 ? `${formatMoney(short)} coins short` : `Buy ${cls.name}`}
-            </NavItem>
-          )}
-        </div>
-        <div className="w-28 pl-4">
-          <NavItem onClick={onBack}>Back</NavItem>
+      <div className="mt-3 shrink-0 border-t-2 border-(--ink)/20 pt-3">
+        <Warning>{warning}</Warning>
+        <div className="flex items-center gap-8">
+          <div className="min-w-0 flex-1">
+            {owned ? (
+              <NavItem primary onClick={onPlay}>
+                Play
+              </NavItem>
+            ) : (
+              <NavItem primary disabled={short > 0} onClick={() => buyJet(selected)} value={<Coins amount={cls.price} className="text-xl font-bold" />}>
+                {short > 0 ? `${formatMoney(short)} coins short` : `Buy ${cls.name}`}
+              </NavItem>
+            )}
+          </div>
+          <NavItem inline onClick={onBack}>
+            Back
+          </NavItem>
         </div>
       </div>
     </div>

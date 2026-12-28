@@ -1,7 +1,9 @@
 import { cloudDensityGLSL } from './cloudParams.js';
 import { skyGLSL } from './sky.js';
 import { FOREST } from './terrain.js';
+import { battleClearGLSL } from './battleClear.js';
 import { fieldShadowGLSL } from './fieldShadow.js';
+import { digGLSL } from './infantryDig.js';
 import { terrainShadowGLSL } from './terrainShadow.js';
 import { craterGLSL, craterShadeGLSL } from './terrainCraters.js';
 import { regionGLSL } from './terrainRegion.js';
@@ -43,9 +45,23 @@ ${skyGLSL}
 ${cloudShadowGLSL}
 
 ${craterGLSL}
+${battleClearGLSL}
+${digGLSL}
 
 vec2 groundWater(vec2 p, float lod) {
   return textureLod(heightTex, p / worldSize, lod).rg;
+}
+
+vec2 groundFine(vec2 p) {
+  vec2 size = vec2(textureSize(heightTex, 0));
+  vec2 q = p / texelSize - 0.5;
+  vec2 i = floor(q);
+  vec2 f = q - i;
+  ivec2 a = ivec2(mod(i, size));
+  ivec2 b = ivec2(mod(i + 1.0, size));
+  vec2 low = mix(texelFetch(heightTex, a, 0).rg, texelFetch(heightTex, ivec2(b.x, a.y), 0).rg, f.x);
+  vec2 high = mix(texelFetch(heightTex, ivec2(a.x, b.y), 0).rg, texelFetch(heightTex, b, 0).rg, f.x);
+  return mix(low, high, f.y);
 }
 
 void main() {
@@ -57,7 +73,8 @@ void main() {
   w -= odd * cell * m;
   float lod = max(log2(cell / texelSize) + m, 0.0);
   vPlan = w;
-  vec2 gw = groundWater(w, lod);
+  vec2 gw = cell < 4.0 ? groundFine(w) : groundWater(w, lod);
+  if (digOn > 0.5 && cell < 45.0) gw.x += digRead(w, max(log2(cell / 0.5) + m, 0.0)).x;
   if (dentCount > 0.5 && cell < 90.0) gw.x += dentHeight(w, cell);
   vec3 world = vec3(w.x, max(gw.x, gw.y), w.y);
   #ifdef CRAGS
@@ -283,6 +300,8 @@ ${fieldShadowGLSL}
 ${regionGLSL}
 ${craterGLSL}
 ${craterShadeGLSL}
+${battleClearGLSL}
+${digGLSL}
 
 vec2 turnA(vec2 p) {
   return vec2(p.x * 0.7986 - p.y * 0.6018, p.x * 0.6018 + p.y * 0.7986);
@@ -416,7 +435,40 @@ void main() {
     hurt = dent.soil + dent.dust + dent.scorch + dent.glow + abs(dent.height) > 0.001;
     depth -= dent.height;
   }
-  float shadow = terrainShadow(vWorld + vec3(0.0, 0.5, 0.0) - vec3(0.0, hurt ? min(dent.height, 0.0) : 0.0, 0.0)) * vCloud * fieldShadow(vWorld, vec3(0.0, 1.0, 0.0));
+  vec2 dug = vec2(0.0);
+  float pitShade = 1.0;
+  float pitOpen = 1.0;
+  float paved = 0.0;
+  float muddy = 0.0;
+  vec2 fieldAt = vec2(0.0);
+  if (digOn > 0.5) {
+    float digLod = max(log2(footprint / 0.5), 0.0);
+    dug = digRead(xz, digLod);
+    float g = max(0.3, footprint);
+    vec2 sx1 = digRead(xz + vec2(g, 0.0), digLod);
+    vec2 sx0 = digRead(xz - vec2(g, 0.0), digLod);
+    vec2 sz1 = digRead(xz + vec2(0.0, g), digLod);
+    vec2 sz0 = digRead(xz - vec2(0.0, g), digLod);
+    vec2 cut = vec2(sx1.x - sx0.x, sz1.x - sz0.x) / (2.0 * g);
+    N = normalize(vec3(N.x / N.y - cut.x, 1.0, N.z / N.y - cut.y));
+    paved = clamp(-dug.y, 0.0, 1.0);
+    muddy = clamp(dug.y, 0.0, 1.0);
+    fieldAt = digPlace(xz);
+    if (footprint < 1.6 && (muddy > 0.05 || dot(cut, cut) > 0.01)) {
+      vec2 aim = scatterSun.xz / max(length(scatterSun.xz), 1e-3);
+      float rise = max(scatterSun.y, 0.03) / max(length(scatterSun.xz), 1e-3);
+      float over = -1.0;
+      for (int i = 1; i <= 6; i++) {
+        float t = float(i) * 0.42;
+        over = max(over, digRead(xz + aim * t, digLod).x - dug.x - t * rise);
+      }
+      pitShade = 1.0 - smoothstep(-0.02, 0.12, over);
+      float around = max(max(digRead(xz + vec2(1.1, 0.3), 1.0).x, digRead(xz - vec2(1.1, 0.3), 1.0).x), max(digRead(xz + vec2(0.3, 1.1), 1.0).x, digRead(xz - vec2(0.3, 1.1), 1.0).x));
+      pitOpen = 1.0 - 0.62 * smoothstep(0.1, 1.3, around - dug.x);
+    }
+    if (max(abs(fieldAt.x) - 178.0, abs(fieldAt.y) - 338.0) < 0.0) tan1 = min(tan1, 0.5);
+  }
+  float shadow = terrainShadow(vWorld + vec3(0.0, 0.5, 0.0) - vec3(0.0, (hurt ? min(dent.height, 0.0) : 0.0) + min(dug.x, 0.0), 0.0)) * vCloud * fieldShadow(vWorld, vec3(0.0, 1.0, 0.0)) * pitShade;
   vec3 irr = lightIrradiance(vWorld.y);
   float feather = clamp(fwidth(depth), 0.02, 0.7);
   float wetEdge = smoothstep(-feather, feather, depth);
@@ -464,8 +516,8 @@ void main() {
 
     vec3 P = vWorld;
     #if RELIEF_STEPS > 0
-    float relief = 1.0 - smoothstep(RELIEF_RANGE * 0.55, RELIEF_RANGE, dist);
-    if (relief > 0.0) {
+    float relief = (1.0 - smoothstep(RELIEF_RANGE * 0.55, RELIEF_RANGE, dist));
+    if (relief > 0.0 && fieldShadowOn < 0.5) {
       float amount = (wRock * 3.1 + wScree * 1.5 + wGravel * 0.35 + wGrass * 0.55 + wForest * 0.8) * relief;
       vec3 an = abs(N);
       bool flat1 = tan1 < 1.0;
@@ -681,6 +733,38 @@ void main() {
       cavity = mix(cavity, g.n.z * (0.3 + 0.7 * smoothstep(0.0, 0.5, g.a.a)), canopy);
       gloss = mix(gloss, 0.1, canopy);
     }
+
+    if (muddy > 0.02) {
+      Ground earth = material(3.0, xz, dx, dy, 13.0, fine, 0.7, 0.9);
+      Ground clod = material(4.0, xz + 7.3, dx, dy, 7.0, fine, 1.1, 0.8);
+      float mask = smoothstep(0.28, 0.62, muddy + (earth.a.a - 0.4) * 0.5);
+      vec3 mud = mix(vec3(0.105, 0.074, 0.048), vec3(0.17, 0.124, 0.08), clod.a.a) * (0.5 + 1.25 * earth.a.a);
+      mud *= mix(1.0, 0.72, smoothstep(0.2, 1.1, -dug.x));
+      albedo = mix(albedo, mud, mask);
+      bump = mix(bump, vec3(earth.n.x, 0.0, earth.n.y) * 1.1 + vec3(clod.n.x, 0.0, clod.n.y) * 0.5, mask);
+      cavity = mix(cavity, earth.n.z, mask);
+      gloss = mix(gloss, 0.35, mask);
+    }
+    if (paved > 0.02) {
+      Ground dirt = material(4.0, xz, dx, dy, 11.0, fine, 0.9, 0.7);
+      vec2 q = fieldAt / vec2(0.21, 0.13);
+      q.x += 0.5 * mod(floor(q.y), 2.0);
+      vec2 id = floor(q);
+      vec2 cellAt = abs(fract(q) - 0.5);
+      float detail = 1.0 - smoothstep(0.012, 0.05, fine);
+      float joint = smoothstep(0.36, 0.48, max(cellAt.x, cellAt.y * 0.94));
+      float tone = regionHash(id);
+      float mask = smoothstep(0.3, 0.6, paved + (dirt.a.a - 0.4) * 0.55);
+      vec3 stones = mix(vec3(0.125, 0.122, 0.118), vec3(0.2, 0.19, 0.175), mix(0.5, tone, detail)) * (0.7 + 0.7 * dirt.a.a);
+      stones = mix(stones, vec3(0.06, 0.05, 0.036), joint * detail * 0.85);
+      stones = mix(stones, dirt.a.rgb * vec3(0.4, 0.34, 0.26), smoothstep(0.42, 0.62, macro3 + dirt.a.a * 0.3 - 0.06) * 0.6);
+      albedo = mix(albedo, stones, mask);
+      vec2 round1 = (fract(q) - 0.5) * joint * detail;
+      bump = mix(bump, vec3(dirt.n.x, 0.0, dirt.n.y) * 0.4 + vec3(round1.x, 0.0, round1.y) * 1.3, mask);
+      cavity = mix(cavity, 1.0 - joint * detail * 0.5, mask);
+      gloss = mix(gloss, 0.6, mask);
+    }
+    cavity *= pitOpen;
 
     vec3 ember = vec3(0.0);
     if (hurt) {

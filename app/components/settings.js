@@ -1,8 +1,10 @@
 const KEY = 'air-battle-settings';
 
-export const DEFAULTS = { sensitivity: 1, invertY: false, volume: 0.8, music: 0.5, engine: 0.8, effects: 1, alerts: 0.8, quality: 'high', sky: 'dynamic', mode: 'ffa', view: 'chase' };
+export const DEFAULTS = { sensitivity: 1, invertY: false, volume: 0.8, music: 0.5, engine: 0.8, effects: 1, alerts: 0.8, quality: 'high', sky: 'dynamic', mode: 'ffa', task: 'random', view: 'chase', name: '', online: false, team: 'auto' };
 
 export const SKIES = ['dynamic', 'day', 'sunset', 'night', 'rain', 'storm'];
+export const TEAMS = ['auto', '1', '2'];
+export const NAME_LENGTH = 14;
 
 export const QUALITY = {
   low: { dpr: 0.8, clouds: 0.4, motionBlur: false, shadow: 512, trees: 0.3, relief: 0 },
@@ -13,6 +15,20 @@ export const QUALITY = {
 export const settings = { ...DEFAULTS };
 
 const listeners = new Set();
+let guess = true;
+
+export function filterName(text) {
+  const kept = String(text).normalize('NFC').replace(/[^\p{L}\p{M}\p{N} _-]/gu, '').replace(/ {2,}/g, ' ').trimStart();
+  return [...kept].slice(0, NAME_LENGTH).join('');
+}
+
+export function cleanName(text) {
+  return filterName(text).trim();
+}
+
+export function playerName() {
+  return settings.name || 'Player';
+}
 
 export function detectQuality() {
   if (typeof window === 'undefined') return DEFAULTS.quality;
@@ -33,20 +49,32 @@ export function detectQuality() {
 
 export function loadSettings() {
   try {
-    const saved = JSON.parse(window.localStorage.getItem(KEY) || '{}');
-    if (!saved.quality) settings.quality = detectQuality();
+    const text = window.localStorage.getItem(KEY);
+    const saved = JSON.parse(text || '{}');
+    if (!text && !/^(localhost|127\.|\[::1\])/.test(window.location.hostname)) Object.assign(settings, { mode: 'ground', online: true });
     for (const key of Object.keys(DEFAULTS)) if (typeof saved[key] === typeof DEFAULTS[key]) settings[key] = saved[key];
-    if (!QUALITY[settings.quality]) settings.quality = DEFAULTS.quality;
+    guess = !QUALITY[saved.quality];
+    if (guess) settings.quality = DEFAULTS.quality;
     if (!SKIES.includes(settings.sky)) settings.sky = DEFAULTS.sky;
+    if (!TEAMS.includes(settings.team)) settings.team = DEFAULTS.team;
+    settings.name = cleanName(settings.name);
   } catch {}
   listeners.forEach((fn) => fn(settings));
   return { ...settings };
 }
 
+export function settleQuality() {
+  if (!guess) return;
+  guess = false;
+  settings.quality = detectQuality();
+  listeners.forEach((fn) => fn(settings));
+}
+
 export function updateSettings(patch) {
+  if (patch.quality) guess = false;
   Object.assign(settings, patch);
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(settings));
+    window.localStorage.setItem(KEY, JSON.stringify(guess ? { ...settings, quality: undefined } : settings));
   } catch {}
   listeners.forEach((fn) => fn(settings));
   return { ...settings };

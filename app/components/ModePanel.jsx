@@ -1,15 +1,80 @@
 'use client';
 
+import { lazy, Suspense } from 'react';
+import { MISSION_ORDER, MISSIONS } from './infantryMaps.js';
 import { Strip } from './MenuParts.jsx';
-import { MODE_ORDER, MODES } from './modes.js';
+import { MODE_INFO, MODE_LIST } from './modeInfo.js';
+import { updateSettings } from './settings.js';
+import { useSetting } from './useSetting.js';
 
-const OPTIONS = MODE_ORDER.map((id) => ({ id, name: MODES[id].name }));
+const OnlineLobby = lazy(() => import('./OnlineLobby.jsx'));
 
-export default function ModePanel({ mode, onMode }) {
+const TASKS = [...MISSION_ORDER.map((id) => ({ id, name: MISSIONS[id].name })), { id: 'random', name: 'Surprise me' }];
+const PLACES = [
+  { id: 'alone', name: 'Alone' },
+  { id: 'online', name: 'Online' },
+];
+
+export function ModeList({ mode }) {
   return (
-    <div className="mt-2 mb-3">
-      <Strip label="Game mode" options={OPTIONS} value={mode} onChange={onMode} columns={3} />
-      <p className="mt-1.5 min-h-[2lh] text-base leading-snug">{MODES[mode].description}</p>
+    <div role="radiogroup" aria-label="Game mode" className="grid gap-1">
+      {MODE_LIST.map(({ id, name }) => {
+        const active = id === mode;
+        const choose = () => {
+          if (!active) updateSettings({ mode: id });
+        };
+        return (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            data-nav
+            data-mode={id}
+            tabIndex={active ? 0 : -1}
+            onFocus={choose}
+            onClick={choose}
+            style={{ clipPath: 'polygon(0 0, 100% 0, calc(100% - 20px) 100%, 0 100%)' }}
+            className={`flex h-15 cursor-pointer items-center pr-10 pl-5 text-left text-[1.75rem] leading-none outline-none focus-visible:bg-(--mark) focus-visible:text-(--haze) ${active ? 'bg-(--ink) font-bold text-(--haze)' : 'bg-(--ink)/10 hover:bg-(--ink)/25'}`}
+          >
+            {name}
+          </button>
+        );
+      })}
     </div>
+  );
+}
+
+function GroundOptions({ task, online }) {
+  return (
+    <>
+      <div className="mb-4 w-80">
+        <Strip big label="Alone or online" options={PLACES} value={online ? 'online' : 'alone'} onChange={(id) => updateSettings({ online: id === 'online' })} />
+      </div>
+      {online ? (
+        <Suspense fallback={null}>
+          <OnlineLobby />
+        </Suspense>
+      ) : (
+        <>
+          <p className="mb-1.5 text-lg">Mission</p>
+          <Strip big label="Mission" options={TASKS} value={task} onChange={(id) => updateSettings({ task: id })} columns={3} />
+        </>
+      )}
+    </>
+  );
+}
+
+export function ModeDetails({ mode }) {
+  const saved = useSetting('task');
+  const online = useSetting('online');
+  const task = MISSIONS[saved] ? saved : 'random';
+  const ground = mode === 'ground';
+  const text = !ground ? MODE_INFO[mode].text : online ? 'Everyone plays in one battle. The server picks it.' : task === 'random' ? MODE_INFO.ground.text : MISSIONS[task].order;
+  return (
+    <>
+      {ground && <GroundOptions task={task} online={online} />}
+      <p className={`mb-5 max-w-[30rem] text-xl leading-snug ${ground ? 'mt-4 min-h-[2lh]' : ''}`}>{text}</p>
+    </>
   );
 }
