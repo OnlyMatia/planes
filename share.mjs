@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 
 const port = Number(process.env.PORT) || 3000;
 const local = `http://localhost:${port}`;
@@ -11,6 +12,7 @@ if (await answers()) {
 }
 
 console.log('\n  Step 1 of 3: preparing the game\n');
+if (!existsSync(new URL('./node_modules/ws', import.meta.url)) && spawnSync('npm install', { shell: true, stdio: 'inherit' }).status !== 0) process.exit(1);
 if (spawnSync('npx next build', { shell: true, stdio: 'inherit' }).status !== 0) process.exit(1);
 
 console.log('\n  Step 2 of 3: starting the server\n');
