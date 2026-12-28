@@ -116,6 +116,26 @@ export function levelPad(u, v, hw, hd, r, soft, goal, natural) {
   });
 }
 
+export function levelLine(points, half, soft, natural) {
+  const near = new Map();
+  const reach = half + soft;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const du = b.u - a.u;
+    const dv = b.v - a.v;
+    const l = du * du + dv * dv || 1;
+    each(Math.min(a.u, b.u) - reach, Math.max(a.u, b.u) + reach, Math.min(a.v, b.v) - reach, Math.max(a.v, b.v) + reach, (k, x, z) => {
+      const t = Math.min(1, Math.max(0, ((x - a.u) * du + (z - a.v) * dv) / l));
+      const d = Math.hypot(x - a.u - du * t, z - a.v - dv * t);
+      const held = near.get(k);
+      if (d >= reach || (held && held[0] <= d)) return;
+      near.set(k, [d, a.y + (b.y - a.y) * t - natural(x, z)]);
+    });
+  }
+  for (const [k, [d, goal]] of near) height[k] += (goal - height[k]) * (1 - smooth((d - half) / soft));
+}
+
 export function paintLine(points, half, amount, soft = 0.8) {
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];

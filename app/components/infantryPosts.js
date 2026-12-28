@@ -6,8 +6,9 @@ import { net } from './netState.js';
 
 const DECKS = new Set(['watchtower', 'tower']);
 const REFILL = 22;
+const OPEN = 14;
 const PER_HOUSE = 2;
-const duty = { id: -1, all: [], sides: [[], []], lookAt: 0 };
+export const duty = { id: -1, all: [], sides: [[], []], lookAt: 0, openUntil: 0 };
 const at = { u: 0, y: 0, v: 0 };
 const test = { u: 0, v: 0 };
 
@@ -54,10 +55,11 @@ function windowPosts(p) {
 }
 
 function deckPosts(p) {
-  const { w, d, h } = PROPS[p.type];
+  const tall = p.type === 'watchtower';
+  const { h } = PROPS[p.type];
+  const [w, d] = tall ? [5, 5] : [PROPS[p.type].w, PROPS[p.type].d];
   const ground = groundAt(p.u, p.v);
   const out = [];
-  const tall = p.type === 'watchtower';
   for (const [kx, kz] of tall ? [[0, 0.29], [0, -0.29], [0.29, 0], [-0.29, 0]] : [[0, 0], [0.22, 0.22], [-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22]]) {
     const c = Math.cos(p.r);
     const s = Math.sin(p.r);
@@ -191,6 +193,7 @@ export function garrison(first) {
   if (net.role === 'client') return;
   if (first || duty.id !== nav.id) survey();
   plan();
+  duty.openUntil = first ? 0 : field.time + OPEN;
   if (!first) return;
   for (const team of [0, 1]) {
     const free = field.soldiers.filter((s) => s.team === team && s.alive && !s.player && !s.seat && s.id > 0);

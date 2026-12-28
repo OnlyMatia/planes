@@ -600,7 +600,7 @@ export function castRay(u, y, v, du, dy, dv, reach, withGround = true, sight = f
     for (const b of nav.cells[j * HW + i]) {
       if (b.stamp === stamp) continue;
       b.stamp = stamp;
-      if ((b.soft && !sight) || b.gone || b.thin || b.body || (b.veil && b.tree.solid.gone) || (!b.exact && b.prop?.shape)) continue;
+      if ((b.soft && !sight) || b.gone || b.thin || b.body || (b.veil && (b.tree.solid.gone || b.tree.charred > 0.6)) || (b.bush && b.tree.charred > 0.6) || (!b.exact && b.prop?.shape)) continue;
       let d;
       if (b.type === 'tree' && !b.soft) d = hitTrunk(b, u, y, v, du, dy, dv, best);
       else if (b.stem) d = hitStem(b, u, y, v, du, dy, dv, best);
@@ -642,6 +642,16 @@ export function castRay(u, y, v, du, dy, dv, reach, withGround = true, sight = f
   ray.ny = ny;
   ray.nv = nv;
   return best;
+}
+
+export function thicknessAt(b, u, y, v, du, dy, dv, most) {
+  const eu = u + du * most;
+  const ey = y + dy * most;
+  const ev = v + dv * most;
+  const back = b.exact && b.shape ? hitShape(b, eu, ey, ev, -du, -dy, -dv, most) : hitBox(b, eu, ey, ev, -du, -dy, -dv, most);
+  if (back < 0) return -1;
+  const thick = most - back;
+  return thick > 0.004 ? thick : -1;
 }
 
 export function clearLine(au, ay, av, bu, by, bv, sight = false) {

@@ -186,7 +186,7 @@ export function updateFires() {
     if (!f.tree) continue;
     f.tree.fire = null;
     f.tree.charred = 1;
-    if (follows() || f.tree.solid.gone) continue;
+    if (follows() || f.tree.solid.gone || Math.random() > (f.tree.solid.soft ? 0.5 : 0.22)) continue;
     debris('wood', f.u, f.y + 2, f.v, 10, 1);
     const a = rand(0, 6.28);
     fell(f.tree, Math.cos(a), Math.sin(a));

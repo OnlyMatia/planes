@@ -301,7 +301,7 @@ function ctf() {
   const nearest = (team, u, v, count, reach, visit) => {
     const list = [];
     for (const s of field.soldiers) {
-      if (!s.alive || s.team !== team || s.player || s.carry || s.post || s.rescue || errands.has(s.id)) continue;
+      if (!s.alive || s.team !== team || s.player || s.carry || s.post || s.rescue || s.order?.tag || errands.has(s.id)) continue;
       const d = Math.hypot(s.u - u, s.v - v);
       if (d < reach) list.push({ s, d });
     }

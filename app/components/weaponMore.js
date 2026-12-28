@@ -50,6 +50,21 @@ function buildMarks() {
   return { ...d, lens: undefined, sight: [0, 0.1235, -0.118], aimZ: -0.11, muzzle: [0, 0.057, 0.665] };
 }
 
+function buildScout() {
+  const d = buildRifle({ dot: false });
+  scope(d.body, 0.1165, -0.075, 0.098, 0.0125, 0.0165);
+  return { ...d, lens: undefined, sight: [0, 0.1165, -0.081], aimZ: -0.11 };
+}
+
+function buildLong() {
+  const d = buildRifle({ skin: olive, dot: false });
+  scope(d.body, 0.1255, -0.125, 0.165, 0.0148, 0.0235);
+  d.body.add(lathe([[0.49, 0.0098], [0.72, 0.0088], [0.722, 0.0136], [0.79, 0.0136], [0.793, 0.0115], [0.793, 0.006]], 18), [0, 0.057, 0], steel);
+  for (let i = 0; i < 3; i++) d.body.add(lathe([[-0.003, 0.0136], [0, 0.0148], [0.003, 0.0136]], 18), [0, 0.057, 0.74 + i * 0.016], black);
+  for (const s of [-1, 1]) d.body.add(box(0.008, 0.012, 0.17, 0.003), [s * 0.021, 0.024, 0.33, 0, 0, 0], black);
+  return { ...d, lens: undefined, sight: [0, 0.1255, -0.131], aimZ: -0.11, muzzle: [0, 0.057, 0.8] };
+}
+
 function buildHush() {
   const d = buildSniper({ skin: night(), end: false });
   suppressor(d.body, 0.05, 0.5, 0.79, 0.0215);
@@ -193,4 +208,4 @@ export function buildPen() {
   return k;
 }
 
-export const MORE = { golden: buildGolden, flamer: buildFlamer, silent: buildSilent, smg: buildSmg, hush: buildHush, marks: buildMarks, heavy: buildHeavy, shotgun: buildShotgun };
+export const MORE = { golden: buildGolden, scout: buildScout, long: buildLong, flamer: buildFlamer, silent: buildSilent, smg: buildSmg, hush: buildHush, marks: buildMarks, heavy: buildHeavy, shotgun: buildShotgun };

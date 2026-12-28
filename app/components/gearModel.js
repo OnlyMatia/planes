@@ -3,10 +3,12 @@ import { env } from './environment.js';
 import { field, place, worldYaw } from './infantry.js';
 import { CLOUD, MINE, mines, sizeOf, smokes } from './infantryGear.js';
 import { kit } from './infantryPlayer.js';
+import { tags } from './infantryTags.js';
 import { FLASH, PUFF, SPARK } from './particles.js';
 import { block, builder, finish, METAL, PLASTER } from './propKit.js';
 
 const MOST = 60;
+const MARKS = 6;
 const UP = new THREE.Vector3(0, 1, 0);
 const rand = (a, b) => a + Math.random() * (b - a);
 const spot = new THREE.Vector3();
@@ -65,6 +67,15 @@ export class GearScene {
       m.setColorAt(0, tone.set('#ffffff'));
     }
     this.mines.castShadow = true;
+    this.markRing = new THREE.RingGeometry(0.86, 1, 48).rotateX(-Math.PI / 2);
+    this.markPaint = new THREE.MeshBasicMaterial({ color: '#58d8ff', transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+    this.marks = Array.from({ length: MARKS }, () => {
+      const m = new THREE.Mesh(this.markRing, this.markPaint);
+      m.visible = false;
+      m.renderOrder = 41;
+      this.group.add(m);
+      return m;
+    });
     this.light = new THREE.PointLight('#fff3dc', 0, 60, 1.2);
     this.group.add(this.mines, this.lamps, this.reach, this.light);
   }
@@ -89,6 +100,15 @@ export class GearScene {
       this.put(n, m.u, m.y - Math.max(0, 1 - left) * 0.3, m.v, m.yaw, '#ffffff', t < m.at + MINE.arm || t % beat < beat * 0.5);
       this.lamps.setColorAt(n++, m.team === me.team ? tone.setRGB(0.2, 0.8, 2.4) : tone.setRGB(2.6, 0.15, 0.1));
     }
+    const own = tags.list.filter((q) => q.team === me.team);
+    this.markPaint.color.setRGB(0.3, 1.05, 1.35).multiplyScalar(1 - 0.6 * env.night);
+    this.marks.forEach((m, i) => {
+      const q = own[i];
+      m.visible = !!q;
+      if (!q) return;
+      place(q.u, q.y + 0.12, q.v, m.position);
+      m.scale.setScalar(1.1 + 0.18 * Math.sin(t * 4) + Math.max(0, 0.7 - (t - q.at)) * 4);
+    });
     const plan = kit.spot;
     this.reach.visible = !!plan;
     if (plan) {
@@ -149,6 +169,8 @@ export class GearScene {
       m.dispose();
     }
     this.edge.dispose();
+    this.markRing.dispose();
+    this.markPaint.dispose();
     this.reach.material.dispose();
     this.lampPaint.dispose();
   }

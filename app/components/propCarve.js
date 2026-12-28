@@ -6,6 +6,7 @@ const WOODEN = new Set([WOOD, BARK]);
 const METALLIC = new Set([METAL, RUST]);
 const SOFT = new Set([CLOTH, HAY]);
 const HOLDS = { stone: 540, wood: 240, metal: 980, dirt: 330, cloth: 150, glass: 6 };
+const THICK = 0.42;
 const SIDES = [[0, -1], [0, 1], [1, -1], [1, 1], [2, -1], [2, 1]];
 
 function cutsFor(lo, hi, cell) {
@@ -57,6 +58,32 @@ function components(position) {
     }
   }
   return Array.from({ length: count }, (_, i) => boxes.get(find(i)));
+}
+
+function clearOfWalls(cuts, axis, position, normal) {
+  const faces = new Map();
+  const count = position.length / 9;
+  for (let i = 0; i < count; i++) {
+    const o = i * 9;
+    if (Math.abs(normal[o + axis]) < 0.8) continue;
+    const [p, q] = [0, 1, 2].filter((k) => k !== axis);
+    const size = Math.abs((position[o + 3 + p] - position[o + p]) * (position[o + 6 + q] - position[o + q]) - (position[o + 6 + p] - position[o + p]) * (position[o + 3 + q] - position[o + q])) / 2;
+    const at = Math.round(position[o + axis] * 50) / 50;
+    faces.set(at, (faces.get(at) || 0) + size);
+  }
+  const big = [...faces].filter(([, size]) => size > 0.9).map(([at]) => at).sort((a, b) => a - b);
+  return cuts.map((cut) => {
+    let low = Infinity;
+    let high = -Infinity;
+    for (const at of big) {
+      if (Math.abs(at - cut) > THICK) continue;
+      low = Math.min(low, at);
+      high = Math.max(high, at);
+    }
+    if (low > cut || high < cut) return cut;
+    const [down, up] = [cut - low + 0.05, high - cut + 0.05];
+    return down < up ? low - 0.05 : high + 0.05;
+  });
 }
 
 const slot = (cuts, x) => {
@@ -112,6 +139,7 @@ export class Carving {
     const { min, max } = geometry.boundingBox;
     const box = [min.x, min.y, min.z, max.x, max.y, max.z];
     const cuts = [cutsFor(box[0], box[3], cell), layers(box, storeys, tall), cutsFor(box[2], box[5], cell)];
+    for (const k of [0, 2]) cuts[k] = clearOfWalls(cuts[k], k, position, normal);
     const parts = components(position);
     const groups = new Map();
     const put = (key, at, tris) => {

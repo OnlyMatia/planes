@@ -9,7 +9,7 @@ export function playShot(gun, position, id = 0) {
   if (!live()) return;
   if (!position) {
     if (gun === 'silent' || gun === 'smg' || gun === 'hush') {
-      play(gun === 'hush' ? 'shotHush1' : 'shotHush0', null, { gain: gun === 'smg' ? 0.36 : 0.46, rate: (gun === 'smg' ? 1.18 : 1) * vary(0.04), bus: 'gun', priority: 2, limit: 5 });
+      play(gun === 'hush' ? 'shotHush1' : 'shotHush0', null, { gain: gun === 'smg' ? 0.13 : 0.17, rate: (gun === 'smg' ? 1.18 : 1) * vary(0.04), bus: 'gun', priority: 2, limit: 5 });
       return;
     }
     if (gun === 'heavy') {
@@ -33,7 +33,7 @@ export function playShot(gun, position, id = 0) {
   }
   const d = camPos.distanceTo(position);
   if (gun === 'silent' || gun === 'smg' || gun === 'hush') {
-    if (d < 26) play('shotHush0', position, { gain: 0.5, rate: vary(0.06), ref: 3, max: 30, priority: 0, limit: 4 });
+    if (d < 12) play('shotHush0', position, { gain: 0.16, rate: vary(0.06), ref: 3, max: 14, priority: 0, limit: 4 });
     return;
   }
   if (d > FAR) {

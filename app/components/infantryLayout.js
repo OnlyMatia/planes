@@ -4,6 +4,7 @@ import { HOUSE_PROPS } from './houseModels.js';
 import { planArena } from './infantryArena.js';
 import { carveTrenches, clearDig, depthAt, finishDig, levelPad, paintAt, paintBox, paintLine, sealGround, shellHole } from './infantryDig.js';
 import { battle, FIELD, WOODS } from './infantryMaps.js';
+import { clearRoad, onRoad, paintRoad, planRoad, roadDistance } from './infantryRoad.js';
 import { SITE, toWorld } from './infantrySite.js';
 import { terrainHeight } from './terrain.js';
 import { TOWN_PROPS } from './townModel.js';
@@ -24,7 +25,7 @@ const PROPS = {
   truck: { w: 8.4, d: 2.5, h: 3.1, cover: 'tall' },
   container: { w: 6.2, d: 2.5, h: 2.7, cover: 'tall' },
   jeep: { w: 4.1, d: 1.9, h: 1.75, cover: null },
-  watchtower: { w: 5, d: 5, h: 9, cover: null },
+  watchtower: { w: 7.2, d: 9.6, h: 9, cover: null },
   antenna: { w: 2.8, d: 2.8, h: 40, cover: null },
   generator: { w: 12.4, d: 5.8, h: 3, cover: 'tall' },
   ...FIELD_PROPS,
@@ -49,7 +50,7 @@ const SOLIDS = {
   truck: [[0.1, 0, 8.4, 2.5, 3.1]],
   container: [[0, 0, 6.2, 2.5, 2.7]],
   jeep: [[0, 0, 4.1, 1.9, 1.75]],
-  watchtower: [[0, 0, 5, 5, 1], [0, 0, 1, 1, 9]],
+  watchtower: [[0, 0, 5, 5, 1], [0, 0, 1, 1, 9], [0.8, 3.68, 5.5, 2.1, 9]],
   antenna: [[0, 0, 2.6, 2.6, 40]],
   generator: [[0, 0, 12.4, 5.8, 3]],
 };
@@ -166,6 +167,7 @@ export const BIRCH = 3;
 export const SAPLING = 4;
 export const BUSH = 6;
 const GRID = 5.7;
+const CROWN = { [PINE]: [2.1, 0.5, 0.97], [BEECH]: [3.1, 0.42, 0.98], [BIRCH]: [1.7, 0.36, 0.96] };
 const STEM = [[22, 0.3], [19, 0.26], [17, 0.32], [15, 0.15], [2.6, 0.036]];
 
 function groveAt(u, v, type) {
@@ -182,6 +184,7 @@ function smoothRise(x, a, b) {
 
 function plantTrees(solids, r) {
   const trees = [];
+  const crowns = [];
   const { type } = battle.map;
   const wooded = type === 'forest';
   const edge = wooded ? WOODS : { u: FIELD.u1 + 4, v: FIELD.v1 + 4 };
@@ -200,7 +203,7 @@ function plantTrees(solids, r) {
       if (pick > dense * (1 - open * 0.94) * (outside ? 1.35 : 1)) continue;
       const trail = outside ? 99 : trailDistance(x, z);
       if (Math.hypot(x - battle.parking.u, z - battle.parking.v) < 5.4) continue;
-      if (trail < 2.6 || (!outside && Math.abs(depthAt(x, z)) > 0.05)) continue;
+      if (trail < 2.6 || (!outside && Math.abs(depthAt(x, z)) > 0.05) || roadDistance(x, z, 9) < 3.9) continue;
       const grove = noise(x / 52 + 40, z / 52 + 17) + (seed - 0.5) * 0.5;
       const young = !outside && (tall < 0.1 || (open > 0.02 && tall < 0.4));
       const kind = young ? SAPLING : grove < 0.36 ? SPRUCE : grove < 0.62 ? PINE : grove < 0.9 ? BEECH : BIRCH;
@@ -216,6 +219,8 @@ function plantTrees(solids, r) {
       const s = Math.sin(yaw);
       tree.solid = { u: x, v: z, r: yaw, c, s, hw: half, hd: half, h: young ? size * 0.86 : size * 0.8, type: 'tree', soft: young, tree };
       solids.push(tree.solid);
+      const crown = CROWN[kind];
+      if (crown) crowns.push({ u: x, v: z, r: yaw, c, s, hw: crown[0] * wide, hd: crown[0] * wide, h: size * crown[2], low: size * crown[1], type: 'tree', soft: true, veil: true, tree });
       if (kind === SPRUCE) solids.push({ u: x, v: z, r: yaw, c, s, hw: 1.9 * wide, hd: 1.9 * wide, h: size * 0.8, low: 1.3 * (size / 19) + 0.15, type: 'tree', soft: true, veil: true, tree });
     }
   }
@@ -225,7 +230,7 @@ function plantTrees(solids, r) {
     const seed = r();
     const yaw = r(0, 6.28);
     if (battle.edge && Math.abs(u) < battle.edge.u + 14 && Math.abs(v) < battle.edge.v + 14) continue;
-    if (noise(u / 21 + 70, v / 21 + 5) < 0.42 || clearing(u, v) > 0.3 || trailDistance(u, v) < 2.4 || Math.hypot(u - battle.parking.u, v - battle.parking.v) < 5 || Math.abs(depthAt(u, v)) > 0.05 || paintAt(u, v) < -0.2 || !clearOf(solids, u, v, 0.7)) continue;
+    if (noise(u / 21 + 70, v / 21 + 5) < 0.42 || clearing(u, v) > 0.3 || trailDistance(u, v) < 2.4 || roadDistance(u, v, 9) < 3.1 || Math.hypot(u - battle.parking.u, v - battle.parking.v) < 5 || Math.abs(depthAt(u, v)) > 0.05 || paintAt(u, v) < -0.2 || !clearOf(solids, u, v, 0.7)) continue;
     const size = 1.1 + seed * 0.9;
     const wide = 0.8 + seed * 0.5;
     const c = Math.cos(yaw);
@@ -235,6 +240,7 @@ function plantTrees(solids, r) {
     trees.push(tree);
     solids.push(tree.solid);
   }
+  for (const c of crowns) solids.push(c);
   return trees;
 }
 
@@ -284,7 +290,7 @@ class Planner {
   }
 
   fits(type, u, v, a, gap) {
-    if (!PROPS[type] || !this.inside(u, v)) return false;
+    if (!PROPS[type] || !this.inside(u, v) || onRoad(PROPS[type], u, v, a, gap)) return false;
     for (const p of this.props) if (Math.abs(p.u - u) < 24 && Math.abs(p.v - v) < 24 && !wallsApart(p, type, u, v, a, gap)) return false;
     return true;
   }
@@ -351,7 +357,7 @@ class Planner {
   }
 
   open(u, v, room) {
-    return clearOf(this.solids, u, v, room) && Math.abs(depthAt(u, v)) < 0.1;
+    return clearOf(this.solids, u, v, room) && Math.abs(depthAt(u, v)) < 0.1 && roadDistance(u, v, 9) > room + 2.4;
   }
 }
 
@@ -399,6 +405,7 @@ function planForest(p) {
   const { r } = p;
   p.kits();
   p.lookouts();
+  planRoad(p, r, naturalAt);
   sealGround();
   plantRoute(
     p,
@@ -412,6 +419,7 @@ function planForest(p) {
     },
   );
   paintLine(layout.trail, 0.7, 0.55, 1.1);
+  paintRoad();
   for (let i = 0; i < 40; i++) {
     const u = r(-130, 130);
     const v = r(-290, 260);
@@ -433,8 +441,9 @@ function planTrenches(p) {
   const { zones, far } = battle;
   p.kits();
   p.lookouts();
+  planRoad(p, r, naturalAt);
   sealGround();
-  const near = (u, v, gap) => !clearOf(p.solids, u, v, gap);
+  const near = (u, v, gap) => !clearOf(p.solids, u, v, gap) || roadDistance(u, v, 9) < 4.4;
   const lines = [];
   const add = (points, keep = 1.9) => {
     let run = [];
@@ -529,6 +538,7 @@ function planTrenches(p) {
     }
   }
   for (let i = 0; i < battle.map.zones.length; i++) paintLine([battle.route[i + 1], battle.route[i + 2]], 1.1, 0.5, 2);
+  paintRoad();
   p.chests(9);
 }
 
@@ -652,8 +662,9 @@ function coverSpots(p, r, trees) {
 
 function park(p, r) {
   const { chain, mission } = battle;
-  const at = mission.id === 'defend' || mission.id === 'survive' ? chain.length - 2 : mission.id === 'front' || mission.id === 'hunt' ? 2 : 1;
+  const last = chain.length - 2;
   const escort = mission.id === 'escort';
+  const at = escort || mission.id === 'survive' ? 1 : mission.id === 'defend' ? Math.max(1, last - 1) : Math.min(3, last);
   const a = chain[at - 1];
   const b = chain[at];
   const l = Math.hypot(b.u - a.u, b.v - a.v);
@@ -679,6 +690,7 @@ export function planGround() {
   const r = rng(battle.seed * 7919 + 13);
   for (let i = 0; i < 9; i++) r();
   clearDig();
+  clearRoad();
   layTrail();
   SITE.y = naturalAt(0, 0);
   const p = new Planner(r);

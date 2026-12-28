@@ -7,8 +7,9 @@ import { resetGear } from './infantryGear.js';
 import { stockChests } from './infantryLoot.js';
 import { resetNature } from './infantryNature.js';
 import { layBody, resetBodies } from './infantryBodies.js';
-import { garrison, postFor } from './infantryPosts.js';
+import { duty, garrison, postFor } from './infantryPosts.js';
 import { SITE, toWorld } from './infantrySite.js';
+import { resetTags } from './infantryTags.js';
 import { createTask } from './infantryTasks.js';
 import { net, tell } from './netState.js';
 
@@ -26,14 +27,14 @@ export const RESPAWN = 5;
 export const FOES_IN = { attack: 16, defend: 14, survive: 15, front: 15, escort: 20, raid: 18, hunt: 14, ctf: 13 };
 
 export const LEVELS = [
-  { hp: 85, error: 2, damage: 0.8, react: 0.65, rest: 1.28 },
-  { hp: 97, error: 1.78, damage: 0.85, react: 0.55, rest: 1.16 },
-  { hp: 110, error: 1.6, damage: 0.9, react: 0.46, rest: 1.06 },
-  { hp: 124, error: 1.44, damage: 0.95, react: 0.38, rest: 0.98 },
-  { hp: 140, error: 1.28, damage: 1, react: 0.3, rest: 0.9 },
+  { error: 2, damage: 0.8, react: 0.65, rest: 1.28 },
+  { error: 1.78, damage: 0.85, react: 0.55, rest: 1.16 },
+  { error: 1.6, damage: 0.9, react: 0.46, rest: 1.06 },
+  { error: 1.44, damage: 0.95, react: 0.38, rest: 0.98 },
+  { error: 1.28, damage: 1, react: 0.3, rest: 0.9 },
 ];
 
-const FAIR = { hp: 100, error: 1.22, damage: 1, react: 0.42, rest: 1 };
+const FAIR = { error: 1.22, damage: 1, react: 0.42, rest: 1 };
 export const NOBODY = { id: -1, team: 0, player: false, alive: false, seat: null, inside: false, hp: 0, crouch: 0, u: 1e6, v: 1e6, y: 0, yaw: 0, pitch: 0, vu: 0, vv: 0, lastHit: -10, order: null, carry: null };
 
 export const field = {
@@ -97,7 +98,7 @@ export function createSoldier(id, team) {
     crouch: 0, duck: false, stride: 0, aim: 0, recoil: 0, reload: 0, reloadAt: 0, throwing: 0, hurt: 0, fall: 1, fallSide: 1, seed: Math.random(),
     respawnAt: 0, diedAt: -100, rounds: 30, fireAt: 0, burst: 0, target: null, seenAt: -9, visible: false, spotted: 0, knownU: 0, knownV: 0,
     thinkAt: 0, path: [], step: 0, cover: null, state: 'idle', until: 0, peek: false, peekAt: 0, side: 0, grenadeAt: 0, lastHit: -10, stuck: 0, sprint: false, chased: 0, lookYaw: 0, hidden: false, shield: 0, watched: 0, shellAt: -9, order: null, lane: null, leg: 0, carry: null, human: '', lives: 0, strike: null, armor: 0, seat: null, inside: false, board: null, struckAt: -10, struckU: 0, struckV: 0,
-    arm: '', quiet: false, down: 0, lift: 0, medic: null, rescue: null, helping: null, helpUntil: 0, post: null, burnUntil: 0, burnBy: null, raisedAt: -10, air: 0, hang: 0, floor: 0, landed: false, drop: null, missed: -10, blindUntil: 0, how: '', spare: false,
+    arm: '', quiet: false, down: 0, lift: 0, medic: null, rescue: null, helping: null, helpUntil: 0, post: null, burnUntil: 0, burnBy: null, raisedAt: -10, air: 0, hang: 0, floor: 0, landed: false, drop: null, missed: -10, blindUntil: 0, how: '', spare: false, knocks: 0, low: false, guards: false,
   };
 }
 
@@ -197,7 +198,7 @@ export function spawn(s, u, v, yaw, data = null) {
   s.blindUntil = 0;
   if (s === field.me) drop.stage = '';
   s.laid = false;
-  s.hp = s.team === 1 && !s.player ? levelOf(1).hp : 100;
+  s.hp = 100;
   s.armor = 0;
   s.seat = null;
   s.inside = false;
@@ -236,6 +237,7 @@ export function spawn(s, u, v, yaw, data = null) {
   s.carry = null;
   s.down = 0;
   s.lift = 0;
+  s.knocks = 0;
   s.medic = null;
   s.rescue = null;
   s.helping = null;
@@ -285,13 +287,13 @@ export function respawn(s) {
     takeOff(s);
     return;
   }
-  if (!s.player && postFor(s)) return;
   if (field.task?.spawnAt) {
     field.task.spawnAt(s, spot);
     spawn(s, spot.u, spot.v, field.task.faceFor(s));
     return;
   }
   const goal = sectorNow();
+  if (!s.player && field.time < duty.openUntil && postFor(s)) return;
   if (s.player && jumps(s.team)) {
     const at = checkpoint();
     clearSpot(at.u, at.v, 7, spot);
@@ -307,6 +309,7 @@ export function startField() {
   resetFire();
   resetBodies();
   resetGear();
+  resetTags();
   stockChests();
   field.how = '';
   field.feed.length = 0;
@@ -538,6 +541,7 @@ export function updateSector(dt) {
 }
 
 export function fallen(s, by, head) {
+  s.low = s.fall > 0.7;
   s.alive = false;
   s.hp = 0;
   s.down = 0;

@@ -8,6 +8,7 @@ import { SITE, toWorld } from './infantrySite.js';
 import { along, FERN, flare, rng, TALL, trunkAt, trunkLine } from './treeStems.js';
 
 const KINDS = 7;
+const SKELETONS = 260;
 const W = 1024;
 const H = 1536;
 const REACH = {
@@ -484,6 +485,58 @@ function broadleaf(level, kind) {
   return b.build();
 }
 
+function bare(kind) {
+  const b = new Builder();
+  const r = rng(1709 + kind * 37);
+  const h = TALL[kind];
+  const limb = (from, a, reach, rise, thick, bark, twigs) => {
+    const tip = from.clone().add(new THREE.Vector3(Math.cos(a) * reach, rise, Math.sin(a) * reach));
+    const half = from.clone().lerp(tip, 0.5).add(new THREE.Vector3(Math.cos(a) * reach * 0.12, -Math.abs(rise) * 0.06, Math.sin(a) * reach * 0.12));
+    b.tube([from, half, tip], [thick, thick * 0.6, 0.014], 4, bark, 0.4);
+    for (let k = 0; k < twigs; k++) {
+      const at = half.clone().lerp(tip, r(0, 0.8));
+      const q = a + r(-1.1, 1.1);
+      const l = reach * r(0.22, 0.42);
+      b.tube([at, at.clone().add(new THREE.Vector3(Math.cos(q) * l, l * r(0.3, 1), Math.sin(q) * l))], [thick * 0.34, 0.006], 3, bark, 0.4);
+    }
+  };
+  if (kind === PINE) {
+    const line = trunkLine(rng(311), h * 0.97, 0.28, 8);
+    b.tube(line, flare(line, 0.3, 0.05), 8, RUST, 0.5);
+    for (let i = 0; i < 15; i++) {
+      const t = (i + 0.5) / 15;
+      const reach = (3.3 * (1 - t) ** 0.6 + 0.4) * r(0.7, 1.05);
+      limb(along(line, 9.4 + t * 11.4), i * 2.4 + r(-0.3, 0.3), reach, reach * r(0.12, 0.42), 0.065 * (1.2 - t), RUST, 2);
+    }
+  } else if (kind === SPRUCE || kind === SAPLING) {
+    const small = kind === SAPLING;
+    const line = trunkLine(rng(733), h * 0.98, h * 0.006, 7);
+    b.tube(line, flare(line, h * 0.0137, h * 0.001), 7, BARK, 0.5);
+    const n = small ? 9 : 24;
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n;
+      const reach = (small ? 0.62 : 2.1) * ((1 - t) ** 0.86 + 0.06) * r(0.7, 1.1);
+      limb(along(line, h * (small ? 0.1 : 0.13) + t * h * 0.82), i * 2.4 + r(-0.3, 0.3), reach, reach * r(-0.2, 0.08), (small ? 0.009 : 0.036) * (1.25 - t), BARK, small ? 0 : 1);
+    }
+  } else if (kind === BUSH) {
+    for (let i = 0; i < 7; i++) limb(new THREE.Vector3(0, -0.04, 0), i * 0.9 + r(-0.2, 0.2), r(0.25, 0.5), h * r(0.5, 0.85), 0.018, BARK, 2);
+  } else {
+    const birch = kind === BIRCH;
+    const bark = birch ? WHITE : BARK;
+    const fork = birch ? h * 0.8 : h * 0.4;
+    const line = trunkLine(rng(birch ? 991 : 547), fork, birch ? 0.35 : 0.2, 7);
+    b.tube(line, flare(line, birch ? 0.15 : 0.32, birch ? 0.035 : 0.19), 8, bark, 0.5);
+    const n = birch ? 13 : 8;
+    for (let i = 0; i < n; i++) {
+      const t = i / n;
+      const reach = birch ? r(1.6, 2.5) * (1 - 0.45 * t) : i < 2 ? r(0.6, 1.3) : r(2.6, 4.2);
+      const rise = birch ? r(1.2, 2.2) : i < 2 ? h * 0.5 : h * r(0.22, 0.44);
+      limb(along(line, birch ? h * (0.32 + 0.47 * t) : fork * (0.86 + 0.14 * t)), i * 2.4 + r(-0.3, 0.3), reach, rise, birch ? 0.04 : 0.125, bark, birch ? 1 : 4);
+    }
+  }
+  return b.build();
+}
+
 function fern() {
   const b = new Builder();
   const r = rng(1213);
@@ -559,7 +612,7 @@ export class BattleForest {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvChar = aChar;\nvLeaf = step(0.001, aSway);\n#ifdef USE_INSTANCING\nfloat gust = forestTime * 1.3 + instanceMatrix[3].x * 0.13 + instanceMatrix[3].z * 0.09;\ntransformed.x += (sin(gust + position.y * 0.4) + 0.4 * sin(gust * 2.7 + position.z)) * aSway * 0.55;\ntransformed.z += cos(gust * 0.8 + position.x * 0.5) * aSway * 0.45;\nif (instanceMatrix[1].y > 0.05) {\n  vec2 blown = gustPush(instanceMatrix[3].xz);\n  float lift = position.y * (0.02 + min(position.y, 9.0) * 0.011);\n  vec2 side = vec2(dot(blown, normalize(instanceMatrix[0].xz)), dot(blown, normalize(instanceMatrix[2].xz)));\n  transformed.xz += side * (lift + aSway * 3.0) / max(length(instanceMatrix[0].xyz), 0.2);\n  transformed += vec3(sin(gustTime * 31.0 + position.y * 7.0), cos(gustTime * 27.0 + position.x * 9.0), sin(gustTime * 29.0 + position.z * 8.0)) * aSway * min(length(blown), 1.5) * 0.7;\n}\n#endif');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vChar;\nvarying float vLeaf;')
-        .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\nif (vChar > 0.01) {\n  float bit = fract(sin(dot(floor(vMapUv * 260.0), vec2(12.9898, 78.233))) * 43758.5453);\n  if (vLeaf > 0.2 && bit < vChar * 1.05 - 0.12) discard;\n  float ember = smoothstep(0.93, 1.0, bit) * vChar * (1.0 - vChar) * 4.0;\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.01, 0.009), min(1.0, vChar * 1.4)) + vec3(1.0, 0.28, 0.05) * ember;\n}')
+        .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\nif (vChar > 0.01) {\n  float bit = fract(sin(dot(floor(vMapUv * 260.0), vec2(12.9898, 78.233))) * 43758.5453);\n  if (vLeaf > 0.2 && bit < vChar * 1.25 - 0.1) discard;\n  float ember = smoothstep(0.93, 1.0, bit) * vChar * (1.0 - vChar) * 4.0;\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.01, 0.009), min(1.0, vChar * 1.4)) + vec3(1.0, 0.28, 0.05) * ember;\n}')
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;');
     };
     this.trees = nav.trees.map((t) => ({ tree: t, kind: t.kind, matrix: new Float32Array(16), x: 0, z: 0, tilt: 0, down: false }));
@@ -585,6 +638,18 @@ export class BattleForest {
         return mesh;
       }),
     );
+    this.skeletons = this.shapes.map((_, kind) => {
+      if (kind === FERN || !counts[kind]) return null;
+      const mesh = new THREE.InstancedMesh(bare(kind), this.material, SKELETONS);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.geometry.setAttribute('aChar', new THREE.InstancedBufferAttribute(new Float32Array(SKELETONS).fill(1), 1));
+      mesh.frustumCulled = false;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.count = 0;
+      this.group.add(mesh);
+      return mesh;
+    });
     for (const e of this.trees) this.pose(e, 0);
     this.last = { x: 1e9, z: 0, fx: 0, fz: 0 };
   }
@@ -669,7 +734,8 @@ export class BattleForest {
     const fx = ahead.x / Math.max(flat, 1e-3);
     const fz = ahead.z / Math.max(flat, 1e-3);
     let moving = this.settle(time);
-    if (blaze.list.length && Math.abs(time - (this.charAt ?? -9)) > 0.25) {
+    if ((blaze.list.length || this.burning) && Math.abs(time - (this.charAt ?? -9)) > 0.25) {
+      this.burning = blaze.list.length > 0;
       this.charAt = time;
       moving = true;
     }
@@ -680,6 +746,7 @@ export class BattleForest {
     const edge = flat < 0.55 ? -2 : Math.cos(Math.min(3, half));
     const { near, middle, fern: fernReach } = this.reach;
     for (const levels of this.meshes) for (const m of levels) if (m) m.count = 0;
+    for (const m of this.skeletons) if (m) m.count = 0;
     for (const e of this.trees) {
       const dx = e.x - x;
       const dz = e.z - z;
@@ -692,6 +759,12 @@ export class BattleForest {
       if ((d > 58 || e.kind === FERN) && dx * fx + dz * fz < d * edge - (small ? 2 : 12)) continue;
       let level = d < near ? 0 : d < middle ? 1 : 2;
       if (e.kind === FERN) level = 0;
+      const bones = e.tree.charred >= 0.999 ? this.skeletons[e.kind] : null;
+      if (bones && bones.count < SKELETONS) {
+        bones.instanceMatrix.array.set(e.matrix, bones.count * 16);
+        bones.count += 1;
+        continue;
+      }
       const levels = this.meshes[e.kind];
       while (level < 2 && levels[level] && levels[level].count >= levels[level].instanceMatrix.count) level += 1;
       const mesh = levels[level];
@@ -704,7 +777,7 @@ export class BattleForest {
       }
       mesh.count += 1;
     }
-    for (const levels of this.meshes) {
+    for (const levels of [...this.meshes, this.skeletons]) {
       for (const m of levels) {
         if (!m) continue;
         m.visible = m.count > 0;
@@ -718,6 +791,10 @@ export class BattleForest {
 
   dispose() {
     for (const levels of this.meshes) for (const m of levels) m?.dispose();
+    for (const m of this.skeletons) {
+      m?.geometry.dispose();
+      m?.dispose();
+    }
     for (const levels of this.shapes) for (const g of levels) g?.dispose();
     this.material.dispose();
     this.atlas.dispose();

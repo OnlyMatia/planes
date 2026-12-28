@@ -23,6 +23,7 @@ import { digUniforms } from './infantryDig.js';
 import { drop } from './infantryDrop.js';
 import { updateDown } from './infantryDown.js';
 import { updateRockets, updateShells, updateStrike } from './infantryFight.js';
+import { updateTags } from './infantryTags.js';
 import { updateFires } from './infantryFire.js';
 import { GearScene } from './gearModel.js';
 import { updateGear } from './infantryGear.js';
@@ -36,7 +37,7 @@ import { battle, FIELD, WOODS } from './infantryMaps.js';
 import { buildNav } from './infantryNav.js';
 import { updateNature } from './infantryNature.js';
 import { NatureEffects, ThrowPath } from './infantryNatureFx.js';
-import { clearPress, deathView, held, kit, press, resetKit, shareWithGame, stepPlayer } from './infantryPlayer.js';
+import { clearPress, deathView, held, IDLE, kit, press, putAway, resetKit, shareWithGame, stepPlayer } from './infantryPlayer.js';
 import { createProps, pouchGeometry } from './infantryProps.js';
 import { beginRemote, endRemote, reportRemote, stepRemote } from './netBattle.js';
 import { net } from './netState.js';
@@ -53,13 +54,15 @@ import StrikeJet from './StrikeJet.jsx';
 import { createTank } from './tankModel.js';
 import { loadTerrain, TERRAIN, terrainHeight, terrainState } from './terrain.js';
 import { useKept } from './useKept.js';
-import { createGrenadeGeometry, createRocketGeometry, createViewModel } from './weaponModel.js';
+import { createRocketGeometry, createThrowGeometry, createViewModel } from './weaponModel.js';
+import { ScopeGlare } from './scopeGlare.js';
 
 const FOV = 72;
 const PUFFS = 3000;
 const SHELLS = 16;
 const DROPS = 24;
 const SINK_AT = 3;
+const DOUBLE_CLICK = 420;
 const NONE = {};
 const UP = new THREE.Vector3(0, 1, 0);
 const Z = new THREE.Vector3(0, 0, 1);
@@ -182,12 +185,8 @@ function useSoldierInput(live, keys) {
       if (!e.repeat && !game.paused) {
         if ((e.code === 'Tab' || e.code === 'KeyI') && field.me.alive && !field.me.air && !field.me.down && !field.me.seat && !field.over) openBag();
         if (e.code === 'KeyR') press.reload = true;
-        if (e.code === 'KeyG') {
-          press.grenade = true;
-          input.lob = true;
-        }
+        if (e.code === 'KeyG') press.grenade = true;
         if (e.code === 'KeyE') press.strike = true;
-        if (e.code === 'KeyT') press.next = true;
         if (e.code === 'KeyQ') press.rocket = true;
         if (e.code === 'Space') press.jump = true;
         if (e.code === 'KeyF') press.use = true;
@@ -198,9 +197,9 @@ function useSoldierInput(live, keys) {
       keys.current[e.code] = true;
     };
     const up = (e) => {
-      if (e.code === 'KeyG') input.lob = false;
       keys.current[e.code] = false;
     };
+    let middle = -1e4;
     const pressed = (e) => {
       if (game.paused) return;
       initAudio();
@@ -215,6 +214,14 @@ function useSoldierInput(live, keys) {
         press.fire = true;
       }
       if (e.button === 2) input.zoom = true;
+      if (e.button === 1) {
+        e.preventDefault();
+        const now = e.timeStamp;
+        if (now - middle < DOUBLE_CLICK) {
+          press.tag = true;
+          middle = -1e4;
+        } else middle = now;
+      }
     };
     const release = (e) => {
       if (bag.open) pointerUp(e);
@@ -237,7 +244,7 @@ function useSoldierInput(live, keys) {
     const blur = () => {
       input.firing = false;
       input.zoom = false;
-      input.lob = false;
+      if (kit.throwing > 0) putAway();
       keys.current = {};
       clearPress();
     };
@@ -274,7 +281,7 @@ function buildWorld(scene) {
     return mesh;
   };
   const plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 });
-  const shells = many(createGrenadeGeometry(), SHELLS, plain);
+  const shells = ['grenade', 'smoke', 'flash'].map((kind) => many(createThrowGeometry(kind), SHELLS, plain));
   const rockets = many(createRocketGeometry(), 8, plain);
   const drops = many(pouchGeometry(), DROPS);
   const aid = many(medGeometry(), DROPS + MEDS);
@@ -284,15 +291,16 @@ function buildWorld(scene) {
   const path = new ThrowPath();
   const drops3d = new DropScene(material);
   const gear = new GearScene(material);
+  const glare = new ScopeGlare();
   const tank = createTank();
   tank.group.rotation.order = 'YXZ';
   const skin = (name) => new MeshRay(tank.group.getObjectByName(name).geometry);
   const tankSkin = { hull: skin('tank-hull-body'), turret: skin('tank-turret-body') };
   const root = new THREE.Group();
-  root.add(crowd.mesh, view.root, tracers.mesh, shells, rockets, drops, aid, flags.group, props.group, effects.group, nature.group, path.group, tank.group, drops3d.group, gear.group);
-  const poses = Array.from({ length: MAX_SOLDIERS + BODIES }, () => ({ position: new THREE.Vector3(), yaw: 0, pitch: 0, moveX: 0, moveZ: 0, stride: 0, crouch: 0, aim: 0, recoil: 0, reload: 0, throwing: 0, hurt: 0, fall: 0, fallSide: 1, team: 0, seed: 0, hero: 0, time: 0 }));
+  root.add(crowd.mesh, view.root, tracers.mesh, ...shells, rockets, drops, aid, flags.group, props.group, effects.group, nature.group, path.group, tank.group, drops3d.group, gear.group, glare.group);
+  const poses = Array.from({ length: MAX_SOLDIERS + BODIES }, () => ({ position: new THREE.Vector3(), yaw: 0, pitch: 0, moveX: 0, moveZ: 0, stride: 0, crouch: 0, aim: 0, recoil: 0, reload: 0, throwing: 0, hurt: 0, fall: 0, crawl: 0, fallSide: 1, team: 0, seed: 0, hero: 0, time: 0 }));
   return {
-    root, props, crowd, view, tracers, pool, effects, nature, path, landing: drops3d, gear, tank, tankSkin, shells, rockets, drops, aid, flags, flash, poses,
+    root, props, crowd, view, tracers, pool, effects, nature, path, landing: drops3d, gear, glare, tank, tankSkin, shells, rockets, drops, aid, flags, flash, poses,
     dispose() {
       props.dispose();
       crowd.dispose();
@@ -304,9 +312,10 @@ function buildWorld(scene) {
       path.dispose();
       drops3d.dispose();
       gear.dispose();
+      glare.dispose();
       tank.dispose();
       flags.dispose();
-      for (const m of [shells, rockets, drops, aid]) {
+      for (const m of [...shells, rockets, drops, aid]) {
         m.geometry.dispose();
         m.dispose();
       }
@@ -344,6 +353,7 @@ function poseCrowd(world) {
     p.throwing = s.throwing;
     p.hurt = s.hurt;
     p.fall = s.alive && !s.down ? Math.max(0, s.fall) : s.fall;
+    p.crawl = s.alive && s.down ? 1 : 0;
     p.fallSide = s.fallSide;
     p.team = s.team;
     p.seed = s.seed;
@@ -357,7 +367,7 @@ function poseCrowd(world) {
     const p = poses[id];
     shown[b.slot] = 1;
     place(b.u, b.y - sunk(b), b.v, p.position);
-    Object.assign(p, { yaw: worldYaw(b.yaw), pitch: 0, moveX: 0, moveZ: 0, stride: 0, crouch: 0, aim: 0, recoil: 0, reload: 0, throwing: 0, hurt: 0, fall: Math.min(1, (t - b.at) / 0.8), fallSide: b.side, team: b.team, seed: b.seed, hero: b.hero, time: b.at });
+    Object.assign(p, { yaw: worldYaw(b.yaw), crawl: 0, pitch: 0, moveX: 0, moveZ: 0, stride: 0, crouch: 0, aim: 0, recoil: 0, reload: 0, throwing: 0, hurt: 0, fall: Math.min(1, (t - b.at) / 0.8), fallSide: b.side, team: b.team, seed: b.seed, hero: b.hero, time: b.at });
     crowd.set(id, p);
   }
   for (let i = 0; i < BODIES; i++) if (!shown[i]) crowd.hide(MAX_SOLDIERS + i);
@@ -389,16 +399,16 @@ const state = { left: 0, right: 0, recoil: 0, damage: 0, dead: false };
 function poseThings(world) {
   const { shells, rockets, drops, aid } = world;
   const t = field.time;
-  let n = 0;
+  for (const m of shells) m.count = 0;
   for (const g of field.shells) {
-    if (n >= SHELLS) break;
+    const m = shells[g.kind === 'smoke' ? 1 : g.kind === 'flash' ? 2 : 0];
+    if (m.count >= SHELLS) continue;
     place(g.u, g.y, g.v, spot);
     euler.set(g.spin * 2.3, g.spin, 0);
-    shells.setMatrixAt(n++, matrix.compose(spot, turn.setFromEuler(euler), one));
+    m.setMatrixAt(m.count++, matrix.compose(spot, turn.setFromEuler(euler), one));
   }
-  shells.count = n;
-  shells.instanceMatrix.needsUpdate = true;
-  n = 0;
+  for (const m of shells) m.instanceMatrix.needsUpdate = true;
+  let n = 0;
   for (const r of field.rockets) {
     if (n >= 8) break;
     place(r.u, r.y, r.v, spot);
@@ -515,6 +525,7 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
       updateShells(dt);
       updateRockets(dt);
       updateGear();
+      updateTags();
       updateFires();
       updateBodies();
       updateNature();
@@ -530,6 +541,7 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
       updateStrike(STRIKE_COOLDOWN);
       updateDown(dt);
       updateGear();
+      updateTags();
       updateFires();
       updateBodies();
       updateNature();
@@ -608,7 +620,8 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
     hand.reload = kit.reload;
     hand.cycle = kit.cycle;
     hand.empty = (held()?.mag || 0) === 0;
-    hand.throwing = kit.toss === 'mine' ? 0 : kit.throwing;
+    hand.toss = kit.throwing > 0 ? kit.toss : kit.pick;
+    hand.throwing = kit.throwing > 0 ? kit.throwing : kit.lob && kit.healing === 0 ? IDLE * kit.ready : 0;
     hand.crouch = me.crouch;
     hand.land = kit.land;
     hand.time = t;
@@ -617,7 +630,7 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
     hand.light = 1 - 0.88 * env.night;
     view.root.position.copy(cam.position);
     view.root.quaternion.copy(cam.quaternion);
-    if (kit.toss === 'mine' && kit.throwing > 0) view.root.translateY(-0.62 * Math.sin(Math.min(1, kit.throwing * 1.6) * Math.PI * 0.5) * (kit.throwing > 0.62 ? (1 - kit.throwing) / 0.38 : 1));
+    if (kit.toss === 'mine' && kit.throwing > IDLE) view.root.translateY(-0.62 * Math.min(1, (kit.throwing - IDLE) / 0.08) * (kit.throwing > 0.62 ? (1 - kit.throwing) / 0.38 : 1));
     view.root.visible = me.alive && !me.down && !me.air && !riding && !scoped && !field.over;
     view.update(dt, hand);
     view.root.updateMatrixWorld(true);
@@ -629,6 +642,7 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
     world.path.update(kit.arc, cam.position);
     world.landing.update(dt);
     world.gear.update(dt, pool);
+    world.glare.update(dt, cam);
     world.props.update(dt, cam.position, field.fx.wrecks, field.fx.cuts);
     world.nature.update(dt, pool, forest);
     grass.update(me.u, me.v, cam.position, t);
@@ -646,11 +660,11 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
         flash.position.copy(muzzle);
         if (kit.gun === 'launcher') flash.intensity = 3;
         if (kit.aim < 0.4) effects.flash(f.x, f.y, f.z, 0.085 * (f.size || 1));
-        if (kit.gun !== 'launcher') effects.casing(cam, gun.scope || gun.pellets ? 1.7 : 1, me.y);
-        if (kit.aim < 0.4) barrelSmoke(pool, f, player.forward);
+        if (kit.gun !== 'launcher') effects.casing(cam, (gun.scope && !gun.auto) || gun.pellets ? 1.7 : 1, me.y);
+        if (kit.aim < 0.4 && !f.quiet) barrelSmoke(pool, f, player.forward);
         continue;
       } else effects.flash(f.x, f.y, f.z, (0.75 - 0.35 * env.night) * (f.size || 1));
-      emitFlash(pool, f);
+      if (!f.quiet) emitFlash(pool, f);
     }
     for (const s of fx.streams) {
       const own = s.s === me;

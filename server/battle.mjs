@@ -15,15 +15,17 @@ import { checkpoint, RING, settle } from '../app/components/infantryDrop.js';
 import { sprayFire, updateFires } from '../app/components/infantryFire.js';
 import { harm, launchRocket, throwShell, updateRockets, updateShells, updateStrike } from '../app/components/infantryFight.js';
 import { mines, placeMine, popMine, updateGear } from '../app/components/infantryGear.js';
-import { GUN_IDS, GUNS, STRIKE_COOLDOWN, THROWS } from '../app/components/infantryGuns.js';
+import { GUN_IDS, GUNS, powerAt, STRIKE_COOLDOWN, THROWS } from '../app/components/infantryGuns.js';
 import { cleanItem, emptied, keyOf } from '../app/components/infantryLoot.js';
 import { battle, FIELD, rollOnline, setBattle } from '../app/components/infantryMaps.js';
 import { HEAL_HP } from '../app/components/infantryMeds.js';
+import { KEEP, MOST_WALLS, punch, wooden } from '../app/components/infantryHoles.js';
 import { buildNav, groundAt, nav } from '../app/components/infantryNav.js';
 import { chipProp, hurtProp, updateNature, woundTree } from '../app/components/infantryNature.js';
 import { createProps } from '../app/components/infantryProps.js';
 import { SITE } from '../app/components/infantrySite.js';
 import { leavePost } from '../app/components/infantryPosts.js';
+import { clearTag, setTag, updateTags } from '../app/components/infantryTags.js';
 import { parkTank, TANK } from '../app/components/infantryTank.js';
 import { cm, mm, net } from '../app/components/netState.js';
 import { cleanName, packSnapshot } from '../app/components/netWire.js';
@@ -35,8 +37,8 @@ const SNAP = 0.05;
 const NEXT_AFTER = 5;
 const IDLE_AFTER = 90;
 const PLAYERS = 24;
-const LASTING = new Set(['break', 'burn', 'cells', 'fell', 'squash', 'dig', 'chest', 'fire', 'smoke', 'mine', 'unmine']);
-const TANK_GUN = { gap: 0.082, damage: 24, head: 1.9, fall: 70 };
+const LASTING = new Set(['break', 'burn', 'cells', 'fell', 'squash', 'dig', 'chest', 'fire', 'smoke', 'mine', 'unmine', 'tag', 'untag']);
+const TANK_GUN = { gap: 0.082, damage: 24, head: 1.9, near: 80, far: 260, least: 0.6 };
 
 const people = new Map();
 let world = null;
@@ -136,6 +138,7 @@ function takeOver(s) {
 }
 
 function giveBack(s) {
+  clearTag(s.id);
   s.spare = false;
   if (s.air || s.drop) {
     s.air = 0;
@@ -228,7 +231,7 @@ const pick = (list, i) => (Number.isInteger(i) && i >= 0 && i < list.length ? li
 const reach = (s, u, v, far) => Math.hypot(s.u - u, s.v - v) <= far;
 
 function shot(p, s, m) {
-  const [name, hu, hy, hv, target, head, strong, solid, tree, prop, nu, ny, nv, du, dv] = m;
+  const [name, hu, hy, hv, target, head, strong, solid, tree, prop, nu, ny, nv, du, dv, walls = 0, wide = 0.04] = m;
   const mounted = s.seat?.id === 'mg';
   const gun = name === 'tank' ? (mounted ? TANK_GUN : null) : s.seat ? null : GUNS[name];
   if (!gun || gun.melee || gun.rocket) return;
@@ -240,7 +243,7 @@ function shot(p, s, m) {
   const normal = [unit(nu), unit(ny), unit(nv)];
   const d = Math.hypot(at.u - s.u, at.v - s.v);
   if (d > 640) return;
-  const damage = gun.damage * (d < gun.fall ? 1 : Math.max(0.6, 1 - (d - gun.fall) / 320)) * (strong ? 1.6 : 1);
+  const damage = gun.damage * powerAt(gun, d) * (strong ? 1.6 : 1) * KEEP ** Math.round(num(walls, 0, MOST_WALLS));
   if (!gun.quiet) s.loud = t;
   s.recoil = 1;
   const o = pick(field.soldiers, target);
@@ -253,7 +256,10 @@ function shot(p, s, m) {
   } else if (solid) {
     kind = wood ? 'wood' : thing ? 'stone' : 'dirt';
     if (wood && Math.hypot(wood.u - at.u, wood.v - at.v) < 25) woundTree(wood, gun.damage * (gun.chip || 1), at.u, at.y, at.v, way[0], way[1], true, normal[0], normal[2]);
-    else if (thing && Math.hypot(thing.u - at.u, thing.v - at.v) < 30) chipProp(thing, damage * (gun.chip || 1), s, way[0], way[1], at);
+    else if (thing && Math.hypot(thing.u - at.u, thing.v - at.v) < 30) {
+      if (wooden(thing)) punch(s, thing, at.u, at.y, at.v, way[0], 0, way[1], 0, num(wide, 0.02, 0.08), false);
+      chipProp(thing, damage * (gun.chip || 1), s, way[0], way[1], at);
+    }
   }
   net.out.push(['shot', s.id, cm(at.u), cm(at.y), cm(at.v), kind, ...normal.map(mm), wood && solid ? wood.id : -1, 1, name === 'sniper' || name === 'heavy' ? 2 : 1, mounted ? 1 : 0, GUN_IDS.indexOf(mounted ? 'lmg' : name)]);
 }
@@ -288,6 +294,21 @@ const ACTS = {
     s.pitch = num(m[1], -1.5, 1.5);
   },
   shot,
+  pierce(p, s, [id, name, au, ay, av, bu, by, bv, wide, walls]) {
+    const prop = pick(nav.props, id);
+    const gun = name === 'tank' ? (s.seat?.id === 'mg' ? TANK_GUN : null) : s.seat ? null : GUNS[name];
+    if (!prop || !gun || gun.melee || gun.rocket || !wooden(prop)) return;
+    const a = { u: num(au), y: num(ay), v: num(av) };
+    const b = { u: num(bu), y: num(by), v: num(bv) };
+    const thick = Math.hypot(b.u - a.u, b.y - a.y, b.v - a.v);
+    if (thick < 0.004 || thick > 0.7 || Math.hypot(prop.u - a.u, prop.v - a.v) > 30) return;
+    const t = field.time;
+    if ((p.nextHole || 0) > t + 0.3) return;
+    p.nextHole = Math.max(p.nextHole || 0, t - 0.1) + (gun.gap * 0.92) / ((gun.pellets || 1) * MOST_WALLS);
+    const [du, dy, dv] = [(b.u - a.u) / thick, (b.y - a.y) / thick, (b.v - a.v) / thick];
+    punch(s, prop, a.u, a.y, a.v, du, dy, dv, thick, num(wide, 0.02, 0.08), true);
+    chipProp(prop, gun.damage * powerAt(gun, Math.hypot(a.u - s.u, a.v - s.v)) * KEEP ** Math.round(num(walls, 0, MOST_WALLS)) * (gun.chip || 1), s, du, dv, a);
+  },
   stab(p, s, [id, head]) {
     const o = pick(field.soldiers, id);
     if (o && o !== s && reach(s, o.u, o.v, 4.5) && ready(p, 'stab', 0.5)) harm(o, GUNS.pick.damage * (head ? 1.3 : 1), s, !!head);
@@ -331,6 +352,13 @@ const ACTS = {
     s.v = num(m[1], FIELD.v0, FIELD.v1);
     s.y = num(m[2], -500, 9000);
     settle(s, Math.hypot(s.u - s.drop.tu, s.v - s.drop.tv) <= RING + 0.3);
+  },
+  tag(p, s, m) {
+    const [u, y, v] = [num(m[0], FIELD.u0, FIELD.u1), num(m[1]), num(m[2], FIELD.v0, FIELD.v1)];
+    if (reach(s, u, v, 340) && ready(p, 'tag', 0.4)) setTag(s, u, y, v);
+  },
+  untag(p, s) {
+    clearTag(s.id);
   },
   selfup(p, s) {
     if (s.down && s.spare) {
@@ -478,6 +506,7 @@ function step(dt) {
   strikes();
   updateNature();
   updateGear();
+  updateTags();
   updateFires();
   updateDown(dt);
   updateBodies();

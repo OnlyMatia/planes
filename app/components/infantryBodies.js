@@ -33,7 +33,7 @@ export function addBody(id, s, u, v, y, yaw, side, items) {
   const taken = new Set(bodies.list.map((b) => b.slot));
   let slot = 0;
   while (taken.has(slot)) slot += 1;
-  const body = { id, type: 'body', slot, u, v, y, yaw, side, team: s.team, seed: s.seed, hero: s.human || s === field.me ? heroOf(s) : 0, crouch: s.crouch, name: s.human || (s.team === field.me.team ? 'Friendly' : 'Enemy'), items, at: field.time, until: field.time + LAST, looted: false };
+  const body = { id, type: 'body', slot, u, v, y, yaw, side, team: s.team, seed: s.seed, hero: s.human || s === field.me ? heroOf(s) : 0, crouch: s.crouch, name: s.human || (s.team === field.me.team ? 'Friendly' : 'Enemy'), items, at: field.time - (s.low ? 1 : 0), until: field.time + LAST, looted: false };
   emptied(body);
   bodies.list.push(body);
   s.laid = true;

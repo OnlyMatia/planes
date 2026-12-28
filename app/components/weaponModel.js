@@ -421,6 +421,41 @@ export function createGrenadeGeometry() {
   return solid(k);
 }
 
+function canGeometry(body, band, holes) {
+  const k = new Kit();
+  const skin = paint(body, 0.5, 0.2, 0, 0, 0.4);
+  const stripe = paint(band, 0.55);
+  const up = [0, 0, 0, -H, 0, 0];
+  k.add(lathe([[-0.052, 0], [-0.052, 0.02], [-0.049, 0.0235], [0.028, 0.0235], [0.031, 0.021], [0.031, 0]], 18), up, skin);
+  k.add(lathe([[-0.03, 0.0234], [-0.03, 0.0243], [-0.016, 0.0243], [-0.016, 0.0234]], 18), up, stripe);
+  if (holes) for (let i = 0; i < 6; i++) for (const y of [-0.006, 0.012]) {
+    const a = (i / 6) * PI * 2 + (y > 0 ? 0.5 : 0);
+    k.add(lathe([[0, 0.0046], [0.0012, 0.0046], [0.0012, 0]], 8), [Math.cos(a) * 0.0232, y, Math.sin(a) * 0.0232, 0, H - a, 0], black);
+  }
+  k.add(lathe([[0.03, 0.013], [0.04, 0.0115], [0.046, 0.009], [0.048, 0]], 10), up, screw);
+  k.add(tube([[0, 0.048, -0.004], [0, 0.049, 0.012], [0, 0.036, 0.027], [0, 0, 0.0285], [0, -0.02, 0.0285]], 0.0022, 4, { up: [1, 0, 0], flat: 2.6, turn: 0.5 }), null, bright);
+  k.add(tube(Array.from({ length: 9 }, (_, i) => { const a = i / 8 * PI * 2; return [0, Math.cos(a) * 0.01, Math.sin(a) * 0.01]; }), 0.0013, 4), [-0.017, 0.04, 0], bright);
+  k.bake(null, 0.005, 4, 0.5);
+  return solid(k);
+}
+
+function chargeGeometry() {
+  const k = new Kit();
+  const skin = paint('#5f6d42', 0.6, 0, 0, 0, 0.4);
+  k.add(box(0.13, 0.082, 0.022, 0.006), [0, 0, 0.004], skin);
+  k.add(box(0.115, 0.066, 0.006, 0.003), [0, 0, 0.017], paint('#4a5533', 0.65));
+  k.add(box(0.03, 0.014, 0.016, 0.003), [0, 0.046, 0.002], black);
+  for (const s of [-1, 1]) k.add(box(0.006, 0.03, 0.006, 0.001), [s * 0.045, -0.052, 0.004, 0, 0, s * 0.35], screw);
+  k.bake(null, 0.005, 4, 0.5);
+  return solid(k);
+}
+
+export function createThrowGeometry(kind) {
+  if (kind === 'smoke') return canGeometry('#7f898c', '#f1f3f2', false);
+  if (kind === 'flash') return canGeometry('#4b565c', '#f2dd8a', true);
+  return kind === 'mine' ? chargeGeometry() : createGrenadeGeometry();
+}
+
 export function createRocketGeometry() {
   const k = new Kit();
   rocketParts(k);
@@ -586,11 +621,11 @@ export function createViewModel({ team = 0 } = {}) {
   triangles.arms = Object.values(arms).reduce((n, m) => n + m.geometry.index.count / 3, 0);
   const fists = { HL: raw(buildHand(false, true), 0.0045, 0.75), HR: raw(buildHand(true, true), 0.0045, 0.75) };
   for (const m of Object.values(fists)) { m.visible = false; root.add(m); }
-  const nadeKit = new Kit();
-  { const g = createGrenadeGeometry(); const c = g.getAttribute('color'), n = c.count; const tone = new Uint16Array(n * 4), surf = new Uint8Array(n * 4);
+  const nades = {};
+  for (const kind of ['grenade', 'smoke', 'flash', 'mine']) { const g = createThrowGeometry(kind); const c = g.getAttribute('color'), n = c.count; const tone = new Uint16Array(n * 4), surf = new Uint8Array(n * 4);
     for (let i = 0; i < n; i++) { tone[i * 4] = c.getX(i) * 65535; tone[i * 4 + 1] = c.getY(i) * 65535; tone[i * 4 + 2] = c.getZ(i) * 65535; tone[i * 4 + 3] = 0.5 * 65535; surf[i * 4 + 2] = 120; surf[i * 4 + 3] = 40; }
-    g.setAttribute('aTone', new THREE.BufferAttribute(tone, 4, true)); g.setAttribute('aOcc', new THREE.BufferAttribute(new Uint8Array(n).fill(255), 1, true)); g.setAttribute('aSurf', new THREE.BufferAttribute(surf, 4, true)); nadeKit.g = g; disposables.push(g); }
-  const nade = dress(new THREE.Mesh(nadeKit.g, material));
+    g.setAttribute('aTone', new THREE.BufferAttribute(tone, 4, true)); g.setAttribute('aOcc', new THREE.BufferAttribute(new Uint8Array(n).fill(255), 1, true)); g.setAttribute('aSurf', new THREE.BufferAttribute(surf, 4, true)); nades[kind] = g; disposables.push(g); }
+  const nade = dress(new THREE.Mesh(nades.grenade, material));
   nade.matrixAutoUpdate = false; nade.visible = false;
   root.add(nade);
 
@@ -767,7 +802,7 @@ export function createViewModel({ team = 0 } = {}) {
       free(MT, -0.22, -0.5, -0.2, 0.2, 0.2, -1, 0.3, 1, 0.2);
       mixMatrix(M1, MT, smooth(0.62, 0.8, thr));
       mixMatrix(ML, M1, smooth(0, 0.16, thr) * (1 - smooth(0.82, 1, thr)));
-      if (thr > 0.15 && thr < 0.57) { nade.visible = true; nade.matrix.multiplyMatrices(ML, nadeAt); }
+      if (thr > 0.15 && thr < 0.57) { nade.visible = true; if (nades[s.toss] && nade.geometry !== nades[s.toss]) nade.geometry = nades[s.toss]; nade.matrix.multiplyMatrices(ML, nadeAt); }
     }
     MR.multiplyMatrices(rig.matrix, g.tool ? g.right : rightGrip);
     if (g.manual && cycle > 0) {

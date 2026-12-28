@@ -1,6 +1,7 @@
 import { field, rand } from './infantry.js';
 import { blastCells, carvable, hurtCell, shareLeft } from './infantryCarve.js';
 import { harm } from './infantryFight.js';
+import { resetHoles } from './infantryHoles.js';
 import { PROPS } from './infantryLayout.js';
 import { addExtra, groundAt, layTrunk, nav, reopen, treesNear } from './infantryNav.js';
 import { follows, mm, tell } from './netState.js';
@@ -25,7 +26,7 @@ const LASTS = {
   tunnel: 5200, hangar: 9000,
   barn: 4200, ruin: 4600, shop: 5600, house: 5600, halfruin: 6000, dugout: 6500, pillbox: 7500, tallhouse: 7200, warehouse: 8000, tower: 8500, flats: 10500,
 };
-const RESIST = { wood: 1, cloth: 1, dirt: 0.6, metal: 0.3, stone: 0.38 };
+const RESIST = { wood: 1.35, cloth: 1.2, dirt: 0.6, metal: 0.1, stone: 0.34 };
 export const BLOWN = { wood: 1.25, cloth: 1.4, dirt: 0.95, stone: 1, metal: 0.8, glass: 1 };
 const TOPPLES = new Set(['watchtower', 'antenna', 'lamp', 'tower']);
 const SINKS = new Set(['hangar', 'tunnel', 'house', 'tallhouse', 'flats', 'shop', 'warehouse', 'ruin', 'halfruin', 'barn', 'dugout', 'pillbox', 'cabin']);
@@ -51,6 +52,7 @@ export function resetNature() {
   nature.collapsing.length = 0;
   nature.fires.length = 0;
   nature.holes.length = 0;
+  resetHoles();
   nature.marked += 1;
 }
 

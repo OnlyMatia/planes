@@ -56,6 +56,25 @@ function Count({ id, text }) {
 
 const itemAt = (cell) => (cell ? { chest: bag.chest?.items, slots: kit.slots, bag: kit.bag }[cell.where]?.[cell.i] : null);
 
+const RANGES = ['Close', 'Middle', 'Far'];
+
+function Reach({ suits }) {
+  return (
+    <div className="mt-1 flex gap-5 text-sm">
+      {RANGES.map((name, i) => (
+        <span key={name} className="flex items-center gap-1.5">
+          {name}
+          <span className="flex gap-0.5">
+            {[0, 1, 2].map((k) => (
+              <span key={k} className="h-2 w-4" style={{ background: k < suits[i] ? 'rgb(143,232,166)' : 'rgba(255,255,255,0.2)' }} />
+            ))}
+          </span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function Panel() {
   const root = useRef(null);
   const pointer = useRef(null);
@@ -104,9 +123,10 @@ function Panel() {
           </div>
         )}
       </div>
-      <div className="mt-3 flex min-h-14 w-[38rem] flex-col items-center justify-center px-4 py-1.5 text-center" style={{ background: PANEL }}>
+      <div className="mt-3 flex min-h-[5.5rem] w-[38rem] flex-col items-center justify-center px-4 py-1.5 text-center" style={{ background: PANEL }}>
         <b className="text-base" style={{ color: seen ? TIERS[tierOf(seen)].tone : undefined }}>{seen ? nameOfItem(seen) : info ? '' : chest ? 'Click a thing to take it, or drag it where you want it' : 'Drag your guns to swap them'}</b>
         {info && <span className={seen ? 'text-sm' : 'text-base font-semibold'}>{info}</span>}
+        {isGun(seen) && GUNS[seen.id].suits && <Reach suits={GUNS[seen.id].suits} />}
       </div>
       <div ref={ghost} className="pointer-events-none absolute top-0 left-0 h-[4.6rem] w-[5.4rem] opacity-0 drop-shadow-lg" />
       <div ref={pointer} className="pointer-events-none absolute top-0 left-0">

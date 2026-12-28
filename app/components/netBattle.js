@@ -5,12 +5,14 @@ import { muzzleOf } from './infantryAi.js';
 import { addBody } from './infantryBodies.js';
 import { removeCells } from './infantryCarve.js';
 import { digStroke } from './infantryDig.js';
-import { BLEED, release } from './infantryDown.js';
+import { BLEED, DRAG, release } from './infantryDown.js';
 import { board, drop } from './infantryDrop.js';
 import { addFire, updateFires } from './infantryFire.js';
 import { addMine, addSmoke, dropMine, flashBang, updateGear } from './infantryGear.js';
 import { GUN_IDS, GUNS, STRIKE_COOLDOWN, THROWS } from './infantryGuns.js';
 import { blast, whiz } from './infantryFight.js';
+import { addHole } from './infantryHoles.js';
+import { addTag, dropTag } from './infantryTags.js';
 import { battle, otherSide } from './infantryMaps.js';
 import { nav } from './infantryNav.js';
 import { breakProp, burnProp, debris, fell, markTree, squash, updateNature, wear } from './infantryNature.js';
@@ -111,6 +113,10 @@ const HISTORY = {
     addMine(id, who, field.soldiers[who].team, u, y, v, yaw, at, until);
   },
   unmine: ([id]) => dropMine(id),
+  tag([who, u, y, v, until, men]) {
+    if (until > field.time) addTag(who, u, y, v, until, men);
+  },
+  untag: ([who]) => dropTag(who),
   smoke([id, u, y, v, at, until]) {
     addSmoke(id, u, y, v, at, until);
   },
@@ -132,7 +138,7 @@ function shotBy([id, u, y, v, kind, nu, ny, nv, tree, shown, size, mounted, arm]
   } else if (!muzzleOf.find || muzzleOf.find(s, muzzle) === false) place(s.u + Math.sin(s.yaw) * 0.75, s.y + 1.4, s.v + Math.cos(s.yaw) * 0.75, muzzle);
   place(u, y, v, spot);
   if (shown && !quiet) field.fx.tracers.push({ x: muzzle.x, y: muzzle.y, z: muzzle.z, to: spot.clone(), team: s.team, size });
-  if (!quiet) field.fx.flashes.push({ x: muzzle.x, y: muzzle.y, z: muzzle.z, own: false, size: mounted ? 0.8 : 1 });
+  if (!quiet || Math.hypot(s.u - field.me.u, s.v - field.me.v) < 22) field.fx.flashes.push({ x: muzzle.x, y: muzzle.y, z: muzzle.z, own: false, quiet, size: quiet ? 0.13 : mounted ? 0.8 : 1 });
   playShot(gun, muzzle, id);
   const l = Math.hypot(u - s.u, y - s.y - 1.4, v - s.v) || 1;
   if (!quiet) whiz(s, s.u, s.y + 1.4, s.v, (u - s.u) / l, (y - s.y - 1.4) / l, (v - s.v) / l, l);
@@ -146,12 +152,15 @@ function shotBy([id, u, y, v, kind, nu, ny, nv, tree, shown, size, mounted, arm]
 
 const EVENTS = {
   shot: shotBy,
+  hole([id, prop, au, ay, av, bu, by, bv, size, through]) {
+    if (id !== remote.id) addHole(nav.props[prop], { u: au, y: ay, v: av }, { u: bu, y: by, v: bv }, size, !!through);
+  },
   body([id, who, u, v, y, yaw, side, items]) {
     addBody(id, field.soldiers[who], u, v, y, yaw, side, items);
   },
-  knock([id, by, side]) {
+  knock([id, by, side, knocks]) {
     const s = field.soldiers[id];
-    Object.assign(s, { down: field.time + BLEED, lift: 0, fallSide: side, carry: null });
+    Object.assign(s, { down: field.time + BLEED, lift: 0, fallSide: side, carry: null, knocks });
     const killer = by >= 0 ? field.soldiers[by] : null;
     if (killer === field.me && s !== killer) field.mark = { at: field.time, head: false, down: true, friend: s.team === killer.team };
     if (s.human && killer && s !== killer && (s === field.me || killer === field.me)) game.awards.push({ text: `${killer.human || 'A soldier'} knocked ${s === field.me ? 'you' : s.human} down`, coins: 0, at: game.time });
@@ -185,6 +194,7 @@ const EVENTS = {
   down([id, by, head, side, how]) {
     const s = field.soldiers[id];
     release(s);
+    s.low = s.fall > 0.7;
     s.alive = false;
     s.gone = s.lives;
     s.hp = 0;
@@ -382,6 +392,10 @@ function follow(dt) {
     const run = Math.hypot(s.u - bu, s.v - bv);
     if (far || run > 2 || dt <= 0) continue;
     const speed = Math.hypot(s.vu, s.vv);
+    if (s.down) {
+      s.stride += run * DRAG;
+      continue;
+    }
     const before = Math.floor(s.stride / Math.PI);
     s.stride += (run / strideLength(speed)) * TAU;
     const { me } = field;

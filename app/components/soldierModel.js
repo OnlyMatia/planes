@@ -382,7 +382,8 @@ function footTarget(sgn, p, amp, duty, run, w, dirX, dirZ, fwd, yaw, cy, sy, out
 const foot = new Float64Array(5);
 
 function solve(s, seed) {
-  const mx = s.moveX || 0, mz = s.moveZ || 0, crouch = clamp(s.crouch || 0, 0, 1), aimIn = clamp(s.aim || 0, 0, 1), fall = clamp(s.fall || 0, 0, 1), side2 = (s.fallSide || 1) < 0 ? -1 : 1;
+  const mx = s.moveX || 0, mz = s.moveZ || 0, crouch = clamp(s.crouch || 0, 0, 1), aimIn = clamp(s.aim || 0, 0, 1), fall = clamp(s.fall || 0, 0, 1), prone = clamp(s.crawl || 0, 0, 1), side2 = ((s.fallSide || 1) < 0 ? -1 : 1) * (1 - prone);
+  const drag = (s.stride || 0), pull = Math.sin(drag);
   const time = (s.time || 0) + seed * 40, reload = clamp(s.reload || 0, 0, 1), throwing = clamp(s.throwing || 0, 0, 1), recoil = clamp(s.recoil || 0, 0, 1), hurt = clamp(s.hurt || 0, 0, 1), pitch = clamp(s.pitch || 0, -1.2, 1.2);
   const speed = Math.sqrt(mx * mx + mz * mz);
   const down = smooth(0, 0.3, fall), live = 1 - down;
@@ -410,20 +411,20 @@ function solve(s, seed) {
   let chestYaw = blade + lead * 0.25 + w * mix(0.07, 0.16, run) * Math.cos(2 * PI * p0) * dirZ * (1 - aim * 0.7);
   if (throwing > 0) chestYaw += tw * (mix(0, 0.62, smooth(0.15, 0.42, throwing)) - 1.05 * smooth(0.45, 0.62, throwing));
   const a = smooth(0, 0.42, fall), b = smooth(0.26, 0.84, fall), settle = fall > 0.84 ? Math.sin((fall - 0.84) / 0.16 * PI) * 0.02 : 0;
-  py = mix(mix(py, 0.545, a), 0.165, b) + settle;
+  py = mix(mix(py, 0.545, a), 0.165 + 0.02 * prone + 0.012 * prone * Math.abs(pull), b) + settle;
   pz = mix(mix(pz, 0.04, a), 0.02, b); px = mix(px, side2 * 0.03, b);
   const hipLean = mix(mix(lean * 0.45, 0.12, down), 1.5, b);
   const roll = Math.cos(beat) * 0.045 * w * (1 - run * 0.4);
-  orient(0, hipYaw * live + side2 * 0.3 * b, -hipLean, roll, -side2 * 0.22 * b);
+  orient(0, hipYaw * live + side2 * 0.3 * b, -hipLean, roll, -side2 * 0.22 * b + prone * b * 0.16 * pull);
   place(0, px, py, pz);
   point(0, 0, 0.1, 0);
   const cx = ox, cyy = oy, cz = oz;
-  lean = mix(mix(lean, 0.42, a), 1.46, smooth(0.2, 0.82, fall));
-  orient(12, side2 * 0.42 * b, -lean, tilt * live, chestYaw * live - side2 * 0.2 * b);
+  lean = mix(mix(lean, 0.42, a), 1.46 - 0.3 * prone, smooth(0.2, 0.82, fall));
+  orient(12, side2 * 0.42 * b, -lean, tilt * live, chestYaw * live - side2 * 0.2 * b - prone * b * 0.2 * pull);
   place(12, cx, cyy + 0.002 * breath * live, cz);
   point(12, 0, NECK, 0.004);
   const hx = ox - 0.026 * aim, hy = oy - 0.03 * aim, hz = oz + 0.036 * aim + 0.02 * run * w;
-  const headPitch = mix(pitch * 0.92 - 0.03 - 0.05 * aim - 0.3 * hurt + 0.02 * breath * (1 - aim), mix(-0.75, -1.42, b), smooth(0, 0.4, fall));
+  const headPitch = mix(pitch * 0.92 - 0.03 - 0.05 * aim - 0.3 * hurt + 0.02 * breath * (1 - aim), mix(-0.75, -1.42 + 1.3 * prone, b), smooth(0, 0.4, fall));
   orient(24, mix(0.04 * sway * (1 - aim) + 0.28 * rw * 0.6, side2 * 0.35, b), headPitch - 0.35 * rw, 0.2 * aim * live, side2 * 1.05 * b);
   place(24, hx, hy, hz);
 
@@ -437,14 +438,15 @@ function solve(s, seed) {
       footTarget(sgn, p, amp, duty, run, w, dirX, dirZ, dirZ, hipYaw * 0.85 + sgn * 0.08, cy, sy, foot);
       ix = mix(ix, foot[0], w); iy = mix(iy, foot[1], w); iz = mix(iz, foot[2], w); ip = mix(ip, foot[3], w); iyaw = mix(iyaw, foot[4], w);
     }
-    const bent = sgn === side2 ? 1 : 0;
+    const push = Math.max(0, sgn * pull) * prone;
+    const bent = Math.max(sgn === side2 ? 1 : 0, 0);
     let poleX = Math.sin(iyaw * 0.6 + hipYaw * 0.4) + sgn * 0.1, poleY = 0, poleZ = Math.cos(iyaw * 0.6 + hipYaw * 0.4);
     const pivot = ip < 0 ? 0.115 + 0.06 * Math.min(1, -ip) : -0.07;
     orient(FT, iyaw, ip, 0, 0);
     let fx = ix + Math.sin(iyaw) * pivot, fz = iz + Math.cos(iyaw) * pivot;
     let ax = fx + B[FT + 3] * ANKLE - B[FT + 6] * pivot, ay = iy + B[FT + 4] * ANKLE - B[FT + 7] * pivot, az = fz + B[FT + 5] * ANKLE - B[FT + 8] * pivot;
     if (fall > 0) {
-      const gx = mix(sgn * 0.12, sgn * 0.13 + bent * side2 * 0.16 - side2 * 0.12, b), gy = mix(0.2, 0.085, b), gz = mix(-0.3, bent ? -0.62 : -0.815, b);
+      const gx = mix(sgn * 0.12, sgn * (0.13 + 0.2 * push) + bent * side2 * 0.16 - side2 * 0.12, b), gy = mix(0.2, 0.085, b), gz = mix(-0.3, (bent ? -0.62 : -0.815) + 0.34 * push, b);
       const q = smooth(0.02, 0.4, fall);
       ax = mix(ax, gx, q); ay = mix(ay, gy, q); az = mix(az, gz, q);
       orient(FT, mix(iyaw, sgn * 0.35 + side2 * 0.25, q), mix(ip, mix(-1.0, -2.72, b), q), 0, 0);
@@ -495,7 +497,7 @@ function solve(s, seed) {
   }
   if (fall > 0) {
     const g = smooth(0.1, 0.72, fall);
-    constant(T1, -side2 * 0.34, 0.036, 0.62, 0.35 * side2, 0.0, 0.94, 1, 0.12, 0);
+    constant(T1, -side2 * 0.34 - 0.3 * prone, 0.036 + 0.02 * prone, 0.62 + prone * (0.06 - 0.17 * pull), 0.35 * side2 + 0.1 * prone, 0.0, 0.94, 1, 0.12, 0);
     const lift = Math.sin(g * PI) * 0.06;
     blend(F1, T1, g); B[F1 + 10] += lift;
     for (let k = 0; k < 12; k++) { B[G + k] = B[F1 + k]; B[M + k] = B[F1 + k]; }
@@ -504,8 +506,9 @@ function solve(s, seed) {
       const H = k ? F2 : F3;
       const q = smooth(0.12, 0.5, fall);
       const x0 = sgn * 0.26, y0 = 0.62, z0 = 0.3;
-      const x1 = far ? side2 * 0.42 : -side2 * 0.3, y1 = 0.075, z1 = far ? 0.72 : 0.0;
-      constant(T2, mix(x0, x1, b), mix(y0, y1, b), mix(z0, z1, b), far ? -0.2 * sgn : 0.2 * sgn, mix(-0.4, -0.06, b), far ? 1 : mix(0.8, -0.9, b), 0, 1, 0.1);
+      const swing = sgn * pull;
+      const x1 = mix(far ? side2 * 0.42 : -side2 * 0.3, sgn * 0.27, prone), y1 = 0.075 + 0.07 * prone * Math.max(0, sgn * Math.cos(drag)), z1 = mix(far ? 0.72 : 0.0, 0.66 + 0.19 * swing, prone);
+      constant(T2, mix(x0, x1, b), mix(y0, y1, b), mix(z0, z1, b), far ? -0.2 * sgn : 0.2 * sgn, mix(-0.4, -0.06, b), far || prone > 0.5 ? 1 : mix(0.8, -0.9, b), 0, 1, 0.1);
       blend(H, T2, q);
     }
   }

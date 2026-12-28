@@ -13,6 +13,7 @@ import { Panes, withoutGlass } from './propPanes.js';
 import { SITE } from './infantrySite.js';
 import { bag, BARK, block, CLOTH, CONCRETE, crate, createPropMaterial, finish, METAL, moved, profile, rng, RUBBLE, sawn, STONE, stone, tinted, trunkPiece, WOOD } from './propKit.js';
 import { TOWN_PROPS } from './townModel.js';
+import { showHoles } from './infantryHoles.js';
 
 function sandbags() {
   const r = rng(77);
@@ -147,14 +148,57 @@ export function pouchGeometry() {
 
 const KINDS = { 0: CONCRETE, 1: CONCRETE, 2: METAL, 3: METAL, 4: CONCRETE, 5: METAL, 10: CLOTH };
 
+export const TOWER_STAIRS = { x0: -0.9, x1: 2.5, rest: 1, inner: 3.15, lane: 0.98, floor: 9.27, flights: 4, steps: 9 };
+
+function towerStairs() {
+  const { x0, x1, rest, inner, lane, floor, flights, steps } = TOWER_STAIRS;
+  const parts = [];
+  const rise = floor / flights;
+  const outer = inner + lane + 0.06;
+  const middle = (inner + outer) / 2;
+  for (let k = 0; k < flights; k++) {
+    const z = k % 2 ? inner : outer;
+    const [from, to] = k % 2 ? [x1, x0] : [x0, x1];
+    const run = (to - from) / steps;
+    for (let i = 0; i < steps; i++) parts.push(block(Math.abs(run) + 0.05, 0.05, lane, from + run * (i + 0.5), rise * k + (rise * (i + 1)) / (steps + 1), z, '#7a6243', WOOD));
+    const long = Math.hypot(to - from, rise);
+    const tilt = Math.atan2(rise, to - from);
+    for (const s of [-1, 1]) {
+      const beam = new THREE.BoxGeometry(long, 0.2, 0.05).rotateZ(tilt).translate((from + to) / 2, rise * (k + 0.5) - 0.04, z + s * (lane / 2));
+      parts.push(tinted(beam, '#565c58', METAL));
+      const rail = new THREE.BoxGeometry(long, 0.05, 0.05).rotateZ(tilt).translate((from + to) / 2, rise * (k + 0.5) + 1, z + s * (lane / 2 - 0.01));
+      parts.push(tinted(rail, '#7f8783', METAL));
+      for (const t of [0.08, 0.5, 0.92]) parts.push(block(0.04, 1, 0.04, from + (to - from) * t, rise * (k + t) + 0.52, z + s * (lane / 2 - 0.01), '#7f8783', METAL));
+    }
+    const side = k % 2 ? -1 : 1;
+    const at = to + (side * rest) / 2;
+    const y = rise * (k + 1);
+    parts.push(block(rest, 0.07, lane * 2 + 0.06, at, y - 0.035, middle, '#6f583b', WOOD));
+    for (const h of [0.5, 1]) {
+      parts.push(block(0.05, 0.05, lane * 2 + 0.06, to + side * rest, y + h, middle, '#7f8783', METAL));
+      parts.push(block(rest, 0.05, 0.05, at, y + h, outer + lane / 2, '#7f8783', METAL));
+      if (k < flights - 1) parts.push(block(rest, 0.05, 0.05, at, y + h, inner - lane / 2, '#7f8783', METAL));
+    }
+  }
+  for (const x of [x0 - rest + 0.04, x1 + rest - 0.04]) for (const z of [inner - lane / 2, outer + lane / 2]) parts.push(block(0.11, x < 0 ? floor + 1 : rise * 3 + 1, 0.11, x, (x < 0 ? floor + 1 : rise * 3 + 1) / 2, z, '#565c58', METAL));
+  const gate = [x0 - rest, x0];
+  parts.push(block(rest, 0.07, inner - lane / 2 - 2.5, (gate[0] + gate[1]) / 2, floor - 0.035, (inner - lane / 2 + 2.5) / 2, '#6f583b', WOOD));
+  return parts;
+}
+
 function fromBase(parts, type) {
   const out = [];
   const tower = type === 'watchtower';
   if (tower) {
+    out.push(...towerStairs());
+    const gap = [TOWER_STAIRS.x0 - TOWER_STAIRS.rest, TOWER_STAIRS.x0];
     for (const s of [-1, 1]) {
-      out.push(block(4.2, 0.92, 0.14, 0, 9.73, s * 2.03, '#aca48f', CONCRETE), block(0.14, 0.92, 3.92, s * 2.03, 9.73, 0, '#a39b86', CONCRETE));
+      if (s > 0) {
+        for (const [a, c] of [[-2.1, gap[0] + 0.02], [gap[1] - 0.02, 2.1]]) if (c - a > 0.05) out.push(block(c - a, 0.92, 0.14, (a + c) / 2, 9.73, 2.03, '#aca48f', CONCRETE), block(c - a, 0.07, 0.24, (a + c) / 2, 10.22, 2.03, '#6f5a40', WOOD));
+      } else out.push(block(4.2, 0.92, 0.14, 0, 9.73, s * 2.03, '#aca48f', CONCRETE), block(4.3, 0.07, 0.24, 0, 10.22, s * 2.03, '#6f5a40', WOOD));
+      out.push(block(0.14, 0.92, 3.92, s * 2.03, 9.73, 0, '#a39b86', CONCRETE));
       for (const q of [-1, 1]) out.push(block(0.12, 0.4, 0.12, s * 2.03, 10.36, q * 2.03, '#7a7d7c', METAL));
-      out.push(block(4.3, 0.07, 0.24, 0, 10.22, s * 2.03, '#6f5a40', WOOD), block(0.24, 0.07, 3.84, s * 2.03, 10.22, 0, '#6f5a40', WOOD));
+      out.push(block(0.24, 0.07, 3.84, s * 2.03, 10.22, 0, '#6f5a40', WOOD));
     }
   }
   for (const p of parts) {
@@ -522,6 +566,7 @@ export function createProps(baseScene, origin) {
     triangles,
     molds,
     update(dt, eye, wrecks, cuts) {
+      showHoles(origin, eye);
       if (cuts.length) {
         for (const p of new Set(cuts)) {
           damage.show(p);

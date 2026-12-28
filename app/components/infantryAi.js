@@ -5,7 +5,8 @@ import { besideDown } from './infantryDown.js';
 import { sinkBot } from './infantryDrop.js';
 import { blaze, heatAt } from './infantryFire.js';
 import { veiled } from './infantryGear.js';
-import { gunOf, GRENADE_FUSE } from './infantryGuns.js';
+import { glares, gunOf, GRENADE_FUSE } from './infantryGuns.js';
+import { orderFor, tagOf } from './infantryTags.js';
 import { leavePost, sound, updatePosts } from './infantryPosts.js';
 import { clearLine, findPath, floorAt, nav, pushOut } from './infantryNav.js';
 import { playShot, playStep } from './sfxInfantry.js';
@@ -48,7 +49,7 @@ function sees(s, o) {
   const y = eyeOf(s);
   const top = heightOf(o);
   if (veiled(s.u, y, s.v, o.u, o.y + top - 0.3, o.v)) return false;
-  return clearLine(s.u, y, s.v, o.u, o.y + top - 0.16, o.v, true) || clearLine(s.u, y, s.v, o.u, o.y + top * 0.55, o.v, true);
+  return clearLine(s.u, y, s.v, o.u, o.y + top - 0.16, o.v, true) || clearLine(s.u, y, s.v, o.u, o.y + top * 0.55, o.v, true) || clearLine(s.u, y, s.v, o.u, o.y + 0.32, o.v, true);
 }
 
 function look(s) {
@@ -64,8 +65,9 @@ function look(s) {
     const du = o.u - s.u;
     const dv = o.v - s.v;
     const d = Math.hypot(du, dv);
-    if (d > gun.reach || (o.player && o.crouch > 0.5 && d > 60 && field.time - (o.loud || -9) > 2)) continue;
-    if (o.quiet && s.target !== o && field.time - (o.loud || -9) > 4 && d > (o.crouch > 0.5 ? 20 : o.sprint ? 48 : 36)) continue;
+    const shiny = glares(o) && Math.abs(angleGap(Math.atan2(-du, -dv), o.yaw)) < 0.35;
+    if (d > gun.reach || (!shiny && o.player && o.crouch > 0.5 && d > 60 && field.time - (o.loud || -9) > 2)) continue;
+    if (o.quiet && !shiny && s.target !== o && field.time - (o.loud || -9) > 4 && d > (o.crouch > 0.5 ? 20 : o.sprint ? 48 : 36)) continue;
     const ahead = Math.abs(angleGap(Math.atan2(du, dv), s.yaw));
     if (ahead > 1.35 && d > 9 && field.time - s.lastHit > 2.5 && field.time - (o.loud || -9) > 1.4) continue;
     if (o.player && o.watched >= 3 && s.target !== o && d > 22) continue;
@@ -122,6 +124,7 @@ function guardSide(s, goal) {
 }
 
 function aimOf(s) {
+  if (s.order?.tag) return s.order;
   if (field.task?.goalFor) {
     if (!s.order) s.order = field.task.goalFor(s);
     return s.order;
@@ -249,8 +252,9 @@ function decide(s) {
     s.duck = s.id % 3 !== 0;
     return;
   }
-  if (field.task?.goalFor) {
-    s.order = field.task.goalFor(s);
+  const tag = tagOf(s);
+  if (tag || field.task?.goalFor) {
+    s.order = tag ? { ...orderFor(s, tag), tag: true } : field.task.goalFor(s);
     if (s.order.rush) {
       rush(s);
       return;
@@ -260,6 +264,11 @@ function decide(s) {
       s.state = 'idle';
       s.until = t;
     }
+  } else if (s.order) {
+    s.order = null;
+    s.rushing = false;
+    s.state = 'idle';
+    s.until = t;
   }
   if (s.state === 'idle') {
     if (t >= s.until) advance(s);
@@ -437,7 +446,7 @@ function move(s, dt) {
 function face(s, dt) {
   const t = field.time;
   let pitch = 0;
-  if (s.rescue && s.state === 'hold') s.lookYaw = Math.atan2(s.rescue.u - s.u, s.rescue.v - s.v);
+  if (s.rescue && s.state === 'hold' && !s.guards) s.lookYaw = Math.atan2(s.rescue.u - s.u, s.rescue.v - s.v);
   else if (s.target && t - s.seenAt < 4 && !(s.state === 'run' && s.sprint)) {
     const o = s.target;
     const u = s.visible ? o.u + o.vu * 0.05 : s.knownU;
@@ -531,7 +540,7 @@ function fight(s, dt) {
   s.loud = t;
   s.fireAt = t + (s.burst > 0 ? gun.gap : rand(gun.rest[0], gun.rest[1]) * skill.rest * (d > 60 ? 1.4 : 1));
   field.fx.flashes.push({ x: muzzle.x, y: muzzle.y, z: muzzle.z, own: false });
-  shoot(s, muzzle, s.u, ey, s.v, du, dy, dv, gun.damage * skill.damage, { shown: s.rounds % 2 === 0 || d > 30 });
+  shoot(s, muzzle, s.u, ey, s.v, du, dy, dv, gun.damage * skill.damage, { shown: s.rounds % 2 === 0 || d > 30, range: gun });
   playShot(s.arm || s.gun, muzzle, s.id);
 }
 
@@ -564,7 +573,7 @@ function guard(s, dt) {
 function rescue(s) {
   const o = s.rescue;
   const t = field.time;
-  if (!o.down || !o.alive || o.medic !== s) {
+  if (!o.down || !o.alive || (!o.player && o.medic !== s)) {
     s.rescue = null;
     s.state = 'idle';
     s.until = t;
@@ -573,13 +582,16 @@ function rescue(s) {
   const d = Math.hypot(o.u - s.u, o.v - s.v);
   s.until = t + 5;
   s.peek = false;
+  s.guards = false;
   if (besideDown(s, o) && (d < 2.1 || s.stopped)) {
     s.state = 'hold';
     s.cover = null;
     s.path.length = 0;
     s.sprint = false;
-    s.duck = d < 3;
-    s.lookYaw = Math.atan2(o.u - s.u, o.v - s.v);
+    const lead = o.medic === s || !o.player;
+    s.duck = lead ? d < 3 : s.id % 2 === 0;
+    s.guards = !lead;
+    s.lookYaw = lead ? Math.atan2(o.u - s.u, o.v - s.v) : Math.atan2(s.u - o.u, s.v - o.v);
     return;
   }
   if (t < s.rescueAt && s.step < s.path.length) {
@@ -668,6 +680,6 @@ export function updateBots(dt) {
     } else if (s.post) guard(s, dt);
     else move(s, dt);
     face(s, dt);
-    if (!(s.rescue && s.state === 'hold')) fight(s, dt);
+    if (!(s.rescue && s.state === 'hold' && !s.guards)) fight(s, dt);
   }
 }

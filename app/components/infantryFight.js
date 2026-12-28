@@ -5,8 +5,9 @@ import { crater } from './groundHits.js';
 import { eyeOf, fallen, field, heightOf, place, rand } from './infantry.js';
 import { canFall, knock, release } from './infantryDown.js';
 import { burst, shakeMines, shootMines } from './infantryGear.js';
-import { BLASTS, GUN_IDS, THROWS } from './infantryGuns.js';
+import { BLASTS, GUN_IDS, powerAt, THROWS } from './infantryGuns.js';
 import { breakPane, paneHit } from './infantryCarve.js';
+import { KEEP, MOST_WALLS, passWall, punch, wooden } from './infantryHoles.js';
 import { castRay, clearLine, groundAt, nav, ray } from './infantryNav.js';
 import { PROPS } from './infantryLayout.js';
 import { chipProp, debris, gust, shakeWoods, woundTree } from './infantryNature.js';
@@ -25,7 +26,7 @@ function finish(s, amount, by) {
     if (by && by === field.me) field.mark = { at: field.time, head: false, down: false, friend: false };
     return true;
   }
-  s.hp -= s.player ? amount * 0.5 : amount;
+  s.hp -= amount;
   s.hurt = 1;
   if (by && by === field.me) field.mark = { at: field.time, head: false, down: s.hp <= 0, friend: false };
   if (s.hp > 0) return true;
@@ -43,7 +44,7 @@ export function harm(s, amount, by, head = false, quiet = false) {
     if (by === field.me && by && by !== s) field.mark = { at: field.time, head, down: false, friend: s.team === by.team };
     return true;
   }
-  let hurtBy = s.player ? amount * (by?.player && by !== s ? 0.7 : 0.46) : amount;
+  let hurtBy = s.player && !(by?.player && by !== s) ? amount * 0.46 : amount;
   if (s.armor > 0) {
     const taken = Math.min(s.armor, hurtBy);
     s.armor -= taken;
@@ -155,30 +156,57 @@ export function whiz(shooter, ou, oy, ov, du, dy, dv, reach) {
   if (d < 9 && d > 0.09) playWhiz(place(u, y, v, at));
 }
 
-export function shoot(shooter, muzzle, ou, oy, ov, du, dy, dv, damage, { reach = 420, head = 1.9, fall = 70, size = 1, shown = true, gun = '', quiet = false, chip = 1 } = {}) {
+const MOUNTED = { near: 80, far: 260, least: 0.6 };
+
+export function shoot(shooter, muzzle, ou, oy, ov, du, dy, dv, damage, { reach = 420, head = 1.9, range = MOUNTED, size = 1, shown = true, gun = '', quiet = false, chip = 1 } = {}) {
   trace(shooter, ou, oy, ov, du, dy, dv, reach);
-  const d = hit.distance;
+  const wide = (size > 1 ? 0.044 : 0.03) * rand(0.92, 1.1);
+  let gone = 0;
+  let walls = 0;
+  let tries = 0;
+  while (!hit.soldier && tries < 6 && gone + hit.distance < reach - 0.01) {
+    const wall = passWall(ray.solid, hit.u, hit.y, hit.v, du, dy, dv);
+    if (!wall || (!wall.free && walls >= MOST_WALLS)) break;
+    tries += 1;
+    if (!wall.free) {
+      const { prop } = wall;
+      field.fx.puffs.push({ kind: 'wood', u: hit.u, y: hit.y, v: hit.v, nu: ray.nu, ny: ray.ny, nv: ray.nv, size });
+      if (shooter === field.me) ask('pierce', prop.id, gun, cm(hit.u), cm(hit.y), cm(hit.v), cm(hit.u + du * wall.thick), cm(hit.y + dy * wall.thick), cm(hit.v + dv * wall.thick), cm(wide), walls);
+      punch(shooter, prop, hit.u, hit.y, hit.v, du, dy, dv, wall.thick, wide, true);
+      debris('wood', hit.u + du * wall.thick, hit.y + dy * wall.thick, hit.v + dv * wall.thick, 1, 0.6, du, dv);
+      if (!walls) playImpact('wood', place(hit.u, hit.y, hit.v, at));
+      chipProp(prop, damage * KEEP ** walls * chip, shooter, du, dv, hit);
+      walls += 1;
+    }
+    gone += hit.distance + wall.thick + 0.012;
+    trace(shooter, ou + du * gone, oy + dy * gone, ov + dv * gone, du, dy, dv, reach - gone);
+  }
+  const force = damage * KEEP ** walls;
+  const d = gone + hit.distance;
   const { solid } = ray;
   const strong = shooter === field.me && field.time < (field.powerUntil || 0) ? 1 : 0;
   const kindOf = SURFACE[solid?.type] || (solid ? PROPS[solid.type]?.stuff || 'metal' : 'dirt');
-  if (shooter === field.me) ask('shot', gun, cm(hit.u), cm(hit.y), cm(hit.v), hit.soldier ? hit.soldier.id : -1, hit.soldier && hit.head ? 1 : 0, strong, d < reach - 0.01 && !hit.soldier ? 1 : 0, solid?.type === 'tree' ? solid.tree.id : -1, solid?.prop ? solid.prop.id : -1, mm(ray.nu), mm(ray.ny), mm(ray.nv), mm(du), mm(dv));
+  if (shooter === field.me) ask('shot', gun, cm(hit.u), cm(hit.y), cm(hit.v), hit.soldier ? hit.soldier.id : -1, hit.soldier && hit.head ? 1 : 0, strong, d < reach - 0.01 && !hit.soldier ? 1 : 0, solid?.type === 'tree' ? solid.tree.id : -1, solid?.prop ? solid.prop.id : -1, mm(ray.nu), mm(ray.ny), mm(ray.nv), mm(du), mm(dv), walls, cm(wide));
   tell('shot', shooter.id, cm(hit.u), cm(hit.y), cm(hit.v), hit.soldier ? 'cloth' : d < reach - 0.01 ? kindOf : '', mm(ray.nu), mm(ray.ny), mm(ray.nv), solid?.type === 'tree' && !hit.soldier ? solid.tree.id : -1, shown ? 1 : 0, size, shooter.seat ? 1 : 0, GUN_IDS.indexOf(gun || shooter.arm || shooter.gun));
   if (shown) field.fx.tracers.push({ x: muzzle.x, y: muzzle.y, z: muzzle.z, to: place(hit.u, hit.y, hit.v, new THREE.Vector3()), team: shooter.team, size });
   if (!quiet) whiz(shooter, ou, oy, ov, du, dy, dv, d);
   if (shooter.player || !follows()) shootMines(ou, oy, ov, du, dy, dv, d);
   if (hit.soldier) {
     const s = hit.soldier;
-    const worn = d < fall ? 1 : Math.max(0.6, 1 - (d - fall) / 320);
+    const worn = powerAt(range, d);
     field.fx.puffs.push({ kind: 'cloth', u: hit.u, y: hit.y, v: hit.v, nu: -du, ny: 0.2, nv: -dv });
-    harm(s, damage * worn * (hit.head ? head : 1), shooter, hit.head, quiet && d > 12);
+    harm(s, force * worn * (hit.head ? head : 1), shooter, hit.head, quiet && d > 12);
     return s;
   }
   if (d >= reach - 0.01) return null;
   const kind = kindOf;
   field.fx.puffs.push({ kind, u: hit.u, y: hit.y, v: hit.v, nu: ray.nu, ny: ray.ny, nv: ray.nv, size });
-  if (ray.solid?.type === 'tree') woundTree(ray.solid.tree, damage * chip, hit.u, hit.y, hit.v, du, dv, shooter.player, ray.nu, ray.nv);
+  if (ray.solid?.type === 'tree') woundTree(ray.solid.tree, force * chip, hit.u, hit.y, hit.v, du, dv, shooter.player, ray.nu, ray.nv);
   else if (kind === 'dirt' && shooter.player) debris('dirt', hit.u, hit.y, hit.v, size > 1 ? 4 : 1, 0.5);
-  if (ray.solid?.prop) chipProp(ray.solid.prop, damage * chip, shooter, du, dv, hit);
+  if (ray.solid?.prop) {
+    if (wooden(ray.solid.prop)) punch(shooter, ray.solid.prop, hit.u, hit.y, hit.v, du, dy, dv, 0, wide, false);
+    chipProp(ray.solid.prop, force * chip, shooter, du, dv, hit);
+  }
   playImpact(kind, place(hit.u, hit.y, hit.v, at));
   return null;
 }

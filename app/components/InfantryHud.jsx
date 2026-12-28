@@ -42,7 +42,7 @@ export default function InfantryHud() {
   useEffect(() => {
     const hud = { root: root.current };
     for (const el of root.current.querySelectorAll('[data-foot]')) hud[el.dataset.foot] = el;
-    for (const list of ['steps', 'mates', 'arms', 'hurts', 'slots', 'bombs', 'lines', 'seats', 'heals', 'flags', 'pluses']) hud[list] = [...hud[list].children];
+    for (const list of ['steps', 'mates', 'arms', 'hurts', 'slots', 'bombs', 'lines', 'seats', 'heals', 'flags', 'tags', 'pluses']) hud[list] = [...hud[list].children];
     resetInfantryHud();
     nodes.hud = hud;
     const canvas = hud.map;
@@ -106,6 +106,18 @@ export default function InfantryHud() {
               {i < 2 ? <path d="M-8 14 V-13 M-8 -12 H11 L6 -5.5 L11 1 H-8" fill="currentColor" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" /> : <path d="M-11 0 L0 -11 L11 0 M-7.5 -2 V10 H7.5 V-2" fill="rgba(9,13,18,0.45)" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" />}
             </svg>
             <div className="absolute top-5 left-0 -translate-x-1/2 px-1 text-xs font-semibold whitespace-nowrap text-white tabular-nums" style={{ background: PLATE }} />
+          </div>
+        ))}
+      </div>
+
+      <div data-foot="tags">
+        {range(6).map((i) => (
+          <div key={i} className="absolute top-0 left-0 opacity-0" style={{ filter: DROP, color: 'rgb(96,216,255)' }}>
+            <svg width="30" height="36" viewBox="-15 -30 30 36" className="absolute" style={{ left: -15, top: -30 }}>
+              <path d="M0 3 L-9.5 -11 A 11.5 11.5 0 1 1 9.5 -11 Z" fill="rgba(9,13,18,0.5)" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" />
+              <circle cy="-17.5" r="4" fill="currentColor" />
+            </svg>
+            <div className="absolute top-2 left-0 -translate-x-1/2 px-1 text-xs font-semibold whitespace-nowrap text-white tabular-nums" style={{ background: PLATE }} />
           </div>
         ))}
       </div>
@@ -239,7 +251,7 @@ export default function InfantryHud() {
       <div data-foot="kit" className={`${BIG} absolute right-4 bottom-10 origin-bottom-right max-[900px]:scale-[0.7]`}>
         <div data-foot="slots" className="mb-1 flex gap-1">
           {START_SLOTS.map((id, i) => (
-            <span key={i} className="min-w-11 flex-1 border-b-[3px] px-1.5 py-0.5 text-center text-xs font-semibold whitespace-nowrap" style={{ background: PLATE }} />
+            <span key={i} className="min-w-11 flex-auto border-b-[3px] px-1.5 py-0.5 text-center text-xs font-semibold whitespace-nowrap" style={{ background: PLATE }} />
           ))}
         </div>
         <div className="min-w-72 px-3 py-2" style={{ background: PLATE }}>
@@ -260,7 +272,6 @@ export default function InfantryHud() {
                 </span>
               ))}
             </span>
-            <span className="text-[11px] font-bold text-amber-200">T</span>
           </div>
           <Row hotkey="H" label="First aid">
             <span data-foot="heals" className="flex gap-1">

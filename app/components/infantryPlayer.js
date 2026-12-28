@@ -13,6 +13,7 @@ import { BAG_SLOTS, isGun, newGun } from './infantryLoot.js';
 import { castRay, castSight, clearLine, floorAt, holdBank, nav, pushOut, ray } from './infantryNav.js';
 import { debris, hurtProp, stuffOf, woundTree } from './infantryNature.js';
 import { collectMeds, HEALS, START_HEALS, healSelf } from './infantryMeds.js';
+import { sendTag } from './infantryTags.js';
 import { firstSeat, rideTank, tankNear } from './infantryTank.js';
 import { ask, cm, mm, net } from './netState.js';
 import { settings } from './settings.js';
@@ -33,14 +34,16 @@ const stepSpot = { x: 0, y: 0, z: 0 };
 const DOUBLE = 0.4;
 const CLIMB = 3.2;
 const PLANT = 2.6;
+export const IDLE = 0.355;
+const RAISED = 0.44;
 
 export const kit = {
-  gun: 'rifle', at: 0, last: 1, slots: [], bag: [], throws: { ...START_THROWS }, pick: 'grenade', toss: 'grenade', radios: 0, revives: 0, selfUp: 0, spot: null, fireAt: 0, held: false, switchAt: -10, readyAt: 0, bloom: 0,
+  gun: 'rifle', at: 0, last: 1, slots: [], bag: [], throws: { ...START_THROWS }, pick: 'grenade', toss: 'grenade', lob: false, ready: 0, radios: 0, revives: 0, selfUp: 0, spot: null, fireAt: 0, held: false, switchAt: -10, readyAt: 0, bloom: 0,
   aim: 0, sprint: 0, air: 0, land: 0, bob: 0, reload: 0, cycle: 0, recoil: 0, fired: false, throwing: 0, tossed: false, throwAt: 0,
   lookX: 0, lookY: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, deadFor: 0, picked: -10, dry: -10, jumpAt: -10, mantle: null, chest: null, search: 0, powerUntil: -1, supplied: -1, holding: false, swing: 0, struck: false, heals: START_HEALS, healing: 0, healed: -10, arc: { points: [], first: 0 },
 };
 
-export const press = { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false, next: false };
+export const press = { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false, tag: false };
 
 export const held = () => kit.slots[kit.at];
 
@@ -78,13 +81,21 @@ export function resetKit() {
   kit.bag = Array(BAG_SLOTS).fill(null);
   kit.throws = { ...START_THROWS };
   refill();
-  Object.assign(kit, { pick: 'grenade', toss: 'grenade', radios: 0, revives: 0, selfUp: 0, spot: null, gun: 'rifle', at: 0, last: 1, fireAt: 0, held: false, readyAt: 0, bloom: 0, aim: 0, sprint: 0, air: 0, land: 0, reload: 0, cycle: 0, recoil: 0, fired: false, throwing: 0, throwAt: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, picked: -10, dry: -10, jumpAt: -10, mantle: null, chest: null, search: 0, powerUntil: -1, supplied: -1, holding: false, swing: 0, struck: false, heals: START_HEALS, healing: 0, healed: -10 });
+  Object.assign(kit, { pick: 'grenade', toss: 'grenade', lob: false, ready: 0, radios: 0, revives: 0, selfUp: 0, spot: null, gun: 'rifle', at: 0, last: 1, fireAt: 0, held: false, readyAt: 0, bloom: 0, aim: 0, sprint: 0, air: 0, land: 0, reload: 0, cycle: 0, recoil: 0, fired: false, throwing: 0, throwAt: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, picked: -10, dry: -10, jumpAt: -10, mantle: null, chest: null, search: 0, powerUntil: -1, supplied: -1, holding: false, swing: 0, struck: false, heals: START_HEALS, healing: 0, healed: -10 });
   kit.arc.points.length = 0;
   clearPress();
 }
 
 export function clearPress() {
-  Object.assign(press, { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false, next: false });
+  Object.assign(press, { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false, tag: false });
+}
+
+export function putAway() {
+  kit.lob = false;
+  kit.throwing = 0;
+  kit.holding = false;
+  kit.spot = null;
+  kit.arc.points.length = 0;
 }
 
 export function aimDirection(yaw, pitch, out = dir) {
@@ -118,6 +129,11 @@ function startReload() {
   playKit(kit.gun === 'launcher' ? 'rocket' : 'reload', gun.reload);
 }
 
+function backToGun() {
+  putAway();
+  kit.readyAt = Math.max(kit.readyAt, field.time + 0.3);
+}
+
 export function nextThrow(step = 1) {
   const n = THROWS.length;
   let i = THROWS.indexOf(kit.pick);
@@ -130,29 +146,40 @@ export function nextThrow(step = 1) {
 
 function choose(me) {
   const n = kit.slots.length;
-  if (press.slot >= 0 && press.slot < n) swap(press.slot);
-  if (press.wheel) {
+  if (press.slot >= 0 && press.slot < n && kit.slots[press.slot]) {
+    if (kit.lob) backToGun();
+    swap(press.slot);
+  }
+  if (press.wheel && kit.lob) {
+    const before = kit.pick;
+    if (kit.throwing === 0) nextThrow(press.wheel);
+    if (kit.pick !== before) {
+      kit.ready = 0;
+      playKit('pin');
+    }
+  } else if (press.wheel) {
     let at = kit.at;
     do at = (at + press.wheel + n) % n;
     while (!kit.slots[at]);
     swap(at);
   }
+  if (press.rocket && kit.lob) backToGun();
   if (press.rocket) swap(kit.gun === 'launcher' ? kit.last : kit.slots.findIndex((x) => x?.id === 'launcher'));
-  if (press.reload) startReload();
-  if (press.next && kit.throwing === 0) {
-    nextThrow();
-    playKit('pin');
-  }
-  if (press.grenade && kit.throws[kit.pick] <= 0) nextThrow();
-  if (press.grenade && kit.throws[kit.pick] > 0 && kit.throwing === 0 && field.time > kit.throwAt) {
-    kit.toss = kit.pick;
-    kit.throwing = 0.0001;
-    kit.holding = true;
-    kit.tossed = false;
-    kit.reload = 0;
-    kit.swing = 0;
-    kit.throwAt = field.time + GRENADE_GAP;
-    playKit('pin');
+  if (press.reload && !kit.lob) startReload();
+  if (press.grenade) {
+    if (kit.lob) {
+      backToGun();
+      playKit('swap');
+    } else {
+      if (kit.throws[kit.pick] <= 0) nextThrow();
+      if (kit.throws[kit.pick] > 0) {
+        kit.lob = true;
+        kit.ready = 0;
+        kit.reload = 0;
+        kit.swing = 0;
+        playKit('swap');
+      } else playEmpty();
+    }
   }
   if (press.strike) {
     aimDirection(me.yaw, me.pitch);
@@ -283,7 +310,7 @@ function fire(me, muzzle) {
   if (gun.rocket) launchRocket(me, me.u + dir.u * 0.9, ey + dir.y * 0.9, me.v + dir.v * 0.9, dir.u, dir.y, dir.v);
   else {
     const power = gun.damage * (field.time < kit.powerUntil ? 1.6 : 1);
-    const how = { gun: gun.id, head: gun.head, fall: gun.fall, quiet: !!gun.quiet, chip: gun.chip || 1, size: gun.scope && !gun.quiet && gun.id !== 'marks' ? 2 : 1, reach: 620, shown: !gun.quiet && (kit.gun !== 'rifle' || stock.mag % 2 === 0) };
+    const how = { gun: gun.id, head: gun.head, range: gun, quiet: !!gun.quiet, chip: gun.chip || 1, size: gun.scope && !gun.quiet && gun.gap > 0.7 ? 2 : 1, reach: 620, shown: !gun.quiet && (kit.gun !== 'rifle' || stock.mag % 2 === 0) };
     for (let i = 0; i < (gun.pellets || 1); i++) {
       if (i > 0) {
         const b = Math.random() * Math.PI * 2;
@@ -294,7 +321,7 @@ function fire(me, muzzle) {
       shoot(me, muzzle, me.u, ey, me.v, dir.u, dir.y, dir.v, power, how);
     }
   }
-  if (!gun.quiet) field.fx.flashes.push({ x: muzzle.x, y: muzzle.y, z: muzzle.z, own: true, size: gun.rocket ? 1.8 : gun.id === 'heavy' ? 1.9 : gun.scope || gun.pellets ? 1.5 : 1 });
+  field.fx.flashes.push({ x: muzzle.x, y: muzzle.y, z: muzzle.z, own: true, quiet: !!gun.quiet, size: gun.quiet ? 0.13 : gun.rocket ? 1.8 : gun.id === 'heavy' ? 1.9 : (gun.scope && !gun.auto) || gun.pellets ? 1.5 : 1 });
   playShot(kit.gun, null);
 }
 
@@ -306,9 +333,21 @@ function arms(me, dt, input, muzzleAt) {
   kit.fired = false;
   kit.recoil *= Math.exp(-dt * 13);
   kit.bloom = Math.max(0, kit.bloom - dt * 0.055);
+  if (kit.lob) {
+    kit.ready = Math.min(1, kit.ready + dt / 0.3);
+    if (kit.throws[kit.pick] <= 0 && kit.throwing === 0) backToGun();
+    else if ((firing || press.fire) && kit.throwing === 0 && kit.ready >= 1 && kit.healing === 0 && t > kit.throwAt) {
+      kit.toss = kit.pick;
+      kit.throwing = IDLE;
+      kit.holding = true;
+      kit.tossed = false;
+      kit.throwAt = t + GRENADE_GAP;
+      playKit('pin');
+    }
+  }
   if (kit.throwing > 0) {
-    if (kit.holding && !input.lob) kit.holding = false;
-    kit.throwing = kit.holding ? Math.min(0.36, kit.throwing + dt / 0.75) : kit.throwing + dt / 0.75;
+    if (kit.holding && !firing) kit.holding = false;
+    kit.throwing = kit.holding ? Math.min(RAISED, kit.throwing + dt / 0.75) : kit.throwing + dt / 0.75;
     const mine = kit.toss === 'mine';
     kit.spot = mine && !kit.tossed ? mineSpot(me) : null;
     if (kit.holding && !mine) kit.arc.first = traceShell(lobFrom(me), FUSES[kit.toss], kit.arc.points);
@@ -320,9 +359,13 @@ function arms(me, dt, input, muzzleAt) {
       if (kit.throws[kit.pick] <= 0) nextThrow();
     }
     if (kit.throwing >= 1) {
-      kit.throwing = 0;
-      kit.spot = null;
+      putAway();
+      kit.readyAt = Math.max(kit.readyAt, t + 0.12);
     }
+  }
+  if (kit.lob) {
+    kit.cycle = 0;
+    return;
   }
   if (gun.melee) {
     swingPick(me, dt, firing || press.fire);
@@ -504,8 +547,7 @@ function useChest(me, dt) {
 export function backInAction() {
   refill();
   kit.reload = 0;
-  kit.throwing = 0;
-  kit.spot = null;
+  putAway();
   kit.air = 0;
   kit.selfUp = 0;
   kit.deadFor = 0;
@@ -550,7 +592,7 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
   }
   const gun = GUNS[kit.gun];
   const busy = kit.reload > 0 || kit.throwing > 0;
-  const wantAim = input.zoom && kit.throwing === 0 && t >= kit.readyAt - 0.2;
+  const wantAim = input.zoom && !kit.lob && kit.throwing === 0 && t >= kit.readyAt - 0.2;
   const slow = 1 - (1 - (gun.scope ? 0.2 : 0.62)) * kit.aim;
   const sense = LOOK * settings.sensitivity * slow;
   kit.lookX = -input.look.dx * sense;
@@ -574,14 +616,15 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
   me.pitch = clamp(me.pitch + kit.lookY + upP - settle, -1.45, 1.45);
 
   if (drop.stage) {
-    kit.holding = false;
-    kit.arc.points.length = 0;
+    putAway();
     if (bag.open) closeBag();
     flyDown(me, kit, keys, press, dt);
     clearPress();
     return;
   }
+  if (press.tag) sendTag(me);
   if (me.down) {
+    putAway();
     layLow(me, kit, keys, dt, RADIUS);
     clearPress();
     return;
@@ -600,9 +643,7 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
   }
   const tank = press.use && !kit.chest && !kit.patient ? tankNear(me) : null;
   if (tank) {
-    kit.holding = false;
-    kit.throwing = 0;
-    kit.arc.points.length = 0;
+    putAway();
     kit.reload = 0;
     kit.swing = 0;
     tank.enter(me, firstSeat(tank));

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { holeUniforms, SHOWN } from './holeUniforms.js';
 
 export const CONCRETE = 0;
 export const CLOTH = 1;
@@ -438,9 +439,10 @@ export function finish(parts) {
 export function createPropMaterial() {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 });
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, holeUniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aKind;\nvarying float vKind;\nvarying vec3 vSpot;\nvarying vec3 vFace;\nvarying vec3 vLocal;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = aKind;\nvSpot = position;\nvFace = normal;\nvLocal = position;\n#ifdef USE_INSTANCING\nvSpot += fract(instanceMatrix[3].xyz * 0.37) * 9.0;\n#endif');
+      .replace('#include <common>', '#include <common>\nuniform vec3 holeAt;\nvarying vec3 vHole;\nattribute float aKind;\nvarying float vKind;\nvarying vec3 vSpot;\nvarying vec3 vFace;\nvarying vec3 vLocal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = aKind;\nvSpot = position;\nvFace = normal;\nvLocal = position;\n#ifdef USE_INSTANCING\nvSpot += fract(instanceMatrix[3].xyz * 0.37) * 9.0;\nvHole = mat3(modelMatrix) * (instanceMatrix * vec4(position, 1.0)).xyz + (modelMatrix[3].xyz - holeAt);\n#else\nvHole = mat3(modelMatrix) * position + (modelMatrix[3].xyz - holeAt);\n#endif');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
@@ -449,6 +451,11 @@ varying float vKind;
 varying vec3 vSpot;
 varying vec3 vFace;
 varying vec3 vLocal;
+varying vec3 vHole;
+uniform int holeCount;
+uniform vec4 holeArea;
+uniform vec4 holeA[${SHOWN}];
+uniform vec4 holeB[${SHOWN}];
 float propHigh = 0.0;
 float propGloss = 0.92;
 float propMetal = 0.0;
@@ -492,6 +499,33 @@ vec3 propChips(vec3 p) {
     if (d < f1) { f2 = f1; f1 = d; id = h.x; } else if (d < f2) f2 = d;
   }
   return vec3(id, f2 - f1, f1);
+}
+vec2 propTorn() {
+  vec2 mark = vec2(0.0);
+  if (holeCount == 0 || distance(vHole, holeArea.xyz) > holeArea.w) return mark;
+  for (int i = 0; i < ${SHOWN}; i++) {
+    if (i >= holeCount) break;
+    vec3 way = holeB[i].xyz - holeA[i].xyz;
+    vec3 off = vHole - holeA[i].xyz;
+    float size = holeA[i].w;
+    if (dot(off, off) > 0.5) continue;
+    float len = max(length(way), 0.001);
+    way /= len;
+    float along = dot(off, way);
+    if (along < -0.07 || along > len + 0.07) continue;
+    vec3 side = off - way * along;
+    float d = length(side);
+    if (d > size * 2.6) continue;
+    float rag = propNoise(side * 90.0 + float(i) * 7.0);
+    float edge = size * (0.82 + 0.4 * rag);
+    if (d < edge) {
+      if (holeB[i].w > 0.5) discard;
+      mark.x = 1.0;
+    }
+    mark.x = max(mark.x, 1.0 - smoothstep(edge, edge * 1.45, d));
+    mark.y = max(mark.y, (1.0 - smoothstep(edge * 1.15, edge * (1.35 + 0.95 * rag), d)));
+  }
+  return mark;
 }
 void propTown(inout vec3 tone, float broad, float grain, float near1) {
   vec3 side = abs(vFace);
@@ -603,6 +637,7 @@ void propTown(inout vec3 tone, float broad, float grain, float near1) {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+vec2 torn = propTorn();
 float near1 = clamp(1.0 - length(fwidth(vSpot)) * 14.0, 0.0, 1.0);
 float broad = propNoise(vSpot * 1.7) * 0.6 + propNoise(vSpot * 4.3) * 0.4;
 float grain = propNoise(vSpot * 34.0) * 0.55 + propNoise(vSpot * 79.0) * 0.45;
@@ -627,7 +662,8 @@ if (vKind < 0.5) {
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.085, 0.022), moss * (stony ? 0.88 : 0.72));
 }
 if (vKind < 5.5) diffuseColor.rgb *= ink * mix(0.62, 1.0, smoothstep(-0.05, 0.45, vSpot.y - floor(vSpot.y / 50.0) * 50.0));
-else propTown(diffuseColor.rgb, broad, grain, near1);`,
+else propTown(diffuseColor.rgb, broad, grain, near1);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.245, 0.145), torn.y * 0.62) * (1.0 - 0.93 * torn.x);`,
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vKind > 2.5 && vKind < 3.5 ? 0.58 + 0.25 * broad : propGloss;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vKind > 2.5 && vKind < 3.5 ? 0.25 : propMetal;')
