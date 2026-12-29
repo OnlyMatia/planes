@@ -53,7 +53,6 @@ const SOLDIER = {
     ['F', 'Open a chest, search a soldier, help a friend up, get in or out of the tank'],
     ['Tab', 'Open your bag. Drag guns where you want them'],
     ['H', 'Heal yourself. Hold it when you are down to use a self revive'],
-    ['N', 'Music on or off'],
     ['Esc', 'Pause'],
   ],
   fight: [
@@ -146,7 +145,6 @@ export function useControls(shipClass, mode) {
       ['V', 'Cockpit or outside view'],
       ['C', 'Look back'],
       ['M', 'Map: track jets, set a waypoint'],
-      ['N', 'Music on or off'],
       ['Esc', 'Pause'],
     ],
     fight: [

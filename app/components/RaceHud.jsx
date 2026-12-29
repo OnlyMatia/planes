@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { air } from './airState.js';
 import { game } from './game.js';
 import { createProjection, fade, metres, move, paint, present, project, show, text } from './mapHud.js';
 import { ordinal, race, raceClock } from './race.js';
@@ -67,7 +68,9 @@ function syncCount(hud) {
   const grid = race.phase === 'grid';
   const go = race.phase === 'run' && left > -0.9;
   show(hud.title, grid && left > 3);
-  if (grid) text(hud.title, race.track.name);
+  const early = air.on && grid && left > 4.3;
+  if (grid) text(hud.title, early ? `Waiting for friends ${Math.ceil(left - 4.2)}` : race.track.name);
+  show(hud.hint, early);
   const digit = grid && left <= 3;
   if (digit) text(hud.count, String(Math.ceil(left)));
   else if (go) text(hud.count, 'GO');
@@ -181,6 +184,9 @@ export default function RaceHud() {
         <b data-race="notice" className="px-5 py-1 text-3xl leading-tight whitespace-nowrap tabular-nums opacity-0" style={{ background: PLATE }} />
       </div>
       <b data-race="title" className="absolute inset-x-0 top-[24%] text-center text-6xl leading-none opacity-0" />
+      <b data-race="hint" className="absolute inset-x-0 top-[33%] text-center text-2xl leading-none opacity-0">
+        Press Enter to start now
+      </b>
       <b data-race="count" className="absolute inset-x-0 top-[22%] text-center text-[9rem] leading-none tabular-nums opacity-0" />
     </div>
   );

@@ -163,7 +163,7 @@ export function whiz(shooter, ou, oy, ov, du, dy, dv, reach) {
 
 const MOUNTED = { near: 80, far: 260, least: 0.6 };
 
-export function shoot(shooter, muzzle, ou, oy, ov, du, dy, dv, damage, { reach = 420, head = 1.9, range = MOUNTED, size = 1, shown = true, gun = '', quiet = false, chip = 1 } = {}) {
+export function shoot(shooter, muzzle, ou, oy, ov, du, dy, dv, damage, { reach = 420, head = 1.9, range = MOUNTED, size = 1, shown = true, gun = '', quiet = false, chip = 1, mercy = 1 } = {}) {
   trace(shooter, ou, oy, ov, du, dy, dv, reach);
   const wide = (size > 1 ? 0.044 : 0.03) * rand(0.92, 1.1);
   let gone = 0;
@@ -200,7 +200,7 @@ export function shoot(shooter, muzzle, ou, oy, ov, du, dy, dv, damage, { reach =
     const s = hit.soldier;
     const worn = powerAt(range, d);
     field.fx.puffs.push({ kind: 'cloth', u: hit.u, y: hit.y, v: hit.v, nu: -du, ny: 0.2, nv: -dv });
-    harm(s, force * worn * (hit.head ? head : 1), shooter, hit.head, quiet && d > 12);
+    harm(s, force * worn * (hit.head ? head : 1) * (s.player ? mercy : 1), shooter, hit.head, quiet && d > 12);
     return s;
   }
   if (d >= reach - 0.01) return null;

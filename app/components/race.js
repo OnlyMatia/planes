@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { air } from './airState.js';
 import { award, game, setResult } from './game.js';
 import { nearestAlong, TRACKS, trackDirection, trackPoint, trackValue } from './raceTrack.js';
 import { playCountdown, playFinish, playGate, playGateMissed } from './sfxRace.js';
@@ -24,7 +25,15 @@ const SLOTS = [
   [-40, 144, 9],
   [0, 144, 12],
   [40, 144, 9],
+  [-20, 48, 17],
+  [20, 48, 17],
+  [0, 0, 17],
+  [-40, 96, 21],
+  [40, 96, 21],
+  [0, 96, 23],
+  [0, 192, 17],
 ];
+const RIVALS = 9;
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -92,6 +101,15 @@ export function raceLocked() {
   return game.mode === 'race' && (race.track === null || race.phase === 'grid');
 }
 
+const syncClockTime = () => {
+  if (air.on) race.goAt = game.time - (performance.now() / 1000 - air.goPerf);
+};
+
+export function nextTrack() {
+  const { next } = load();
+  return ((next % TRACKS.length) + TRACKS.length) % TRACKS.length;
+}
+
 export function rollingSpeed() {
   return game.player.fit ? game.player.fit.speed : 120;
 }
@@ -117,10 +135,12 @@ function resetRacer(r) {
 
 function begin() {
   book = load();
-  race.index = ((book.next % TRACKS.length) + TRACKS.length) % TRACKS.length;
+  race.index = air.on ? air.track % TRACKS.length : nextTrack();
   race.track = TRACKS[race.index];
   race.phase = 'grid';
   race.goAt = game.time + COUNTDOWN;
+  syncClockTime();
+  me.slot = air.on && air.seat ? RIVALS + air.seat : 0;
   race.clock = 0;
   race.count = 4;
   race.time = null;
@@ -146,14 +166,35 @@ function enrol() {
   race.racers = [me];
   const first = Math.floor(Math.random() * NAMES.length);
   game.enemies.forEach((e, i) => {
-    const r = racer(e, false, NAMES[(first + i * 5) % NAMES.length], (i % (SLOTS.length - 1)) + 1);
+    const r = racer(e, false, e.pilot ? e.callsign : NAMES[(first + i * 5) % NAMES.length], (i % RIVALS) + 1);
     resetRacer(r);
     e.racer = r;
+    if (e.pilot) return;
     e.callsign = r.name;
     race.racers.push(r);
   });
   race.order = race.racers.slice();
   race.total = race.racers.length;
+}
+
+function welcomePilots() {
+  for (const e of game.enemies) {
+    if (!e.pilot) continue;
+    const r = e.racer;
+    const at = race.racers.indexOf(r);
+    const on = e.seated || r.time !== null;
+    if (on === at >= 0) continue;
+    if (on) {
+      resetRacer(r);
+      r.name = e.callsign;
+      race.racers.push(r);
+      race.order.push(r);
+    } else {
+      race.racers.splice(at, 1);
+      race.order.splice(race.order.indexOf(r), 1);
+    }
+    race.total = race.racers.length;
+  }
 }
 
 export function faceAlong(direction, roll, out) {
@@ -168,7 +209,8 @@ export function gridPose(slot, outPosition, outQuaternion) {
   const [lateral, back, lift] = SLOTS[slot];
   const v = rollingSpeed();
   const left = Math.max(0, race.goAt - game.time);
-  const s = Math.max(20, track.start - v * left - back);
+  const line = track.start - v * Math.min(left, COUNTDOWN) - back;
+  const s = Math.max(20, line - Math.max(0, left - COUNTDOWN) * Math.max(0, Math.min(45, (line - 200) / 30)));
   trackPoint(track, s, outPosition);
   trackDirection(track, s, dir);
   side.set(-dir.z, 0, dir.x).normalize();
@@ -182,7 +224,7 @@ export function gridPose(slot, outPosition, outQuaternion) {
 
 export function raceSpawn(position, quaternion) {
   begin();
-  gridPose(0, position, quaternion);
+  gridPose(me.slot, position, quaternion);
   me.prev.copy(position);
   return true;
 }
@@ -208,7 +250,7 @@ export function raceRespawn(position, quaternion) {
 }
 
 export function raceRail(flight, position, dt) {
-  me.s = gridPose(0, spot, heading);
+  me.s = gridPose(me.slot, spot, heading);
   const v = rollingSpeed();
   flight.quat.copy(heading);
   flight.aimTarget.copy(faceAlong(dir, 0, heading));
@@ -270,6 +312,7 @@ function finish(at) {
   rank();
   race.place = me.place;
   playFinish(me.place === 1);
+  air.close?.();
   award(`${ordinal(me.place)} place`, PRIZES[me.place - 1] || 2000);
   if (race.best === null || at < race.best) {
     const jet = game.player.fit.classId;
@@ -376,6 +419,10 @@ function complete() {
 export function updateRace(dt) {
   if (!race.track || game.mode !== 'race') return;
   if (race.list !== game.enemies) enrol();
+  if (air.on) {
+    syncClockTime();
+    welcomePilots();
+  }
   const p = game.player;
   if (race.phase === 'grid') {
     me.prev.copy(p.position);

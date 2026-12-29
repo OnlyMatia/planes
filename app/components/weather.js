@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { air } from './airState.js';
 import { env, START_CLOCK, updateLight } from './environment.js';
 import { atmosphereUniforms } from './scatter.js';
 import { settings } from './settings.js';
@@ -46,6 +47,18 @@ export function resetWeather() {
   until = rand([60, 85]);
 }
 
+export const weatherNow = () => [env.clock, env.weather, env.cloudy, env.rain, env.storm, env.wet];
+
+export function followWeather([clock, weather, cloudy, rain, storm, wet]) {
+  if (!STATES[weather] || FIXED[settings.sky]) return;
+  env.weather = weather;
+  const off = clock - env.clock - Math.round(clock - env.clock);
+  if (Math.abs(off) > 0.02) {
+    env.clock = clock;
+    Object.assign(env, { cloudy, rain, storm, wet });
+  } else env.clock = (env.clock + off * 0.2 + 1) % 1;
+}
+
 function choose(options) {
   let roll = Math.random();
   for (const [id, share] of options) {
@@ -76,7 +89,7 @@ export function updateWeather(dt, altitude) {
   env.time += dt;
   if (dt > 0 && choice === 'dynamic') {
     env.clock = (env.clock + (dt / DAY_SECONDS) * (1 + (NIGHT_PACE - 1) * env.night)) % 1;
-    if (env.time > until) {
+    if (env.time > until && (!air.on || air.host)) {
       env.weather = choose(STATES[env.weather].next);
       until = env.time + rand(STATES[env.weather].time);
     }

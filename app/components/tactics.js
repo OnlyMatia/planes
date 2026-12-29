@@ -73,14 +73,14 @@ export function setupTactics() {
     e.dutyChanged = false;
   }
   if (game.mode === 'assault') {
-    const members = shuffle(game.enemies.filter((e) => e.team === 0));
+    const members = shuffle(game.enemies.filter((e) => e.team === 0 && !e.pilot));
     tactics.teams[0] = { posture: 'attack', until: game.time + rand(35, 50), members, counts: null, changedAt: -10 };
     assignStrike(tactics.teams[0]);
     return;
   }
   if (game.mode !== 'fleet') return;
   for (const team of [0, 1]) {
-    const members = shuffle(game.enemies.filter((e) => e.team === team && e.role !== 'heavy'));
+    const members = shuffle(game.enemies.filter((e) => e.team === team && e.role !== 'heavy' && !e.pilot));
     const plan = { posture: 'balanced', until: game.time + rand(25, 40), members, counts: null, changedAt: -10 };
     assign(plan);
     tactics.teams[team] = plan;

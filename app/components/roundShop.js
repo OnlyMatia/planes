@@ -7,6 +7,8 @@ import { settings, updateSettings } from './settings.js';
 import { playEmpty, playPickup } from './sfxInfantry.js';
 
 export { SHOP };
+const key = (code) => ({ code, name: code.at(-1) });
+export const KEYS = [...'1234567890'].map((n) => key(`Digit${n}`)).concat(['KeyG', 'KeyH', 'KeyJ'].map(key));
 export const nameOfGood = (x) => x.name || GUNS[x.id].name;
 export const tierOfGood = (x) => x.tier || GUNS[x.id].tier;
 export const wallet = { cash: CASH.start, round: -1, fell: false, tool: false, main: null, side: null, closed: false };

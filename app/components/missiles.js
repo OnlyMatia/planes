@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { netId, puppet, tellAir } from './airState.js';
 import { deny, isJamming, isPhased, resetArsenal, takeMissile, updateArsenal } from './arsenal.js';
 import { markPlayerHit, playerHit, segmentHitsSphere } from './bolts.js';
 import { canSee } from './cloudField.js';
@@ -377,8 +378,9 @@ function launchHeading(shooter, target) {
   heading.normalize();
 }
 
-function release(owner, shooter, target) {
+export function release(owner, shooter, target) {
   const spec = shooter.fit.missile;
+  tellAir('rocket', netId(owner), target && target.kind !== 'decoy' ? netId(target.id) : null);
   if (shooter.kind === 'turret') launchHeading(shooter, target);
   else heading.set(0, 0, 1).applyQuaternion(shooter.quaternion);
   const salvo = spec.salvo || 1;
@@ -403,7 +405,7 @@ function release(owner, shooter, target) {
   return first;
 }
 
-function launchSound(position, id) {
+export function launchSound(position, id) {
   if (id === 'hyper') playHyper(position);
   else playMissile(position, id);
 }
@@ -543,7 +545,7 @@ function strike(m, target) {
   const s = m.seeker;
   let amount = m.damage * (target.role === 'heavy' ? s.heavy : target.kind === 'turret' ? s.turret : 1);
   if (target.kind === 'player') amount = Math.min(amount * PLAYER_DAMAGE, PLAYER_DAMAGE_CAP);
-  damageTarget(target, amount, m.owner, m.position);
+  damageTarget(target, amount, m.owner, m.position, true);
   if (m.owner === -1) markPlayerHit(target);
   if (target.kind === 'player' ? !target.dead : target.alive) {
     spawnExplosion(m.position, s.blast);
@@ -620,7 +622,7 @@ function guide(m, speed, dt) {
     return 0;
   }
   if (target.kind !== 'turret') {
-    if (target.kind === 'ship') react(target, d);
+    if (target.kind === 'ship' && !puppet(target)) react(target, d);
     if (m.age > 0.25) tryDecoy(m, d);
     if (m.decoyed) return 0;
   }

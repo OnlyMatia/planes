@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { air, netId, puppet, tellAir } from './airState.js';
 import { hasFlares, takeFlares } from './arsenal.js';
 import { game } from './game.js';
 import { playFlare } from './sfx.js';
@@ -116,7 +117,8 @@ export function flaresReady(owner) {
 }
 
 export function deployFlares(owner) {
-  if (!owner || !owner.alive || owner.dead || !owner.ammo || !takeFlares(owner)) return false;
+  if (!owner || !owner.alive || owner.dead || !owner.ammo || (puppet(owner) && !air.applying) || !takeFlares(owner)) return false;
+  tellAir('flare', netId(owner.id));
   const t = game.time;
   let salvo = salvos[0];
   for (const s of salvos) if (s.startedAt < salvo.startedAt) salvo = s;

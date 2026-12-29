@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { air } from './airState.js';
 import { resetArsenal, updateArsenal } from './arsenal.js';
 import { BASE_HEADING, BUNKER, planBase, routePoint, RUNWAYS, toLocal, toWorld } from './baseLayout.js';
 import { enemyBolts, fireBolt, friendInLine, playerHit } from './bolts.js';
@@ -16,6 +17,7 @@ import { flashes } from './storm.js';
 import { BASE_SITE, terrainHeight, terrainState } from './terrain.js';
 import { threatLevel } from './threat.js';
 
+export const missionNow = () => mission.phase;
 export const BASE_REACH = 6500;
 const GUN_RANGE = 2200;
 const GUN_SPEED = 720;
@@ -232,7 +234,7 @@ export function startAssault() {
   base.bunkerBody = null;
   setBombHooks();
   base.sirenAt = 3;
-  for (const e of game.enemies) e.counted = !e.alive;
+  for (const e of game.enemies) e.counted = e.pilot || !e.alive;
   game.turrets = base.targets.filter((t) => t.kind !== 'bunker').map(createBody);
   game.objectives = base.targets.map((t) => ({
     id: t.id,
@@ -277,8 +279,8 @@ function ridgeAhead(x, z, dx, dz, reach) {
 export function assaultSpawn(attempt, outPosition, outQuaternion) {
   if (!base.ready && !prepareBase()) return false;
   const route = base.approaches[attempt % base.approaches.length];
-  placeOnRoute(route, 7000, 0, outPosition, desired);
-  outPosition.y = ridgeAhead(outPosition.x, outPosition.z, desired.x, desired.z, 1500) + 150;
+  placeOnRoute(route, 7000, (air.seat % 2 ? 1 : -1) * Math.ceil(air.seat / 2) * 70, outPosition, desired);
+  outPosition.y = ridgeAhead(outPosition.x, outPosition.z, desired.x, desired.z, 1500) + 150 + air.seat * 12;
   eye.lookAt(desired, ORIGIN, UP);
   outQuaternion.setFromRotationMatrix(eye);
   return true;
@@ -551,14 +553,19 @@ function onDestroyed(body) {
 
 function trackBodies(dt) {
   const t = game.time;
+  const guest = air.on && !air.host;
   for (const tu of game.turrets) {
     if (!tu.alive && !tu.wasAlive) continue;
+    if (guest && tu.alive) {
+      tu.seenHealth = tu.health;
+      continue;
+    }
     if (tu.alive && tu.health < tu.seenHealth - 1e-6) {
       tu.hurtAt = t;
       const loss = tu.seenHealth - tu.health;
-      if (t - playerHit.at > 0.12) tu.health += loss * (tu.category === 'bunker' ? BUNKER_WASTE : ALLY_WASTE);
+      if (t - Math.max(playerHit.at, air.hitAt) > 0.12) tu.health += loss * (tu.category === 'bunker' ? BUNKER_WASTE : ALLY_WASTE);
       else if (tu.health > loss * PLAYER_BONUS) tu.health -= loss * PLAYER_BONUS;
-      else damageTarget(tu, 100, -1, tu.position);
+      else damageTarget(tu, 100, tu.hitBy ?? -1, tu.position);
     }
     if (!tu.alive) {
       tu.wasAlive = false;
@@ -591,6 +598,7 @@ function countLosses() {
     }
   }
   mission.jets = jets;
+  if (air.on && !air.host) return;
   const dead = game.player.dead;
   if (dead && !base.playerDown && mission.phase !== 'done') base.tickets -= 1;
   base.playerDown = dead;
@@ -649,7 +657,7 @@ function updateMission() {
   if (returnIn) mission.text = `Return to the battle area: ${returnIn} s`;
 }
 
-function openBunker() {
+export function openBunker() {
   mission.phase = 'bomb';
   base.doorsOpen = true;
   const spec = base.targets.find((t) => t.kind === 'bunker');
@@ -746,7 +754,8 @@ function updateFinale() {
 export function updateBase(dt) {
   if (dt <= 0 || !base.active) return;
   base.samLock = 0;
-  if (mission.phase !== 'done') {
+  const guest = air.on && !air.host;
+  if (mission.phase !== 'done' && !guest) {
     for (const tu of game.turrets) {
       if (!tu.alive || isDisabled(tu)) {
         tu.lock = 0;
@@ -768,7 +777,7 @@ export function updateBase(dt) {
   if (base.doorsOpen) base.doors = Math.min(1, base.doors + dt / 5);
   updateMission();
   if (mission.phase === 'done') updateFinale();
-  else if (!game.result) {
+  else if (!game.result && !guest) {
     if (mission.phase === 'defenses' && mission.left === 0) {
       openBunker();
       updateMission();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { air, mine, myId, netId, tellAir } from './airState.js';
 import { spawnExplosion } from './explosions.js';
 import { REWARDS } from './loadout.js';
 import { playExplosion, playHit } from './sfx.js';
@@ -118,6 +119,10 @@ export function resetGame(mode) {
 
 export function award(text, coins, kill = false) {
   if (coins <= 0) return;
+  if (air.payTo >= 0) {
+    air.out.push(['pay', air.payTo, text, Math.round(coins)]);
+    return;
+  }
   const value = Math.round(coins);
   game.earned += value;
   game.awards.push({ text, coins: value, at: game.time });
@@ -137,12 +142,23 @@ export function killPlayer() {
   p.shield = 0;
   p.respawnAt = game.time + PLAYER_RESPAWN;
   game.streak = 0;
+  if (air.on) {
+    const by = game.time - (p.hurtAt ?? -10) < 6 && p.hurtBy >= 0 ? p.hurtBy : null;
+    air.out.push(['down', myId(), by]);
+    const pilot = by === null ? null : game.enemies[by];
+    if (pilot?.pilot) game.awards.push({ text: `${pilot.callsign} shot you down`, coins: 0, at: game.time });
+    p.hurtBy = null;
+  }
   game.input.firing = false;
   spawnExplosion(p.position, 1.2);
   playExplosion(p.position, 1.2);
 }
 
 export function destroyEnemy(enemy, killer) {
+  if (air.on && !air.applying) {
+    if (enemy.pilot || !air.host) return;
+    air.out.push(['down', enemy.id, netId(killer)]);
+  }
   enemy.alive = false;
   enemy.health = 0;
   enemy.respawnAt = game.time + RESPAWN_DELAY;
@@ -155,7 +171,7 @@ export function destroyEnemy(enemy, killer) {
     game.streak += 1;
     const heavy = enemy.role === 'heavy';
     const bonus = streakBonus();
-    award(`${heavy ? 'Bomber' : enemy.cls.name} destroyed${bonus > 1 ? ` · streak ×${bonus.toFixed(2)}` : ''}`, (heavy ? REWARDS.heavy : REWARDS.fighter) * bonus, true);
+    award(`${heavy ? 'Bomber' : enemy.pilot ? enemy.callsign : enemy.cls.name} destroyed${bonus > 1 ? ` · streak ×${bonus.toFixed(2)}` : ''}`, (heavy ? REWARDS.heavy : REWARDS.fighter) * bonus, true);
   }
   const size = enemy.role === 'heavy' ? 2.2 : 1;
   spawnExplosion(enemy.position, size);
@@ -182,15 +198,22 @@ export function hitPlayer(amount = 0.1) {
   if (p.shield <= 0) killPlayer();
 }
 
+export function downTurret(turret, attacker) {
+  turret.alive = false;
+  turret.health = 0;
+  turret.respawnAt = game.time + TURRET_RESPAWN;
+  tellAir('down', turret.id, netId(attacker));
+  if (attacker === -1) award(turret.name ? `${turret.name} destroyed` : 'Turret destroyed', turret.reward || REWARDS.turret);
+  spawnExplosion(turret.position, 1.6);
+  playExplosion(turret.position, 1.4);
+}
+
 export function damageTurret(turret, amount, attacker, point) {
   if (!turret.alive) return;
   turret.health -= amount / turret.armor;
+  turret.hitBy = attacker;
   if (turret.health <= 0) {
-    turret.alive = false;
-    turret.respawnAt = game.time + TURRET_RESPAWN;
-    if (attacker === -1) award(turret.name ? `${turret.name} destroyed` : 'Turret destroyed', turret.reward || REWARDS.turret);
-    spawnExplosion(turret.position, 1.6);
-    playExplosion(turret.position, 1.4);
+    downTurret(turret, attacker);
     return;
   }
   spawnExplosion(point || turret.position, 0.3);
@@ -210,8 +233,25 @@ function absorb(target, amount) {
   return amount - taken;
 }
 
-export function damageTarget(target, amount, attacker, point) {
+function decides(target, amount, attacker, point, homing) {
+  const other = attacker !== null && attacker >= air.first;
+  if (target.kind === 'player') return !other || homing;
+  if (attacker === -1 && (target.pilot ? !homing : !air.host)) {
+    air.out.push(['hit', target.id, Math.round(amount * 1e4) / 1e4]);
+    spawnExplosion(point || target.position, amount > 0.3 ? 0.6 : 0.22);
+    playHit(point || target.position);
+    return false;
+  }
+  return !target.pilot && !other && mine(target.id);
+}
+
+export function damageTarget(target, amount, attacker, point, homing = false) {
   if ((target.phaseUntil || 0) > game.time) return;
+  if (air.on && !air.trust && !decides(target, amount, attacker, point, homing)) return;
+  if (air.on && target.kind === 'player') {
+    target.hurtBy = attacker;
+    target.hurtAt = game.time;
+  }
   amount = absorb(target, amount);
   if (amount <= 0) return;
   if (target.kind === 'player') hitPlayer(amount * 0.85);
@@ -221,7 +261,12 @@ export function damageTarget(target, amount, attacker, point) {
 
 export function setResult(result) {
   if (game.result) return;
+  if (air.on && !air.applying && air.mode !== 'race') {
+    if (!air.host) return;
+    air.out.push(['end', result === 'win' ? air.side : 1 - air.side]);
+  }
   game.result = result;
   game.resultAt = game.time + 4;
+  air.payTo = -1;
   award(result === 'win' ? 'Victory' : 'Battle finished', result === 'win' ? REWARDS.win : REWARDS.loss);
 }

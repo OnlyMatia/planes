@@ -31,7 +31,6 @@ const SKY_OPTIONS = [
 
 const SOUNDS = [
   ['volume', 'Everything'],
-  ['music', 'Music'],
   ['engine', 'Engine and wind'],
   ['effects', 'Guns and explosions'],
   ['alerts', 'Cockpit alerts'],
@@ -103,7 +102,7 @@ function Level({ id, label }) {
   const value = Math.round(useSetting(id) * 100);
   const change = (v) => {
     updateSettings({ [id]: v / 100 });
-    if (id !== 'music') preview(id);
+    preview(id);
   };
   return <Slider label={label} value={value} min={0} max={100} step={5} text={value ? `${value}%` : 'Off'} onChange={change} />;
 }
@@ -160,7 +159,6 @@ export default function SettingsPanel({ onBack }) {
           {SOUNDS.map(([id, label]) => (
             <Level key={id} id={id} label={label} />
           ))}
-          <p className="mt-3 text-lg text-(--ink)/80">In the game, N turns the music on or off.</p>
         </section>
       </div>
       <BackItem onBack={onBack} />

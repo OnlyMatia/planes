@@ -4,9 +4,18 @@ import { buy, setKnife } from './roundShop.js';
 const at = { x: 0, y: 0, el: null };
 let hot = null;
 
+function cardAt(x, y) {
+  const cards = at.el?.parentElement?.querySelectorAll('[data-buy],[data-knife]') || [];
+  for (const el of cards) {
+    const r = el.getBoundingClientRect();
+    if (x >= r.left - 3 && x <= r.right + 3 && y >= r.top - 3 && y <= r.bottom + 3) return el;
+  }
+  return null;
+}
+
 function draw() {
   if (at.el) at.el.style.transform = `translate(${at.x}px, ${at.y}px)`;
-  const el = document.elementFromPoint(at.x, at.y)?.closest?.('[data-buy],[data-knife]') || null;
+  const el = cardAt(at.x, at.y);
   if (el === hot) return;
   hot?.removeAttribute('data-hot');
   el?.setAttribute('data-hot', '');
@@ -40,7 +49,12 @@ export function shopBuy(i) {
 
 export function shopClick(e) {
   if (e.button !== 0) return;
-  const el = document.elementFromPoint(at.x, at.y)?.closest?.('[data-buy],[data-knife]');
+  if (!document.pointerLockElement) {
+    at.x = e.clientX;
+    at.y = e.clientY;
+  }
+  draw();
+  const el = hot;
   if (!el) return;
   if (el.dataset.knife) {
     const slot = setKnife(kit, el.dataset.knife);

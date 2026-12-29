@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { SKY_TEAMS } from './airState.js';
 import { MAPS, MISSIONS, ONLINE } from './infantryMaps.js';
 import { Strip } from './MenuParts.jsx';
 import { closeLobby, enterRoom, openLobby, useLobby } from './netClient.js';
@@ -20,7 +21,9 @@ function describe({ status, players, map }) {
   return map ? `${crowd} · ${MAPS[map]?.name || map}` : crowd;
 }
 
-export default function OnlineLobby() {
+export default function OnlineLobby({ mode }) {
+  const ground = mode === 'ground';
+  const teams = ground || SKY_TEAMS.includes(mode);
   const team = useSetting('team');
   const room = useSetting('room');
   const lobby = useLobby();
@@ -31,6 +34,10 @@ export default function OnlineLobby() {
     return () => closeLobby();
   }, []);
 
+  useEffect(() => {
+    enterRoom();
+  }, [mode]);
+
   const choose = (id) => {
     updateSettings({ room: id });
     enterRoom();
@@ -38,10 +45,18 @@ export default function OnlineLobby() {
 
   return (
     <>
-      <p className="mb-1.5 text-lg">Mission</p>
-      <Strip big label="Mission" options={modes} value={room} onChange={choose} columns={3} />
-      <p className="mt-4 mb-1.5 text-lg">How do you want to play?</p>
-      <Strip big label="How do you want to play?" options={TEAM_LIST} value={team === '2' ? '2' : 'auto'} onChange={(id) => updateSettings({ team: id })} />
+      {ground && (
+        <>
+          <p className="mb-1.5 text-lg">Mission</p>
+          <Strip big label="Mission" options={modes} value={room} onChange={choose} columns={3} />
+        </>
+      )}
+      {teams && (
+        <>
+          <p className="mt-4 mb-1.5 text-lg">How do you want to play?</p>
+          <Strip big label="How do you want to play?" options={TEAM_LIST} value={team === '2' ? '2' : 'auto'} onChange={(id) => updateSettings({ team: id })} />
+        </>
+      )}
       <p role="status" className="mt-4 flex items-center gap-2.5 text-lg">
         <span className={`size-2.5 rounded-full ${LIGHTS[lobby.status] || LIGHTS.connecting}`} />
         {describe(lobby)}

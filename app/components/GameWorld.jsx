@@ -2,6 +2,8 @@
 
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { beginAir, endAir, restAir, skyWish, stepAir, wakeAir } from './airLink.js';
+import { air } from './airState.js';
 import Base from './Base.jsx';
 import Bombs from './Bombs.jsx';
 import { clearBolts } from './bolts.js';
@@ -29,10 +31,9 @@ import { raiseProgress } from './loading.js';
 import MapPanel from './MapPanel.jsx';
 import { clearMissiles, lock as missileLock, missiles } from './missiles.js';
 import Missiles from './Missiles.jsx';
-import MusicMood from './MusicMood.jsx';
 import NavLights from './NavLights.jsx';
 import { pauseRemote, remote, resumeRemote, staleRemote } from './netBattle.js';
-import { findBattle, releaseBattle } from './netClient.js';
+import { findBattle, findSky, releaseBattle } from './netClient.js';
 import { net } from './netState.js';
 import { clearOrdnance } from './ordnance.js';
 import Ordnance from './Ordnance.jsx';
@@ -87,12 +88,16 @@ function GroundWorld({ shipClass, quality, onFoot, onLost, onStale }) {
         <Infantry live={onFoot} shipClass={shipClass} quality={quality} onLost={onLost} onStale={onStale} />
       </Suspense>
       <Explosions />
-      <MusicMood />
       <Lightning />
       <Rain quality={quality} />
       <Effects mode="ground" />
     </>
   );
+}
+
+function AirSync() {
+  useFrame(stepAir);
+  return null;
 }
 
 function World({ mode, shipClass, quality, onFoot, onLost, onStale }) {
@@ -101,6 +106,7 @@ function World({ mode, shipClass, quality, onFoot, onLost, onStale }) {
   return (
     <>
       <CameraSetup mode={mode} />
+      {air.on && <AirSync />}
       {!fleet && <Weather />}
       <SunLight mode={mode} quality={quality} />
       <SkyEnvironment mode={mode} />
@@ -122,7 +128,6 @@ function World({ mode, shipClass, quality, onFoot, onLost, onStale }) {
       <SpeedLines />
       <DamageSmoke />
       <HudSync />
-      <MusicMood />
       {!fleet && <Lightning />}
       {!fleet && <Rain quality={quality} />}
       {!fleet && <NavLights />}
@@ -195,8 +200,9 @@ function startGround(info) {
   setBattle(info.map, info.task, { seed: info.seed, mirror: info.mirror });
 }
 
-function newMatch(mode, info) {
+function newMatch(mode, info, onLost) {
   resetAll(mode);
+  if (mode !== 'ground' && info) beginAir(info, onLost);
   if (mode === 'ground') startGround(info);
   game.ready = false;
 }
@@ -228,6 +234,7 @@ function goalOf(mode) {
 export default function GameWorld({ mode, match, phase, ready, shown, mapOpen, result, shipClass, quality, info, warning, onReady, onShown, onMap, onResult, onAgain, onGarage, onMainMenu, onLost, onStale }) {
   const [live, setLive] = useState(0);
   const handlers = useRef(null);
+  const shipClassRef = useRef(shipClass);
   const playing = phase === 'playing';
   const running = playing && ready && !mapOpen;
   const frozen = !playing;
@@ -236,18 +243,20 @@ export default function GameWorld({ mode, match, phase, ready, shown, mapOpen, r
 
   useLayoutEffect(() => {
     handlers.current = { onReady, onMap, onResult, onLost, onStale };
+    shipClassRef.current = shipClass;
   });
 
   useLayoutEffect(() => {
-    const online = mode === 'ground' && settings.online;
-    const search = online ? findBattle(overKey) : null;
+    const { online } = settings;
+    const sky = online && mode !== 'ground';
+    const search = sky ? findSky(skyWish(mode, shipClassRef.current)) : online ? findBattle(overKey) : null;
     let dropped = false;
     if (online) {
       game.paused = true;
       search.promise.then(
         (info) => {
           if (dropped) return;
-          newMatch(mode, info);
+          newMatch(mode, info, (message) => handlers.current.onLost(message));
           setLive(match);
         },
         (error) => {
@@ -263,6 +272,7 @@ export default function GameWorld({ mode, match, phase, ready, shown, mapOpen, r
     game.onAward = earn;
     game.onResult = (outcome) => {
       if (net.role === 'client') overKey = remote.key;
+      if (air.on && air.host) air.close();
       countMatch(outcome);
       handlers.current.onResult(summary(outcome, mode));
     };
@@ -271,7 +281,8 @@ export default function GameWorld({ mode, match, phase, ready, shown, mapOpen, r
     return () => {
       dropped = true;
       search?.cancel();
-      if (online) releaseBattle();
+      if (sky) endAir();
+      else if (online) releaseBattle();
       game.onReady = null;
       game.onMap = null;
       game.onAward = null;
@@ -279,6 +290,12 @@ export default function GameWorld({ mode, match, phase, ready, shown, mapOpen, r
       info.current = null;
     };
   }, [mode, match, info]);
+
+  useEffect(() => {
+    if (!air.on || live !== match || !ready) return;
+    if (phase === 'pause') restAir();
+    else if (phase === 'playing') wakeAir();
+  }, [phase, live, match, ready]);
 
   useEffect(() => {
     if (net.role !== 'client' || live !== match || !ready) return;

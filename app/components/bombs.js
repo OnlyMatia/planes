@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { air, tellAir } from './airState.js';
 import { deny } from './arsenal.js';
 import { enemyCapital, strikeCapital } from './capitals.js';
 import { spawnExplosion } from './explosions.js';
@@ -182,18 +183,27 @@ function flash(position, power) {
   f.intensity = Math.max(f.intensity, power);
 }
 
-function explode(b) {
-  b.active = false;
-  spawnExplosion(b.position, 1.9);
-  playExplosion(b.position, 3);
-  flash(b.position, 7);
-  crater(b.position, 27, 10);
-  hurtAround(b.position);
+export function showBlast(position) {
+  spawnExplosion(position, 1.9);
+  playExplosion(position, 3);
+  flash(position, 7);
+  crater(position, 27, 10);
+}
+
+export function countBlast(position, team = game.player.team) {
   if (game.mode === 'fleet') {
-    const left = strikeCapital(b.position);
+    const left = strikeCapital(position, team);
     if (left >= 0) award(left ? `Reactor hit: ${left} more to breach it` : 'Reactor breached', 2500);
   }
-  if (bombHooks.hit) bombHooks.hit(b.position);
+  if (bombHooks.hit) bombHooks.hit(position);
+}
+
+function explode(b) {
+  b.active = false;
+  showBlast(b.position);
+  hurtAround(b.position);
+  tellAir('blast', ...b.position.toArray().map(Math.round));
+  if (!air.on || air.host) countBlast(b.position);
 }
 
 function steer(b, dt) {

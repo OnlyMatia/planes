@@ -1,6 +1,7 @@
 import http from 'node:http';
 import os from 'node:os';
 import { Worker } from 'node:worker_threads';
+import { createSky } from './server/sky.mjs';
 
 const { WebSocketServer } = await import('ws').catch(() => {
   console.log('\n  One package is missing. Run "npm install" once, then start again.\n');
@@ -12,9 +13,10 @@ const dev = args.has('--dev');
 const alone = args.has('--alone');
 const port = Number(process.env.PORT) || 3000;
 const PATH = '/battle';
-const MAX_TEXT = 4096;
+const MAX_TEXT = 16384;
+const GROUND_TEXT = 4096;
 const MESSAGES = 90;
-const ONLINE = ['bomb', 'ctf', 'attack', 'defend', 'raid', 'hunt'];
+const ONLINE = ['bomb', 'ctf', 'attack', 'defend', 'raid', 'survive', 'hunt'];
 const FIRST = 'bomb';
 const REST = 180000;
 
@@ -38,12 +40,14 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_TEXT, perMessa
 let nextId = 1;
 let greeted = false;
 
-const counts = () => Object.fromEntries([...rooms].map(([task, room]) => [task, room.playing]));
+const counts = () => ({ ...sky.counts(), ...Object.fromEntries([...rooms].map(([task, room]) => [task, room.playing])) });
 
 function announce() {
   const text = JSON.stringify(['rooms', counts()]);
   for (const socket of sockets.values()) if (socket.readyState === 1) socket.send(text);
 }
+
+const sky = createSky(announce);
 
 function openRoom(task) {
   const room = { task, worker: null, people: new Set(), playing: 0, emptyAt: Date.now() };
@@ -90,6 +94,10 @@ function leaveRoom(socket) {
 }
 
 function enterRoom(socket, task) {
+  if (sky.watch(socket, task)) {
+    leaveRoom(socket);
+    return;
+  }
   if (!ONLINE.includes(task) || socket.room?.task === task) return;
   leaveRoom(socket);
   const room = rooms.get(task) || openRoom(task);
@@ -117,7 +125,11 @@ wss.on('connection', (socket) => {
       count = 0;
     }
     count += 1;
-    if (binary || count > MESSAGES) return;
+    if (count > MESSAGES) return;
+    if (binary) {
+      sky.frame(socket, data);
+      return;
+    }
     const text = data.toString();
     if (text.startsWith('["room"')) {
       try {
@@ -127,11 +139,20 @@ wss.on('connection', (socket) => {
       }
       return;
     }
-    socket.room?.worker.postMessage({ id: socket.id, kind: 'text', text });
+    if (socket.room) {
+      if (text.length < GROUND_TEXT) socket.room.worker.postMessage({ id: socket.id, kind: 'text', text });
+      return;
+    }
+    try {
+      sky.text(socket, JSON.parse(text), text);
+    } catch {
+      socket.close(1003);
+    }
   });
   socket.on('error', () => {});
   socket.on('close', () => {
     sockets.delete(socket.id);
+    sky.close(socket);
     leaveRoom(socket);
   });
 });

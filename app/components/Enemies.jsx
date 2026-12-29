@@ -2,8 +2,10 @@
 
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
+import { dressPilot, emptySeat, readSeats, updatePuppet, watchSeats } from './airLink.js';
+import { air, puppet, SEATS } from './airState.js';
 import { updateCollisions } from './collisions.js';
 import { arena, createEnemy, updateArena, updateEnemy } from './enemies.js';
 import Afterburner from './Afterburner.jsx';
@@ -36,7 +38,43 @@ function enemyVortex(i) {
   return vortexStrength({ turnRate: e.turnRate || 0, speed: e.speed, boost: e.boost });
 }
 
+const FRIEND_GLOW = '#5ab8ff';
+const FOE_GLOW = '#ff5a2a';
+const SEAT_PAINT = { primary: '#dfe6ea', secondary: '#c8472b', pattern: 'stripes' };
+const teamOfSeat = (mode, card) => (mode === 'fleet' || mode === 'assault' ? (card.side === air.side ? 0 : 1) : 100 + air.first + card.seat);
+
+function pilotShip(card, mode, gltfs) {
+  const team = teamOfSeat(mode, card);
+  const paint = card.jet.paint || SEAT_PAINT;
+  const palette = team === 0 ? 'ally' : 'enemy';
+  const at = CLASS_IDS.indexOf(card.cls);
+  const built = createShip(card.cls, palette, { source: gltfs[at].scene, paint });
+  const lod = createShipLod(card.cls, `${palette}-${paint.primary}-${paint.secondary}`, gltfs[CLASS_IDS.length + at].scene, lodColors(palette, paint, card.cls));
+  return { cls: card.cls, palette, team, role: 'fighter', card, ...built, lod, anchor: new THREE.Object3D(), engines: built.spec.engines };
+}
+
+function usePilots(mode, gltfs) {
+  const seats = useSyncExternalStore(watchSeats, readSeats, readSeats);
+  const kept = useRef(new Map());
+  return useMemo(() => {
+    const crew = seats.map((card, i) => {
+      if (!card) {
+        kept.current.delete(i);
+        return null;
+      }
+      if (kept.current.get(i)?.card !== card) kept.current.set(i, pilotShip(card, mode, gltfs));
+      return kept.current.get(i);
+    });
+    return air.on ? crew : [];
+  }, [seats, mode, gltfs]);
+}
+
 function roster(mode) {
+  if (mode === 'fleet' && air.side) return sides(mode).map((r) => ({ ...r, team: 1 - r.team, palette: r.team ? 'ally' : 'enemy' }));
+  return sides(mode);
+}
+
+function sides(mode) {
   if (mode === 'assault') {
     return [
       ...ASSAULT.allies.map((cls) => ({ cls, palette: 'ally', team: 0, role: 'fighter' })),
@@ -59,7 +97,7 @@ export default function Enemies({ mode = 'ffa' }) {
   const details = useRef([]);
   const bombMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2b2f36', metalness: 0.8, roughness: 0.35 }), []);
   const gltfs = useGLTF(URLS, false, true);
-  const ships = useMemo(
+  const herd = useMemo(
     () =>
       roster(mode).map((r, index) => {
         const paint = (mode === 'ffa' || mode === 'race') && r.role !== 'heavy' ? ENEMY_PAINTS[(index * 3 + Math.floor(index / 8)) % ENEMY_PAINTS.length] : null;
@@ -83,14 +121,38 @@ export default function Enemies({ mode = 'ffa' }) {
     [mode, bombMaterial, gltfs],
   );
 
+  const pilots = usePilots(mode, gltfs);
+  const ships = useMemo(() => [...herd, ...pilots], [herd, pilots]);
+
   useEffect(() => {
-    game.enemies = ships.map((ship, i) => createEnemy(i, ship.cls, ship.spec, { team: ship.team, role: ship.role }));
+    game.enemies = herd.map((ship, i) => createEnemy(i, ship.cls, ship.spec, { team: ship.team, role: ship.role }));
+    if (air.on) {
+      for (let i = 0; i < SEATS; i++) {
+        const e = createEnemy(air.first + i);
+        emptySeat(e);
+        game.enemies.push(e);
+      }
+    }
     arena.ready = false;
     setupTactics();
     return () => {
       game.enemies = [];
     };
-  }, [ships]);
+  }, [herd]);
+
+  useEffect(() => {
+    pilots.forEach((ship, i) => {
+      const e = game.enemies[herd.length + i];
+      if (!e) return;
+      if (!ship) {
+        if (e.seated) emptySeat(e);
+      } else if (e.card !== ship.card) {
+        e.card = ship.card;
+        e.team = ship.team;
+        dressPilot(e, ship.card, ship.spec);
+      }
+    });
+  }, [pilots, herd]);
 
   useFrame(({ camera }, delta) => {
     const dt = game.paused ? 0 : Math.min(delta, 0.05);
@@ -98,10 +160,11 @@ export default function Enemies({ mode = 'ffa' }) {
     if (racing) updateRace(dt);
     else if (dt > 0) {
       updateArena(dt);
-      updateTactics();
+      if (!air.on || air.host) updateTactics();
     }
     game.enemies.forEach((enemy, i) => {
-      if (racing) updateRacer(enemy, dt);
+      if (puppet(enemy)) updatePuppet(enemy, dt);
+      else if (racing) updateRacer(enemy, dt);
       else updateEnemy(enemy, dt);
       const group = groups.current[i];
       const bank = banks.current[i];
@@ -115,8 +178,8 @@ export default function Enemies({ mode = 'ffa' }) {
         if (enemy.maneuver) bank.rotation.set(enemy.pose.pitch, enemy.pose.yaw, enemy.pose.roll, 'YXZ');
         else bank.rotation.set(0, 0, enemy.role === 'heavy' ? enemy.roll : 0);
       }
-      if (enemy.alive) {
-        const ship = ships[i];
+      const ship = ships[i];
+      if (enemy.alive && ship) {
         const reach = enemy.role === 'heavy' ? HEAVY_SCALE : 1;
         const d = (enemy.position.distanceTo(camera.position) * (camera.fov / 60)) / reach;
         const far = d > LOD_DISTANCE * (ship.lod.visible ? 0.92 : 1.08);
@@ -138,11 +201,12 @@ export default function Enemies({ mode = 'ffa' }) {
   });
 
   return ships.map((ship, i) => {
+    if (!ship) return null;
     const scale = ship.role === 'heavy' ? HEAVY_SCALE : 1;
-    const glow = mode === 'race' ? '#8fc8ff' : ship.team === 0 ? '#5ab8ff' : '#ff5a2a';
+    const glow = mode === 'race' ? '#8fc8ff' : ship.team === 0 ? FRIEND_GLOW : FOE_GLOW;
     return (
       <group
-        key={i}
+        key={ship.card ? `${i}-${ship.root.uuid}` : i}
         visible={false}
         ref={(el) => {
           groups.current[i] = el;

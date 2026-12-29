@@ -31,8 +31,10 @@ export const RACE_LINEUP = ['f22', 'su35', 'f35', 'f15e', 'orni', 'su35', 'f22',
 
 export const ARENA = { radius: 5200, playerReach: 3800, limit: 10500 };
 
-export const MAX_AI = 32;
+export const MAX_AI = 40;
 export const MAX_TURRETS = 32;
+
+export const BOTS = { ffa: FFA_LINEUP.length, race: RACE_LINEUP.length, assault: ASSAULT.allies.length + ASSAULT.defenders.length, fleet: 2 * (FLEET.lineup.length + FLEET.heavyPerTeam) };
 
 export function hostile(a, b) {
   return a.team !== b.team;

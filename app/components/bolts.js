@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { air, mine } from './airState.js';
 import { isPhased, takeShot } from './arsenal.js';
 import { arcBetween, clearEnergyFx, ENERGY, flashAt, scorchAt } from './energyFx.js';
 import { spawnExplosion } from './explosions.js';
@@ -133,7 +134,14 @@ function startStreak(bolt, hostile) {
 }
 
 export function fireBolt(pool, origin, direction, speed, life, owner, damage = 0.12, size = 1, team = null, forced = null) {
-  const body = forced ? null : takeShot(owner);
+  if (air.on && !air.applying) {
+    if (!mine(owner)) {
+      takeShot(owner);
+      return;
+    }
+    air.shoot(origin, direction, speed, life, owner, damage, size, forced);
+  }
+  const body = forced ? null : air.applying ? air.body : takeShot(owner);
   const gun = body && body.fit ? body.fit.gun : null;
   const kind = forced || (gun && gun.kind) || 'shell';
   if (kind === 'beam' || kind === 'lance') {

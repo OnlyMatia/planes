@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { isSky } from './airState.js';
 import { settings } from './settings.js';
 
 const EMPTY = { status: 'off', players: 0, map: '', mission: '', rooms: {} };
@@ -15,10 +16,15 @@ let lobbyOpen = false;
 let held = false;
 let room = '';
 let battle = null;
+let sky = null;
+let skyWait = null;
 let retryId = 0;
 let lingerId = 0;
 const watchers = new Set();
 const waiting = new Set();
+
+const roomNow = () => (isSky(settings.mode) ? settings.mode : settings.room);
+const SKY_NEWS = new Set(['air', 'seat', 'unseat', 'host', 'resting', 'setup']);
 
 function setLobby(patch) {
   lobby = { ...lobby, ...patch };
@@ -46,11 +52,17 @@ function answer() {
 
 function receive({ data }) {
   if (typeof data !== 'string') {
-    battle?.queue.push(['snap', data, performance.now()]);
+    if (sky) sky.queue.push(['frame', data, performance.now()]);
+    else battle?.queue.push(['snap', data, performance.now()]);
     return;
   }
   const message = JSON.parse(data);
-  if (message[0] === 'lobby') {
+  if (message[0] === 'sky') {
+    if (!skyWait || message[1].tag !== skyWait.wish.tag) return;
+    sky = { queue: [], onLost: null };
+    skyWait.done(message[1]);
+  } else if (SKY_NEWS.has(message[0])) sky?.queue.push(message);
+  else if (message[0] === 'lobby') {
     const { mapName, mission, players } = message[1];
     setLobby({ status: 'ready', map: mapName, mission, players });
   } else if (message[0] === 'rooms') setLobby({ rooms: message[1] });
@@ -68,8 +80,9 @@ function connect() {
   own.binaryType = 'arraybuffer';
   own.onmessage = receive;
   own.onopen = () => {
-    room = settings.room;
+    room = roomNow();
     own.send(JSON.stringify(['room', room]));
+    if (skyWait) own.send(JSON.stringify(['fly', skyWait.wish]));
   };
   own.onclose = () => {
     if (socket !== own) return;
@@ -80,6 +93,10 @@ function connect() {
       battle = null;
       onLost(LOST);
     }
+    const flight = sky;
+    sky = null;
+    flight?.onLost?.(LOST);
+    skyWait?.fail(new Error(DOWN));
     held = false;
     for (const wait of [...waiting]) wait.fail(new Error(DOWN));
     if (!lobbyOpen) return;
@@ -92,7 +109,7 @@ function connect() {
 function rest() {
   clearTimeout(lingerId);
   lingerId = setTimeout(() => {
-    if (lobbyOpen || held || battle || waiting.size) return;
+    if (lobbyOpen || held || battle || sky || skyWait || waiting.size) return;
     const own = socket;
     socket = null;
     info = null;
@@ -102,8 +119,8 @@ function rest() {
 }
 
 export function enterRoom() {
-  if (socket?.readyState !== 1 || battle || room === settings.room) return;
-  room = settings.room;
+  if (socket?.readyState !== 1 || battle || room === roomNow()) return;
+  room = roomNow();
   info = null;
   setLobby({ status: 'connecting', players: 0, map: '', mission: '' });
   say(['room', room]);
@@ -143,6 +160,42 @@ export function findBattle(not = -1) {
     answer();
   });
   return { promise, cancel: finish };
+}
+
+export function findSky(wish) {
+  let finish = null;
+  sky = null;
+  const promise = new Promise((resolve, reject) => {
+    const wait = { wish };
+    const end = (fn) => (value) => {
+      if (skyWait === wait) skyWait = null;
+      clearTimeout(wait.timer);
+      fn(value);
+    };
+    wait.done = end(resolve);
+    wait.fail = end(reject);
+    wait.timer = setTimeout(() => wait.fail(new Error(DOWN)), PATIENCE);
+    finish = () => wait.fail(new Error('cancelled'));
+    skyWait = wait;
+    if (socket?.readyState === 1) say(['fly', wish]);
+    else connect();
+  });
+  return { promise, cancel: finish };
+}
+
+export function openSky(onLost) {
+  if (sky) sky.onLost = onLost;
+  return sky;
+}
+
+export function closeSky() {
+  if (sky) say(['land']);
+  sky = null;
+  rest();
+}
+
+export function sayRaw(data) {
+  if (socket?.readyState === 1) socket.send(data);
 }
 
 export function openBattle(onLost) {

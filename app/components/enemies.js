@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { air, tellAir } from './airState.js';
 import { createGuide, flyJet, guideOverTerrain, resetFlightState } from './aiFlight.js';
 import { consumeGun, resetArsenal, updateArsenal } from './arsenal.js';
 import { assaultJetSpawn, baseHome, BASE_REACH } from './base.js';
@@ -59,9 +60,30 @@ function rand(min, max) {
   return min + Math.random() * (max - min);
 }
 
+const crowd = { x: 0, z: 0, n: 0 };
+
+function crowdCentre() {
+  crowd.x = 0;
+  crowd.z = 0;
+  crowd.n = 0;
+  const add = (q) => {
+    crowd.x += q.position.x;
+    crowd.z += q.position.z;
+    crowd.n += 1;
+  };
+  if (!game.player.dead) add(game.player);
+  for (const e of game.enemies) if (e.pilot && e.alive) add(e);
+  if (crowd.n) {
+    crowd.x /= crowd.n;
+    crowd.z /= crowd.n;
+  }
+  return crowd;
+}
+
 export function updateArena(dt) {
   const p = game.player;
   recordTrack(p, p.dead);
+  if (air.on && !air.host) return;
   if (game.mode !== 'fleet') balanceLayers();
   if (game.mode === 'fleet') return;
   if (game.mode === 'assault') {
@@ -76,9 +98,10 @@ export function updateArena(dt) {
     arena.ready = true;
     return;
   }
-  if (p.dead) return;
-  const dx = p.position.x - arena.center.x;
-  const dz = p.position.z - arena.center.z;
+  const middle = crowdCentre();
+  if (!middle.n) return;
+  const dx = middle.x - arena.center.x;
+  const dz = middle.z - arena.center.z;
   const d = Math.hypot(dx, dz);
   if (d > ARENA.playerReach) {
     const k = ((d - ARENA.playerReach) / d) * Math.min(1, dt * 0.5);
@@ -97,7 +120,7 @@ function heightOver(c) {
 
 function layerCount(enemy, low) {
   let n = 0;
-  for (const e of game.enemies) if (e !== enemy && e.alive && e.role !== 'heavy' && e.low === low && (game.mode === 'ffa' || e.team === enemy.team)) n += 1;
+  for (const e of game.enemies) if (e !== enemy && e.alive && !e.pilot && e.role !== 'heavy' && e.low === low && (game.mode === 'ffa' || e.team === enemy.team)) n += 1;
   return n;
 }
 
@@ -122,7 +145,7 @@ function pickLayer(enemy) {
 function pickMover(low, team, idle) {
   pool.length = 0;
   for (const e of game.enemies) {
-    if (!e.alive || e.takeoff || e.role === 'heavy' || e.low !== low || (team >= 0 && e.team !== team)) continue;
+    if (!e.alive || e.pilot || e.takeoff || e.role === 'heavy' || e.low !== low || (team >= 0 && e.team !== team)) continue;
     if (idle ? e.chasing || e.mode === 'evade' : game.time - e.layerAt < 18) continue;
     pool.push(e);
   }
@@ -142,7 +165,7 @@ function balanceTeam(team) {
   let low = 0;
   let high = 0;
   for (const e of game.enemies) {
-    if (!e.alive || e.role === 'heavy' || (team >= 0 && e.team !== team)) continue;
+    if (!e.alive || e.pilot || e.role === 'heavy' || (team >= 0 && e.team !== team)) continue;
     if (e.low) low += 1;
     else high += 1;
   }
@@ -165,7 +188,7 @@ function balanceLayers() {
   if (t < layers.nextAt && layers.nextAt < t + 3) return;
   layers.nextAt = t + 1.2;
   for (const e of game.enemies) {
-    if (!e.alive || !e.chasing || !e.target || e.target.kind === 'turret' || e.target.role === 'heavy' || t - e.layerAt < 4) continue;
+    if (!e.alive || e.pilot || !e.chasing || !e.target || e.target.kind === 'turret' || e.target.role === 'heavy' || t - e.layerAt < 4) continue;
     const h = heightOver(e.target);
     if (e.low ? h > 850 : h < 260) setLayer(e, !e.low);
   }
@@ -309,6 +332,43 @@ function faceDirection(q, position, direction) {
   q.setFromRotationMatrix(matrix);
 }
 
+export function takeCommand(enemy) {
+  const t = game.time;
+  enemy.maneuver = null;
+  enemy.target = null;
+  enemy.targetVisible = false;
+  enemy.foe = null;
+  enemy.mode = 'wander';
+  enemy.tactic = 'pursue';
+  enemy.tacticUntil = 0;
+  enemy.lastHit = -10;
+  enemy.blindUntil = 0;
+  enemy.chasing = false;
+  enemy.roll = 0;
+  enemy.bombState = 'approach';
+  enemy.sorties = Math.max(1, enemy.sorties);
+  enemy.counted = !enemy.alive;
+  if (!enemy.alive) {
+    enemy.respawnAt = t + rand(2, 9);
+    return;
+  }
+  resetArsenal(enemy);
+  resetFlightState(enemy, Math.max(60, enemy.velocity.length()));
+  enemy.takeoff = false;
+  enemy.airborneAt = t - 20;
+  enemy.nextThink = t + rand(0.1, 0.8);
+  enemy.nextPlan = t + rand(0.3, 1);
+  enemy.nextSense = t + rand(0.3, 1);
+  enemy.nextShot = t + rand(0.5, 2);
+  enemy.nextAux = t + rand(5, 10);
+  enemy.nextMove = t + rand(4, 12);
+  enemy.nextMissile = t + rand(6, 16);
+  enemy.modeUntil = 0;
+  enemy.cruiseUntil = 0;
+  enemy.hungryUntil = t + rand(14, 30);
+  pickWaypoint(enemy);
+}
+
 function randomTurret(team) {
   let pick = null;
   let count = 0;
@@ -403,7 +463,9 @@ export function spawnEnemy(enemy) {
   const heavy = enemy.role === 'heavy';
   let rolling = false;
   if (!heavy) {
-    enemy.fit = computeFit(enemy.cls.id, randomJet(enemy.cls.id));
+    enemy.jet = randomJet(enemy.cls.id);
+    enemy.fit = computeFit(enemy.cls.id, enemy.jet);
+    tellAir('jet', enemy.id, enemy.jet);
     enemy.armor = enemy.fit.armor * (game.mode === 'assault' && enemy.team === 0 ? ALLY_ARMOR : 1);
   }
   enemy.traits = randomTraits(enemy.cls, enemy.fit, heavy, enemy.team);
@@ -565,7 +627,7 @@ function weigh(enemy, c, home) {
   const busy = enemy.duty === 'attack' || enemy.duty === 'strike';
   const hooked = game.mode !== 'fleet' && !busy && c === enemy.target && d < CHASE_REACH && enemy.forward.dot(relative.subVectors(c.position, enemy.position).divideScalar(Math.max(d, 1))) > 0.1;
   const loyal = c === enemy.target ? (hooked ? 0.34 - 0.18 * enemy.traits.grit : 0.6) : 1;
-  const rival = c.kind === 'player' && game.mode === 'ffa' ? (crowd === 0 ? 0.4 : crowd === 1 ? 0.65 : 1.5) : 1;
+  const rival = (c.kind === 'player' || c.pilot) && game.mode === 'ffa' ? (crowd === 0 ? 0.4 : crowd === 1 ? 0.65 : 1.5) : 1;
   const valley = game.mode === 'fleet' || c.kind === 'turret' || c === enemy.target ? 1 : heightOver(c) < LOW_LINE === enemy.low ? 0.5 : 2.6;
   const score = d * weight * rand(0.6, 1.4) * loyal * rival * valley * (1 + (game.mode === 'assault' ? 1.1 : 0.45) * crowd);
   if (score >= choice.score) return;
@@ -638,6 +700,10 @@ function steerHeavy(enemy, dt, turnRate) {
 }
 
 export function shakePursuers(body, chance) {
+  if (air.on && !air.host) {
+    tellAir('shake', chance);
+    return;
+  }
   for (const e of game.enemies) {
     if (!e.alive || e.target !== body || e.role === 'heavy' || !isTailing(e, body)) continue;
     if (Math.random() > chance * (1.1 - 0.35 * e.traits.skill)) continue;
@@ -659,7 +725,7 @@ function pursuerOf(enemy) {
     toTarget.subVectors(enemy.position, p.position).normalize();
     if (toTarget.dot(p.forward) > 0.88) return p;
   }
-  for (const e of game.enemies) if (e.alive && e.target === enemy && isTailing(e, enemy, 620) && e.forward.dot(enemy.forward) > 0.2) return e;
+  for (const e of game.enemies) if (e.alive && (e.target === enemy || (e.pilot && e.team !== enemy.team)) && isTailing(e, enemy, 620) && e.forward.dot(enemy.forward) > 0.2) return e;
   return null;
 }
 

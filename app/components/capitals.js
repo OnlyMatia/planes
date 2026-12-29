@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { air, tellAir } from './airState.js';
 import { fireBolt, friendInLine, teamPool } from './bolts.js';
 import { spawnExplosion } from './explosions.js';
 import { game, setResult } from './game.js';
@@ -39,9 +40,10 @@ export function setupCapitals(models) {
   const threat = threatLevel();
   FLEET.capitals.forEach((def, ci) => {
     const { info, reactorMaterial, reactorBase } = models[ci];
+    const team = air.side ? 1 - def.team : def.team;
     const offset = def.position;
     const capital = {
-      team: def.team,
+      team,
       design: def.design,
       position: offset.clone(),
       hits: 0,
@@ -62,7 +64,7 @@ export function setupCapitals(models) {
       game.turrets.push({
         kind: 'turret',
         id: -100 - game.turrets.length,
-        team: def.team,
+        team,
         capital,
         mount: new THREE.Vector3(...pos).add(offset),
         normal: n,
@@ -105,9 +107,10 @@ export function fireBomb(from, velocity, team) {
   b.position.copy(from);
   b.velocity.copy(velocity).multiplyScalar(0.5);
   b.velocity.y -= 20;
+  tellAir('drop', game.capitals.indexOf(target), ...from.toArray().map(Math.round), ...velocity.toArray().map(Math.round));
 }
 
-function hitCapital(capital) {
+export function hitCapital(capital) {
   capital.hits += 1;
   spawnExplosion(capital.weakPoint, 7);
   playExplosion(capital.weakPoint, 3);
@@ -125,9 +128,9 @@ function hitCapital(capital) {
   }
 }
 
-export function strikeCapital(position) {
+export function strikeCapital(position, team) {
   for (const c of game.capitals) {
-    if (c.destroyed || c.team === game.player.team || position.distanceTo(c.weakPoint) > BOMB_REACH * 3.4) continue;
+    if (c.destroyed || c.team === team || position.distanceTo(c.weakPoint) > BOMB_REACH * 3.4) continue;
     c.chip += CHIP;
     if (c.chip < 1) return Math.ceil((1 - c.chip) / CHIP);
     c.chip = 0;
@@ -213,7 +216,7 @@ function updateBomb(b, dt) {
   const d = toTarget.length();
   if (d < BOMB_REACH) {
     b.active = false;
-    hitCapital(target);
+    if (!air.on || air.host) hitCapital(target);
     return;
   }
   dir.copy(b.velocity);
@@ -232,7 +235,7 @@ function updateBomb(b, dt) {
 export function updateCapitals(dt) {
   if (dt <= 0) return;
   const t = game.time;
-  for (const tu of game.turrets) updateTurret(tu, dt);
+  if (!air.on || air.host) for (const tu of game.turrets) updateTurret(tu, dt);
   for (const b of bombs) if (b.active) updateBomb(b, dt);
   for (const c of game.capitals) {
     const pulse = c.destroyed ? 0.15 : 0.75 + 0.25 * Math.sin(t * (3 + c.hits * 3)) - c.hits * 0.12;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { air } from './airState.js';
 import { base, hitsBase } from './base.js';
-import { destroyEnemy, game, killPlayer } from './game.js';
+import { damageTarget, destroyEnemy, game, killPlayer } from './game.js';
 import { playFlyby } from './sfx.js';
 
 const GRACE = 1.5;
@@ -82,11 +83,13 @@ export function updateCollisions(dt) {
     if (!p.dead) {
       passBy(a, a.position.distanceTo(p.position));
       if (ready && collide(a, p, dt)) {
-        destroyEnemy(a, a.team === p.team ? null : -1);
+        if (air.on && (a.pilot || !air.host)) damageTarget(a, 99, -1, a.position);
+        else destroyEnemy(a, a.team === p.team ? null : -1);
         killPlayer();
         continue;
       }
     }
+    if (air.on && !air.host) continue;
     for (let j = i + 1; j < list.length; j++) {
       const b = list[j];
       if (!b.alive || !b.solid || !collide(a, b, dt)) continue;

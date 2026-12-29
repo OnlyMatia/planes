@@ -3,13 +3,14 @@
 import { lazy, Suspense } from 'react';
 import { MISSION_ORDER, MISSIONS } from './infantryMaps.js';
 import { Strip } from './MenuParts.jsx';
-import { MODE_INFO, MODE_LIST } from './modeInfo.js';
+import { MODE_INFO, MODE_LIST, ONLINE_TEXT } from './modeInfo.js';
 import { updateSettings } from './settings.js';
 import { useSetting } from './useSetting.js';
 
 const OnlineLobby = lazy(() => import('./OnlineLobby.jsx'));
 
 const TASKS = [...MISSION_ORDER.map((id) => ({ id, name: MISSIONS[id].name })), { id: 'random', name: 'Surprise me' }];
+const MODE_TEXT = Object.fromEntries(MODE_LIST.map((m) => [m.id, m.text]));
 const PLACES = [
   { id: 'alone', name: 'Alone' },
   { id: 'online', name: 'Online' },
@@ -45,7 +46,7 @@ export function ModeList({ mode }) {
   );
 }
 
-function GroundOptions({ task, online }) {
+function PlayOptions({ mode, task, online }) {
   return (
     <>
       <div className="mb-4 w-80">
@@ -53,13 +54,15 @@ function GroundOptions({ task, online }) {
       </div>
       {online ? (
         <Suspense fallback={null}>
-          <OnlineLobby />
+          <OnlineLobby mode={mode} />
         </Suspense>
       ) : (
-        <>
-          <p className="mb-1.5 text-lg">Mission</p>
-          <Strip big label="Mission" options={TASKS} value={task} onChange={(id) => updateSettings({ task: id })} columns={3} />
-        </>
+        mode === 'ground' && (
+          <>
+            <p className="mb-1.5 text-lg">Mission</p>
+            <Strip big label="Mission" options={TASKS} value={task} onChange={(id) => updateSettings({ task: id })} columns={3} />
+          </>
+        )
       )}
     </>
   );
@@ -71,11 +74,11 @@ export function ModeDetails({ mode }) {
   const online = useSetting('online');
   const task = MISSIONS[saved] ? saved : 'random';
   const ground = mode === 'ground';
-  const text = !ground ? MODE_INFO[mode].text : online ? (MISSIONS[room] || MISSIONS.bomb).order : task === 'random' ? MODE_INFO.ground.text : MISSIONS[task].order;
+  const text = !ground ? (online ? ONLINE_TEXT : MODE_TEXT)[mode] : online ? (MISSIONS[room] || MISSIONS.bomb).order : task === 'random' ? MODE_INFO.ground.text : MISSIONS[task].order;
   return (
     <>
-      {ground && <GroundOptions task={task} online={online} />}
-      <p className={`mb-5 max-w-[30rem] text-xl leading-snug ${ground ? 'mt-4 min-h-[2lh]' : ''}`}>{text}</p>
+      <PlayOptions mode={mode} task={task} online={online} />
+      <p className={`mb-5 max-w-[30rem] text-xl leading-snug mt-4 min-h-[2lh]`}>{text}</p>
     </>
   );
 }

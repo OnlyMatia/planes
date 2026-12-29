@@ -1,5 +1,5 @@
 import { playBeep, playExplosion } from './sfx.js';
-import { place } from './infantry.js';
+import { field, place } from './infantry.js';
 import { camPos, deafen, duck, gate, live, pick, play, vary } from './sfxCore.js';
 
 const FAR = 130;
@@ -72,9 +72,10 @@ export function playBounce(position) {
 export function playStep(position, hard, speed) {
   if (!live()) return;
   const loud = Math.min(1, speed / 6.5);
+  const soft = field.task?.squads ? 0.42 : 1;
   const name = pick(hard ? 'stepHard' : 'stepGrass', 3);
-  if (!position) play(name, null, { gain: (hard ? 0.13 : 0.15) * (0.35 + 0.65 * loud), rate: vary(0.08), priority: 1, limit: 3 });
-  else play(name, position, { gain: 0.42 * (0.4 + 0.6 * loud), rate: vary(0.1), ref: 4, max: 34, priority: 0, limit: 4 });
+  if (!position) play(name, null, { gain: soft * (hard ? 0.13 : 0.15) * (0.35 + 0.65 * loud), rate: vary(0.08), priority: 1, limit: 3 });
+  else play(name, position, { gain: soft * 0.42 * (0.4 + 0.6 * loud), rate: vary(0.1), ref: 4, max: 34, priority: 0, limit: 4 });
 }
 
 export function playHurt(amount) {

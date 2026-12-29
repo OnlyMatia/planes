@@ -31,4 +31,11 @@ export const MODE_LIST = [
   },
 ];
 
+export const ONLINE_TEXT = {
+  ffa: 'Fly with your friends above the mountains. Everyone fights everyone, and bots fill the sky.',
+  assault: 'Fly to the enemy base together, knock out its guns, then bomb the bunker.',
+  race: 'Race your friends through 20 gates. The race waits a little so everyone can join.',
+  fleet: 'Play in the same fleet as your friends or against them. Seven bomb hits win.',
+};
+
 export const MODE_INFO = Object.fromEntries(MODE_LIST.map((m) => [m.id, m]));

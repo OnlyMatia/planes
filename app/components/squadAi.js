@@ -17,6 +17,7 @@ const SOFT = 9;
 const SHOTS = 62;
 const HUSHED = 15;
 const REACT = 0.27;
+const MERCY = 0.55;
 const muzzle = new THREE.Vector3();
 const stepAt = new THREE.Vector3();
 let paths = 0;
@@ -359,7 +360,7 @@ function fight(s, dt) {
   else s.loud = t;
   s.fireAt = t + (s.burst > 0 ? gun.gap : Math.max(gun.gap, rand(gun.rest[0], gun.rest[1]) * (d > 40 ? 1.35 : d < 10 ? 0.6 : 1)));
   field.fx.flashes.push({ x: muzzle.x, y: muzzle.y, z: muzzle.z, own: false });
-  const how = { shown: s.rounds % 2 === 0 || d > 30, range: gun, head: gun.head, gun: s.arm || 'pistol', quiet: gun.quiet };
+  const how = { shown: s.rounds % 2 === 0 || d > 30, range: gun, head: gun.head, gun: s.arm || 'pistol', quiet: gun.quiet, mercy: MERCY };
   for (let i = 0; i < gun.pellets; i++) {
     const a = i ? rand(-0.042, 0.042) : 0;
     const b = i ? rand(-0.036, 0.036) : 0;

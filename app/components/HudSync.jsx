@@ -420,17 +420,18 @@ function syncShips(hud, camera, size, fleet) {
       show(arrow, false);
       show(bar, showBar);
       show(ally, showAlly);
-      show(label, heavy);
+      show(label, heavy || (e.pilot && distance < 9000));
       if (showBar) {
         fill(bar.firstChild, e.health);
         paint(bar.firstChild, 'background', color);
       }
-      if (heavy) {
-        metres(label, 'BOMBER · ', distance);
+      if (e.pilot && !showBar && !showAlly) move(el, proj.sx, proj.sy - lift);
+      if (heavy || e.pilot) {
+        metres(label, heavy ? 'BOMBER · ' : `${e.callsign} · `, distance);
         paint(label, 'color', color);
       }
     } else {
-      const showArrow = e.id !== game.tracked && (heavy || (isHostile && distance <= (fleet ? 2500 : cutoff) && distance < ARROW_RANGE));
+      const showArrow = e.id !== game.tracked && (heavy || (e.pilot && distance < 9000) || (isHostile && distance <= (fleet ? 2500 : cutoff) && distance < ARROW_RANGE));
       show(arrow, showArrow);
       show(bar, false);
       show(ally, false);
@@ -442,7 +443,7 @@ function syncShips(hud, camera, size, fleet) {
           arrow.style.borderLeftColor = color;
         }
         turn(arrow, Math.atan2(-proj.y * size.height, proj.x * size.width));
-        metres(label, heavy ? 'BOMBER · ' : '', distance);
+        metres(label, heavy ? 'BOMBER · ' : e.pilot ? `${e.callsign} · ` : '', distance);
         paint(label, 'color', color);
       }
     }

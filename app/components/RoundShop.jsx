@@ -5,17 +5,16 @@ import BagIcon from './bagIcons.jsx';
 import { GROUPS } from './bombRules.js';
 import { GUNS, KNIVES, TIERS } from './infantryGuns.js';
 import { readShop, watchShop } from './infantryHudSync.js';
-import { nameOfGood, SHOP, tierOfGood } from './roundShop.js';
+import { KEYS, nameOfGood, SHOP, tierOfGood } from './roundShop.js';
 import { attachPointer } from './shopPointer.js';
 
 const CLOSED = { open: false };
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
 const CARD = 'flex items-center gap-2 border-l-[3px] px-2 data-hot:bg-white/30';
 
 function Good({ x, i, why, poor }) {
   return (
     <div data-buy={i} className={`${CARD} h-12 w-52`} style={{ background: 'rgba(255,255,255,0.09)', borderColor: TIERS[tierOfGood(x)].tone, opacity: why || poor ? 0.42 : 1 }}>
-      <b className="w-3 text-base leading-none text-amber-200">{KEYS[i] || ''}</b>
+      <b className="w-3 text-base leading-none text-amber-200">{KEYS[i].name}</b>
       <BagIcon id={x.id} className="h-8 w-16 shrink-0" />
       <div className="min-w-0 leading-tight">
         <div className="truncate text-sm font-semibold">{nameOfGood(x)}</div>
@@ -35,7 +34,7 @@ export default function RoundShop() {
         <div className="px-5 pt-3 pb-4" style={{ background: 'rgba(9,13,18,0.86)' }}>
           <div className="mb-3 flex items-baseline gap-6">
             <b className="text-2xl leading-none">Buy</b>
-            <span className="flex-1 text-base">Click or press a number. B closes</span>
+            <span className="flex-1 text-base">Click with the mouse or press the key. B closes</span>
             <b className="text-2xl leading-none text-amber-200 tabular-nums">${shop.cash.toLocaleString('en-US')}</b>
           </div>
           <div className="flex gap-3">

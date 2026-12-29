@@ -3,9 +3,9 @@ export const CASH = { start: 800, late: 2400, most: 16000, out: 3250, bomb: 3500
 export const lossPay = (row) => 1400 + 500 * Math.min(4, Math.max(0, row));
 
 export const SHOP = [
-  { id: 'magnum', price: 700, group: 'Close', slot: 1 },
-  { id: 'smg', price: 1250, group: 'Close', slot: 0 },
-  { id: 'shotgun', price: 1050, group: 'Close', slot: 0 },
+  { id: 'magnum', price: 700, group: 'Short range', slot: 1 },
+  { id: 'smg', price: 1250, group: 'Short range', slot: 0 },
+  { id: 'shotgun', price: 1050, group: 'Short range', slot: 0 },
   { id: 'rifle', price: 2700, group: 'Rifles', slot: 0 },
   { id: 'silent', price: 2900, group: 'Rifles', slot: 0 },
   { id: 'lmg', price: 3900, group: 'Rifles', slot: 0 },
@@ -17,7 +17,7 @@ export const SHOP = [
   { id: 'smoke', price: 300, name: 'Smoke', tier: 'gray', group: 'Gear' },
   { id: 'flash', price: 200, name: 'Flash', tier: 'gray', group: 'Gear' },
 ];
-export const GROUPS = ['Close', 'Rifles', 'Snipers', 'Gear'];
+export const GROUPS = ['Short range', 'Rifles', 'Snipers', 'Gear'];
 export const POCKET = { grenade: 1, smoke: 1, flash: 2 };
 export const priceOf = (id) => SHOP.find((x) => x.id === id)?.price || 0;
 export const isMain = (id) => SHOP.some((x) => x.id === id && x.slot === 0);

@@ -47,7 +47,6 @@ import { parkTank } from './infantryTank.js';
 import { Tracers } from './infantryTracers.js';
 import { MeshRay } from './meshRay.js';
 import { FLASH, ParticlePool, particleScene, PUFF, SPARK } from './particles.js';
-import { settings, updateSettings } from './settings.js';
 import { initAudio, senseTerrain, updateAmbience, updateListener } from './sfx.js';
 import { createCrowd } from './soldierModel.js';
 import StrikeJet from './StrikeJet.jsx';
@@ -58,7 +57,7 @@ import { createRocketGeometry, createThrowGeometry, createViewModel } from './we
 import { BombScene } from './bombModel.js';
 import { updateSupply } from './infantrySupply.js';
 import { ScopeGlare } from './scopeGlare.js';
-import { canShop, wallet } from './roundShop.js';
+import { canShop, KEYS, wallet } from './roundShop.js';
 import { shopBuy, shopClick, shopMove } from './shopPointer.js';
 import { updateDoors } from './yardDoors.js';
 import { YARD } from './yardPlan.js';
@@ -85,7 +84,6 @@ const lookAt = new THREE.Vector3();
 const turned = new THREE.Matrix4();
 const particle = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), drag: 2, gravity: 0, life: 1, size: 0.1, grow: 0.5, kind: PUFF, heat: 0, cool: 1, shade: 0.4, opacity: 0.6, delay: 0, near: 0.6 };
 const rand = (a, b) => a + Math.random() * (b - a);
-let lastMusic = 0.5;
 
 class HeightLoader extends THREE.Loader {
   load(url, onLoad, onProgress, onError) {
@@ -174,11 +172,6 @@ function barrelSmoke(pool, f, ahead) {
   }
 }
 
-function toggleMusic() {
-  if (settings.music > 0) lastMusic = settings.music;
-  updateSettings({ music: settings.music > 0 ? 0 : lastMusic });
-}
-
 function useSoldierInput(live, keys) {
   useEffect(() => {
     if (!live) return;
@@ -194,8 +187,9 @@ function useSoldierInput(live, keys) {
         const squads = !!field.task?.squads;
         if (squads && e.code === 'Tab') table.held = true;
         if (squads && e.code === 'KeyB' && canShop()) wallet.closed = !wallet.closed;
-        if (squads && shop.now.open && /^Digit\d$/.test(e.code)) {
-          shopBuy((Number(e.code[5]) + 9) % 10);
+        const good = squads && shop.now.open ? KEYS.findIndex((k) => k.code === e.code) : -1;
+        if (good >= 0) {
+          shopBuy(good);
           return;
         }
         if (e.code === 'KeyV') press.look = true;
@@ -207,7 +201,6 @@ function useSoldierInput(live, keys) {
         if (e.code === 'Space') press.jump = true;
         if (e.code === 'KeyF') press.use = true;
         if (e.code === 'KeyH') press.heal = true;
-        if (e.code === 'KeyN') toggleMusic();
         if (/^Digit[1-8]$/.test(e.code)) press.slot = Number(e.code[5]) - 1;
       }
       keys.current[e.code] = true;

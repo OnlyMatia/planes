@@ -1,4 +1,3 @@
-import { musicContext } from './music.js';
 import { settings } from './settings.js';
 import { audio, initAudio, suspendAudio } from './sfxCore.js';
 
@@ -9,6 +8,14 @@ const SAMPLES = {
   volume: { name: 'boom0', gain: 0.32 },
 };
 let last = 0;
+let context = null;
+
+function open() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!context && AudioCtx) context = new AudioCtx();
+  if (context && context.state !== 'running') context.resume().catch(() => {});
+  return context;
+}
 
 export function previewSound(kind) {
   const spec = SAMPLES[kind];
@@ -19,7 +26,7 @@ export function previewSound(kind) {
     initAudio();
     suspendAudio();
   }
-  const ctx = musicContext();
+  const ctx = open();
   const buffer = audio.bank?.[spec.name];
   if (!ctx || !buffer) return;
   const t = ctx.currentTime;

@@ -10,6 +10,7 @@ import { vortexStrength } from './vortices.js';
 import WingVortices from './WingVortices.jsx';
 import { ownCapital } from './capitals.js';
 import { cloudDensity, cloudTransmittance } from './cloudField.js';
+import { air } from './airState.js';
 import { damageTarget, game, isDisabled, killPlayer } from './game.js';
 import { insideCapital } from './hull.js';
 import { CLOUD } from './cloudParams.js';
@@ -107,12 +108,6 @@ function pathClear(pos, sx, sz) {
 }
 
 let sorties = 0;
-let lastMusic = 0.5;
-
-function toggleMusic() {
-  if (settings.music > 0) lastMusic = settings.music;
-  updateSettings({ music: settings.music > 0 ? 0 : lastMusic });
-}
 
 function spawnPoint(mode, current) {
   if (mode === 'race') return terrainState.active && (current ? raceRespawn(spawnPos, spawnQuat) : raceSpawn(spawnPos, spawnQuat));
@@ -199,7 +194,7 @@ export default function Ship({ classId = 'f35', mode = 'ffa' }) {
         if (e.code === 'KeyF') game.input.flare = true;
         if (e.code === 'Space') game.input.maneuver = true;
         if (e.code === 'KeyB') game.input.bomb = true;
-        if (e.code === 'KeyN') toggleMusic();
+        if (e.code === 'Enter') air.go?.();
         if (e.code === 'KeyV') updateSettings({ view: settings.view === 'cockpit' ? 'chase' : 'cockpit' });
       }
       keys.current[e.code] = true;

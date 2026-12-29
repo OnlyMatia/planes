@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { tellAir } from './airState.js';
 import { flyJet, guideOverTerrain, resetFlightState } from './aiFlight.js';
 import { enemyBolts, fireBolt } from './bolts.js';
 import { turnLimit } from './flight.js';
 import { destroyEnemy, game, isDisabled } from './game.js';
 import { crashCrater } from './groundHits.js';
+import { getProfile } from './profile.js';
 import { gridPose, passGate, placeAtGate, race, rollingSpeed } from './race.js';
 import { slideAlong, trackDirection, trackPoint, trackValue } from './raceTrack.js';
 import { playFlyby, playLaser } from './sfx.js';
@@ -77,6 +79,9 @@ function equip(e) {
   const skill = clamp(SKILLS[(e.id + race.index * 4) % SKILLS.length] + (Math.random() - 0.5) * 0.12, 0, 1);
   e.fit = game.player.fit;
   e.armor = e.fit.armor;
+  e.jetClass = e.fit.classId;
+  e.jet = getProfile().jets[e.jetClass];
+  tellAir('jet', e.id, e.jet, e.jetClass);
   r.nextShot = game.time + 6 + Math.random() * 5;
   r.burst = 0;
   r.gun = 0;
@@ -195,7 +200,7 @@ function pickLane(r, dt) {
     if (o === r || o.down || o.time !== null) continue;
     const gap = o.s - r.s;
     if (gap < -45 || gap > 170) continue;
-    const apart = r.lateral - (o.player ? sideOf(o) : o.lateral);
+    const apart = r.lateral - (o.player || o.body.pilot ? sideOf(o) : o.lateral);
     if (Math.abs(apart) > WIDTH) continue;
     const near = gap < 0 ? 0.6 : 1.25 - gap / 170;
     want += (apart >= 0 ? 1 : -1) * (WIDTH - Math.abs(apart) * 0.5) * near;
@@ -296,6 +301,8 @@ export function updateRacer(e, dt) {
     return;
   }
   if (dt <= 0) return;
+  if (!r.fit) equip(e);
+  planSpeeds(track, game.player.fit);
   if (!e.alive) {
     if (!r.down) {
       r.down = true;

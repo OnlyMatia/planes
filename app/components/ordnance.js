@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { air, netId, puppet, tellAir } from './airState.js';
 import { hasAux, isPhased, takeAux } from './arsenal.js';
 import { markPlayerHit, segmentHitsSphere } from './bolts.js';
 import { spawnExplosion } from './explosions.js';
@@ -198,9 +199,10 @@ function startJammer(body) {
 export function useAux(body) {
   if (!body || !body.fit || !body.ammo || !body.alive || body.dead) return false;
   const id = body.fit.aux.id;
-  if (!body.fit.aux.active) return false;
+  if (!body.fit.aux.active || (puppet(body) && !air.applying)) return false;
   const count = takeAux(body);
   if (!count) return false;
+  tellAir('aux', netId(body.id));
   if (id === 'rockets') fireRockets(body, count);
   else if (id === 'mines') dropMine(body);
   else if (id === 'jammer') startJammer(body);

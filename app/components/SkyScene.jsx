@@ -7,7 +7,6 @@ import LoadingScreen from './LoadingScreen.jsx';
 import MainMenu from './MainMenu.jsx';
 import MenuScene from './MenuScene.jsx';
 import { MODE_INFO } from './modeInfo.js';
-import { listenForMusic, setMusic } from './music.js';
 import PauseMenu from './PauseMenu.jsx';
 import { loadProfile } from './profile.js';
 import { loadSettings, settings, settleQuality } from './settings.js';
@@ -199,13 +198,6 @@ export default function SkyScene() {
       window.removeEventListener('keydown', onKey);
     };
   }, [changePhase, resume, startMatch]);
-
-  useEffect(listenForMusic, []);
-
-  useEffect(() => {
-    if (phase === 'playing' || phase === 'pause') setMusic(mode, phase === 'pause' || mapOpen);
-    else setMusic('menu');
-  }, [phase, mode, mapOpen]);
 
   const menu = phase === 'menu';
   const waiting = !menu && !shown;
