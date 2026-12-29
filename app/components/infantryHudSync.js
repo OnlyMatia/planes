@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { game } from './game.js';
-import { eyeOf, field, heightOf, place, SCAN, sectorNow, zoneCount } from './infantry.js';
+import { callOf, eyeOf, field, heightOf, place, SCAN, sectorNow, zoneCount } from './infantry.js';
 import { heightNow, supply } from './infantrySupply.js';
 import { angleGap } from './infantryAi.js';
 import { bag } from './footBag.js';
@@ -17,7 +17,8 @@ import { leftOf, nameOf } from './infantryNature.js';
 import { meds } from './infantryMeds.js';
 import { clearLine, nav } from './infantryNav.js';
 import { held, kit, onFriend, watched } from './infantryPlayer.js';
-import { reasonNot, SHOP, wallet } from './roundShop.js';
+import { canShop, costOf, knifeNow, reasonNot, SHOP, wallet } from './roundShop.js';
+import { doors } from './yardDoors.js';
 import { TANK, tankHint, tankPrompt } from './infantryTank.js';
 import { createProjection, fade, fill, move, number, paint, present, project, show, text } from './mapHud.js';
 import { playMark, playRinging, playSector } from './sfxInfantry.js';
@@ -53,18 +54,44 @@ export function watchShop(fn) {
 export const readShop = () => shop.now;
 
 function syncShop() {
-  const { task, me } = field;
-  const open = !!task?.squads && task.round > 0 && task.frozen() && me.alive && !field.over && !bag.open;
+  const { task } = field;
+  if (task?.squads && task.phase === 'live' && wallet.live !== task.round) {
+    wallet.live = task.round;
+    wallet.closed = true;
+  }
+  const open = !wallet.closed && wallet.round === task?.round && canShop();
   const before = shop.now;
   if (!open) {
     if (!before.open) return;
     shop.now = CLOSED;
   } else {
     const why = SHOP.map((x) => reasonNot(kit, x));
-    if (before.open && before.cash === wallet.cash && why.every((x, i) => x === before.why[i])) return;
-    shop.now = { open, cash: wallet.cash, why };
+    const knife = knifeNow();
+    if (before.open && before.cash === wallet.cash && before.knife === knife && why.every((x, i) => x === before.why[i])) return;
+    shop.now = { open, cash: wallet.cash, why, knife, cost: SHOP.map(costOf) };
   }
   for (const fn of shop.watchers) fn();
+}
+
+const NO_TABLE = { open: false, teams: [] };
+export const table = { now: NO_TABLE, watchers: new Set(), held: false, at: -9 };
+
+export function watchTable(fn) {
+  table.watchers.add(fn);
+  return () => table.watchers.delete(fn);
+}
+
+export const readTable = () => table.now;
+
+function syncTable() {
+  const { task, me } = field;
+  const open = table.held && !!task?.squads && !field.over;
+  if (!open && !table.now.open) return;
+  if (open && table.now.open && Math.abs(field.time - table.at) < 0.4) return;
+  table.at = field.time;
+  const side = (team) => field.soldiers.filter((s) => s.team === team && (s.alive || s.outs || s.downs || s.human)).sort((a, b) => b.downs - a.downs || a.outs - b.outs).slice(0, 8).map((s) => ({ id: s.id, name: callOf(s), alive: s.alive, mine: s === me, downs: s.downs, outs: s.outs }));
+  table.now = open ? { open, teams: [{ name: 'Your team', tone: FRIEND, score: task.score[0], men: side(0) }, { name: 'Enemy team', tone: FOE, score: task.score[1], men: side(1) }] } : NO_TABLE;
+  for (const fn of table.watchers) fn();
 }
 
 export const MATES = 14;
@@ -152,7 +179,7 @@ function syncSector(hud) {
   if (on) text(hud.notice, field.notice.text);
   fade(hud.notice, on ? Math.min(1, age * 5, (4.5 - age) * 1.6) : 0);
   const first = field.time < 8 && !field.over;
-  if (first) text(hud.order, mission.order);
+  if (first) text(hud.order, task?.squads ? '' : mission.order);
   fade(hud.order, first ? Math.min(1, field.time * 2, (8 - field.time) * 1.2) : 0);
 }
 
@@ -514,9 +541,18 @@ function syncKit(hud) {
   text(hud.gun, kit.lob ? THROW_NAMES[kit.pick] : gun.name);
   paint(hud.gun, 'color', kit.lob ? WHITE : TIERS[gun.tier].tone);
   text(hud.mag, kit.lob ? String(kit.throws[kit.pick]) : gun.melee ? '' : String(stock.mag));
-  text(hud.reserve, kit.lob ? '' : gun.melee ? 'Left click to dig' : `/ ${stock.reserve}`);
+  text(hud.reserve, kit.lob ? '' : gun.knife ? 'Right click stabs' : gun.melee ? 'Left click to dig' : `/ ${stock.reserve}`);
   paint(hud.mag, 'color', !kit.lob && stock.mag <= gun.mag * 0.25 ? FOE : WHITE);
   fill(hud.load, kit.lob || gun.melee ? 1 : kit.reload > 0 ? kit.reload : stock.mag / gun.mag);
+  const squads = !!field.task?.squads;
+  present(hud.duelRows, squads);
+  present(hud.plainRows, !squads);
+  if (squads) {
+    text(hud.money, `$${wallet.cash.toLocaleString('en-US')}`);
+    present(hud.toolRow, wallet.tool);
+  }
+  hud.slots.forEach((el, i) => present(el, i < kit.slots.length));
+  hud.bombs.forEach((el, i) => present(el, !squads || THROWS[i] !== 'mine'));
   kit.slots.forEach((item, i) => {
     const el = hud.slots[i];
     const active = i === kit.at && !kit.lob;
@@ -562,7 +598,8 @@ function syncKit(hud) {
     else if (field.time < me.burnUntil) hint = 'You are on fire! Get away from the flames';
     else if (kit.patient) hint = kit.helping > 0 ? `Helping ${kit.patient.human || 'your friend'} up` : `F to help ${kit.patient.human || 'your friend'} up`;
     else if (kit.search > 0) hint = kit.chest?.type === 'set' ? 'Setting the bomb. Stand still' : kit.chest?.type === 'stop' ? 'Stopping the bomb. Stand still' : 'Setting the charge';
-    else if (kit.chest) hint = kit.chest.type === 'set' ? 'F to set the bomb' : kit.chest.type === 'stop' ? 'F to stop the bomb' : kit.chest.type === 'fuel' ? 'F to set a charge' : kit.chest.type === 'supply' ? 'F to open the supply crate' : kit.chest.type === 'body' ? 'F to search the soldier' : kit.chest.looted ? 'F to open the empty chest' : 'F to open the chest';
+    else if (kit.chest) hint = kit.chest.type === 'set' ? 'F to set the bomb' : kit.chest.type === 'stop' ? 'F to stop the bomb' : kit.chest.type === 'fuel' ? 'F to set a charge' : kit.chest.type === 'supply' ? 'F to open the supply crate' : kit.chest.type === 'body' ? (squads ? `F to take the ${GUNS[kit.chest.items[0]?.id]?.name.toLowerCase()}` : 'F to search the soldier') : kit.chest.looted ? 'F to open the empty chest' : 'F to open the chest';
+    else if (kit.door) hint = kit.door.want ? 'F to close the door' : 'F to open the door';
     else if (prompt) hint = prompt;
     else if (kit.holding) hint = kit.toss !== 'mine' ? 'Let go to throw' : kit.spot?.ok ? 'Let go to place the mine' : 'The mine does not fit here';
     else if (kit.lob && kit.throwing === 0) hint = 'Hold left click to aim · Scroll to change';
@@ -570,10 +607,11 @@ function syncKit(hud) {
     else if (field.time < kit.powerUntil && field.time > kit.powerUntil - 5) hint = 'Strong bullets run out soon';
     else if (kit.reload > 0) hint = 'Reloading';
     else if (struck) hint = struck.dead ? `${nameOf(struck)} destroyed` : `${nameOf(struck)} ${Math.ceil(leftOf(struck) * 100)}%`;
+    else if (squads && field.task.phase === 'live' && wallet.closed && canShop()) hint = 'B to buy';
     else if (me.hp < 45 && kit.heals > 0) hint = 'H to heal';
     else if (field.time - kit.healed < 1.6) hint = 'First aid kit picked up';
-    else if (me.hp < 30 && !gun.melee) hint = 'Find a white first aid kit';
-    else if (stock.mag === 0 && stock.reserve === 0) hint = 'No ammo. Switch guns or search fallen soldiers';
+    else if (me.hp < 30 && !gun.melee && !squads) hint = 'Find a white first aid kit';
+    else if (stock.mag === 0 && stock.reserve === 0) hint = squads ? 'No ammo. Take another gun' : 'No ammo. Switch guns or search fallen soldiers';
     else if (field.time - kit.picked < 1.6) hint = 'Ammo picked up';
     else if (stock.mag <= gun.mag * 0.25 && gun.mag > 5) hint = 'R to reload';
   }
@@ -715,6 +753,19 @@ function drawMap(canvas) {
   ctx.transform((-cos * k) / plate.scale, (-sin * k) / plate.scale, (sin * k) / plate.scale, (-cos * k) / plate.scale, half + k * (sin * dv - cos * du), half - k * (sin * du + cos * dv));
   ctx.drawImage(plate.canvas, 0, 0);
   ctx.restore();
+  for (const d of doors.list) {
+    if (d.broken) continue;
+    const hu = (Math.cos(d.turn) * d.wide) / 2;
+    const hv = (-Math.sin(d.turn) * d.wide) / 2;
+    ctx.beginPath();
+    ctx.moveTo(X(d.u - hu, d.v - hv), Y(d.u - hu, d.v - hv));
+    ctx.lineTo(X(d.u + hu, d.v + hv), Y(d.u + hu, d.v + hv));
+    ctx.lineWidth = d.open > 0.5 ? 1.2 : 3;
+    ctx.setLineDash(d.open > 0.5 ? [2.5, 3] : []);
+    ctx.strokeStyle = AMBER;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   const tank = field.tank;
   if (tank && !tank.dead) {
     const x = X(tank.u, tank.v);
@@ -894,6 +945,7 @@ export function syncInfantryHud(camera, size, dt) {
   syncFlags(hud, camera, size);
   syncSites(hud, camera, size);
   syncShop();
+  syncTable();
   syncScan(hud, camera, size);
   syncSupply(hud, camera, size);
   syncTags(hud, camera, size);

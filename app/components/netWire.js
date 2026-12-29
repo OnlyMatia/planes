@@ -1,6 +1,6 @@
 import { GUN_IDS } from './infantryGuns.js';
 
-export const VERSION = 4;
+export const VERSION = 5;
 export const SEND_GAP = 0.05;
 const HEAD = 12;
 const EACH = 24;

@@ -1,4 +1,5 @@
 import { award, game, setResult } from './game.js';
+import { playerName } from './settings.js';
 import { battle } from './infantryMaps.js';
 import { blockedAt, buildNav, findPath, floorAt, groundAt, resetNav } from './infantryNav.js';
 import { board, checkpoint, drop, FALLING, hangBots, jumps, mustJump, newDrop, planDrop, planeAt, PLANE, updateWaiting } from './infantryDrop.js';
@@ -13,6 +14,7 @@ import { resetSupply } from './infantrySupply.js';
 import { resetTags } from './infantryTags.js';
 import { createTask } from './infantryTasks.js';
 import { net, tell } from './netState.js';
+import { resetDoors } from './yardDoors.js';
 
 export const ALLIES = 12;
 export const FOES = 22;
@@ -99,7 +101,7 @@ export function createSoldier(id, team) {
     crouch: 0, duck: false, stride: 0, aim: 0, recoil: 0, reload: 0, reloadAt: 0, throwing: 0, hurt: 0, fall: 1, fallSide: 1, seed: Math.random(),
     respawnAt: 0, diedAt: -100, rounds: 30, fireAt: 0, burst: 0, target: null, seenAt: -9, visible: false, spotted: 0, knownU: 0, knownV: 0,
     thinkAt: 0, path: [], step: 0, cover: null, state: 'idle', until: 0, peek: false, peekAt: 0, side: 0, grenadeAt: 0, lastHit: -10, stuck: 0, sprint: false, chased: 0, lookYaw: 0, hidden: false, shield: 0, watched: 0, shellAt: -9, order: null, lane: null, leg: 0, carry: null, human: '', lives: 0, strike: null, armor: 0, seat: null, inside: false, board: null, struckAt: -10, struckU: 0, struckV: 0,
-    arm: '', quiet: false, down: 0, lift: 0, medic: null, rescue: null, helping: null, helpUntil: 0, post: null, burnUntil: 0, burnBy: null, raisedAt: -10, air: 0, hang: 0, floor: 0, landed: false, drop: null, missed: -10, blindUntil: 0, how: '', spare: false, knocks: 0, downs: 0, low: false, guards: false,
+    arm: '', quiet: false, down: 0, lift: 0, medic: null, rescue: null, helping: null, helpUntil: 0, post: null, burnUntil: 0, burnBy: null, raisedAt: -10, air: 0, hang: 0, floor: 0, landed: false, drop: null, missed: -10, blindUntil: 0, how: '', spare: false, knocks: 0, downs: 0, outs: 0, cash: 800, tool: false, pocket: {}, sway: 1, swayAt: 0, pathAt: -9, low: false, guards: false,
   };
 }
 
@@ -116,10 +118,6 @@ export function levelOf(team) {
   if (team === 0) return null;
   if (field.fair) return FAIR;
   const { id } = battle.mission;
-  if (id === 'bomb') {
-    const [ours, theirs] = field.task.score;
-    return ours >= theirs ? FAIR : LEVELS[ours === theirs - 1 ? 3 : 2];
-  }
   const stage = id === 'ctf' ? CTF_LEVEL + field.task.score[0] : field.stage;
   return LEVELS[clamp(stage, 0, LEVELS.length - 1)];
 }
@@ -316,6 +314,7 @@ export function startField() {
   resetGear();
   resetTags();
   resetSupply();
+  resetDoors();
   stockChests();
   field.how = '';
   field.feed.length = 0;
@@ -538,17 +537,24 @@ export function fallen(s, by, head) {
   tell('down', s.id, by ? by.id : -1, head ? 1 : 0, s.fallSide, s.how || '');
   if (!slip) layBody(s);
   if (net.role !== 'server') credit(s, by, head);
-  else if (by && by.team !== s.team) by.downs += 1;
+  else {
+    s.outs += 1;
+    if (by && by.team !== s.team) by.downs += 1;
+  }
 }
 
+const CALLS = ['Rex', 'Otto', 'Milo', 'Nash', 'Vito', 'Leo', 'Zed', 'Bruno', 'Finn', 'Gus', 'Ivo', 'Kai', 'Luka', 'Max', 'Niko', 'Oskar', 'Paul', 'Remy', 'Sven', 'Toma', 'Udo', 'Vern', 'Wade'];
+export const callOf = (s) => s.human || (s === field.me ? playerName() : CALLS[(s.id * 7) % CALLS.length]);
+
 export function credit(s, by, head, how = s.how) {
-  const { me } = field;
+  const { me, task } = field;
+  s.outs += 1;
   if (by && by !== s && by.team !== s.team) by.downs += 1;
-  if (by && by !== s && by.human && s.human) {
-    field.feed.push({ at: field.time, by: by.human, who: s.human, byTeam: by.team, team: s.team, how, head });
+  if (by && by !== s && (task?.squads || (by.human && s.human))) {
+    field.feed.push({ at: field.time, by: callOf(by), who: callOf(s), byTeam: by.team, team: s.team, how, head });
     if (field.feed.length > 5) field.feed.shift();
   }
-  if (s.team !== me.team) {
+  if (s.team !== me.team && !task?.squads) {
     field.drops.push({ u: s.u, v: s.v, y: s.y, until: field.time + 26, spin: Math.random() * 6.28, med: false });
     if (field.drops.length > 24) field.drops.shift();
   }
@@ -564,6 +570,11 @@ export function credit(s, by, head, how = s.how) {
   if (game.streak % (field.task?.squads ? SCAN.squad : SCAN.need) === 0) {
     field.scanUntil = field.time + SCAN.time;
     game.awards.push({ text: `${game.streak} in a row! You see every enemy for ${SCAN.time} seconds`, coins: 0, at: game.time });
+  }
+  if (task?.paid) {
+    const cash = task.paid(how);
+    award(`${callOf(s)} down${head ? ' · head' : ''} · +$${cash}`, 300 * (head ? 1.5 : 1), true);
+    return;
   }
   const bonus = Math.min(2, 1 + Math.max(0, game.streak - 1) * 0.1);
   award(`${s.human || 'Enemy'} down${head ? ' · perfect shot' : ''}${bonus > 1 ? ` · streak ×${bonus.toFixed(1)}` : ''}`, 300 * bonus * (head ? 1.5 : 1), true);

@@ -64,6 +64,20 @@ function trade(slot, give, done) {
   touchBag();
 }
 
+export function swapWith(chest, give, done) {
+  if (net.role === 'client') {
+    if (bag.pending && performance.now() - bag.pending.at < 1500) return;
+    bag.pending = { chest, slot: 0, done, at: performance.now() };
+    ask('trade', chest.id, 0, keyOf(chest.items[0]), give);
+    return;
+  }
+  const took = chest.items[0];
+  chest.items[0] = give;
+  emptied(chest);
+  done(took);
+  playPickup();
+}
+
 export function chestChanged(id, slot, item, by) {
   const chest = containerOf(id);
   if (!chest) return;

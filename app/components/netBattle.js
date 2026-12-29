@@ -28,6 +28,7 @@ import { playerName, settings } from './settings.js';
 import { playFlame, playHeal, playHurt, playImpact, playShot, playStep } from './sfxInfantry.js';
 import { strideLength } from './soldierModel.js';
 import * as THREE from 'three';
+import { breakDoor, setDoor } from './yardDoors.js';
 
 const DELAY = 0.12;
 const TAU = Math.PI * 2;
@@ -120,6 +121,8 @@ const HISTORY = {
   },
   untag: ([who]) => dropTag(who),
   renew: () => renewField(),
+  door: ([id, want]) => setDoor(id, want),
+  doorgone: ([id]) => breakDoor(id),
   supply([id, u, v, y, at, items]) {
     addSupply(id, u, v, y, at, items);
   },
@@ -138,6 +141,7 @@ function shotBy([id, u, y, v, kind, nu, ny, nv, tree, shown, size, mounted, arm]
   const { quiet } = GUNS[gun];
   s.recoil = 1;
   if (!quiet) s.loud = field.time;
+  else s.hushed = field.time;
   if (mounted && field.tank) {
     field.tank.mgTip(tip);
     place(tip.u, tip.y, tip.v, muzzle);
@@ -259,6 +263,7 @@ const EVENTS = {
   name([id, name]) {
     field.soldiers[id].human = name;
     field.soldiers[id].downs = 0;
+    field.soldiers[id].outs = 0;
   },
   worn: ([i, left]) => wear(nav.props[i], left),
   ...HISTORY,
@@ -307,7 +312,10 @@ function enter(w) {
   for (const name of ['debris', 'puffs', 'cracks', 'thuds', 'fell', 'shatter']) field.fx[name].length = 0;
   for (const s of field.soldiers) s.human = '';
   for (const [id, name] of w.names) field.soldiers[id].human = name;
-  for (const s of field.soldiers) s.downs = w.downs[s.id] || 0;
+  for (const s of field.soldiers) {
+    s.downs = w.downs[s.id] || 0;
+    s.outs = w.outs[s.id] || 0;
+  }
   setState(w.state);
   field.notice.text = battle.mission.order;
   field.notice.at = field.time;

@@ -5,13 +5,14 @@ import { crater } from './groundHits.js';
 import { eyeOf, fallen, field, heightOf, place, rand } from './infantry.js';
 import { canFall, knock, release } from './infantryDown.js';
 import { burst, shakeMines, shootMines } from './infantryGear.js';
-import { BLASTS, GUN_IDS, powerAt, THROWS } from './infantryGuns.js';
+import { BLASTS, duel, GUN_IDS, pierceOf, powerAt, THROWS } from './infantryGuns.js';
 import { breakPane, paneHit } from './infantryCarve.js';
 import { KEEP, MOST_WALLS, passWall, punch, wooden } from './infantryHoles.js';
 import { castRay, clearLine, groundAt, nav, ray } from './infantryNav.js';
 import { PROPS } from './infantryLayout.js';
 import { chipProp, debris, gust, shakeWoods, woundTree } from './infantryNature.js';
 import { ask, cm, follows, mm, tell } from './netState.js';
+import { blastDoors } from './yardDoors.js';
 import { playBlast, playBounce, playHurt, playImpact, playWhiz } from './sfxInfantry.js';
 
 const GRAVITY = 14;
@@ -44,8 +45,12 @@ export function harm(s, amount, by, head = false, quiet = false) {
     if (by === field.me && by && by !== s) field.mark = { at: field.time, head, down: false, friend: s.team === by.team };
     return true;
   }
-  let hurtBy = s.player && !(by?.player && by !== s) ? amount * 0.46 : amount;
-  if (s.armor > 0) {
+  let hurtBy = !duel && s.player && !(by?.player && by !== s) ? amount * 0.46 : amount;
+  if (duel && s.armor > 0) {
+    const share = field.how ? 0.6 : pierceOf(s.how);
+    s.armor = Math.max(0, s.armor - amount * (1 - share) * 0.7);
+    hurtBy = amount * share;
+  } else if (s.armor > 0) {
     const taken = Math.min(s.armor, hurtBy);
     s.armor -= taken;
     hurtBy -= taken;
@@ -223,6 +228,7 @@ export function blast(kind, u, y, v, by, real = true) {
   if (real) shakeMines(u, y, v, radius * 0.6);
   if (real) field.tank?.hurt(kind, u, y, v, by);
   if (real) field.task?.hurt?.(kind, u, y, v, by);
+  if (real) blastDoors(kind, u, y, v);
   field.how = kind;
   for (const s of real ? field.soldiers : []) {
     if (!s.alive || s.inside) continue;

@@ -1,6 +1,6 @@
 const KEY = 'air-battle-settings';
 
-export const DEFAULTS = { sensitivity: 1, invertY: false, volume: 0.8, music: 0.5, engine: 0.8, effects: 1, alerts: 0.8, quality: 'high', sky: 'dynamic', mode: 'ffa', task: 'random', view: 'chase', name: '', online: false, room: 'bomb', team: 'auto' };
+export const DEFAULTS = { sensitivity: 1, invertY: false, volume: 0.8, music: 0.5, engine: 0.8, effects: 1, alerts: 0.8, quality: 'high', sky: 'dynamic', mode: 'ffa', task: 'random', view: 'chase', name: '', online: false, room: 'bomb', team: 'auto', knife: 'karambit' };
 
 export const SKIES = ['dynamic', 'day', 'sunset', 'night', 'rain', 'storm'];
 export const TEAMS = ['auto', '1', '2'];

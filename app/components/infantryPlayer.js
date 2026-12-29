@@ -8,19 +8,21 @@ import { drop, flyDown } from './infantryDrop.js';
 import { callStrike, harm, hit, launchRocket, shoot, throwShell, trace, traceShell } from './infantryFight.js';
 import { sprayFire } from './infantryFire.js';
 import { mineSpot, placeMine, veiled } from './infantryGear.js';
-import { FUSES, GRENADE_GAP, GUNS, MOST, START_SLOTS, START_THROWS, THROWS } from './infantryGuns.js';
+import { duel, FUSES, GRENADE_GAP, GUNS, MOST, START_SLOTS, START_THROWS, THROWS } from './infantryGuns.js';
 import { BAG_SLOTS, isGun, newGun } from './infantryLoot.js';
 import { castRay, castSight, clearLine, floorAt, holdBank, nav, pushOut, ray } from './infantryNav.js';
 import { debris, hurtProp, stuffOf, woundTree } from './infantryNature.js';
 import { collectMeds, HEALS, START_HEALS, healSelf } from './infantryMeds.js';
-import { buy, countCash, emptyWallet, newRound, wallet } from './roundShop.js';
+import { emptyWallet, newRound, payAct, wallet } from './roundShop.js';
 import { ready } from './infantrySupply.js';
 import { sendTag } from './infantryTags.js';
 import { firstSeat, rideTank, tankNear } from './infantryTank.js';
 import { ask, cm, mm, net } from './netState.js';
+import { grabGun } from './gunSwap.js';
 import { settings } from './settings.js';
 import { strideLength } from './soldierModel.js';
-import { playDig, playEmpty, playFlame, playKit, playPickup, playRadio, playShot, playStep, playThrow } from './sfxInfantry.js';
+import { playDig, playEmpty, playFlame, playKit, playPickup, playRadio, playShot, playSlash, playSpin, playStep, playThrow } from './sfxInfantry.js';
+import { doorNear, toggleDoor } from './yardDoors.js';
 
 const LOOK = 0.0021;
 const WALK = 4.2;
@@ -43,10 +45,10 @@ const RAISED = 0.44;
 export const kit = {
   gun: 'rifle', at: 0, last: 1, slots: [], bag: [], throws: { ...START_THROWS }, pick: 'grenade', toss: 'grenade', lob: false, ready: 0, radios: 0, revives: 0, selfUp: 0, spot: null, fireAt: 0, held: false, switchAt: -10, readyAt: 0, bloom: 0,
   aim: 0, sprint: 0, air: 0, land: 0, bob: 0, reload: 0, cycle: 0, recoil: 0, fired: false, throwing: 0, tossed: false, throwAt: 0,
-  lookX: 0, lookY: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, deadFor: 0, picked: -10, dry: -10, jumpAt: -10, mantle: null, chest: null, search: 0, powerUntil: -1, supplied: -1, holding: false, swing: 0, struck: false, watch: -1, heals: START_HEALS, healing: 0, healed: -10, arc: { points: [], first: 0 },
+  lookX: 0, lookY: 0, riseP: 0, riseY: 0, climb: 0, speed: 0, lift: 0, deadFor: 0, picked: -10, dry: -10, jumpAt: -10, mantle: null, chest: null, search: 0, powerUntil: -1, supplied: -1, holding: false, swing: 0, stab: false, struck: false, look: 0, drawnAt: -10, door: null, watch: -1, heals: START_HEALS, healing: 0, healed: -10, arc: { points: [], first: 0 },
 };
 
-export const press = { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false, tag: false };
+export const press = { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false, tag: false, look: false };
 
 export const held = () => kit.slots[kit.at];
 
@@ -56,7 +58,7 @@ export function refill() {
     item.mag = GUNS[item.id].mag;
     item.reserve = Math.max(item.reserve, GUNS[item.id].reserve);
   }
-  if (!field.task?.squads) kit.throws.grenade = MOST;
+  if (!duel) kit.throws.grenade = MOST;
 }
 
 export function fixHands() {
@@ -76,6 +78,8 @@ export function fixHands() {
   kit.cycle = 0;
   kit.bloom = 0;
   kit.swing = 0;
+  kit.look = 0;
+  kit.drawnAt = field.time;
   kit.readyAt = field.time + GUNS[id].raise + 0.38;
 }
 
@@ -91,7 +95,7 @@ export function resetKit() {
 }
 
 export function clearPress() {
-  Object.assign(press, { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false, tag: false });
+  Object.assign(press, { fire: false, reload: false, grenade: false, strike: false, jump: false, slot: -1, wheel: 0, rocket: false, use: false, heal: false, tag: false, look: false });
 }
 
 export function putAway() {
@@ -115,6 +119,8 @@ function swap(at) {
   if (!item || at === kit.at || kit.holding) return;
   const { id } = item;
   kit.swing = 0;
+  kit.look = 0;
+  kit.drawnAt = field.time;
   kit.last = kit.at;
   kit.at = at;
   kit.gun = id;
@@ -122,7 +128,8 @@ function swap(at) {
   kit.cycle = 0;
   kit.bloom = 0;
   kit.readyAt = field.time + GUNS[id].raise + 0.38;
-  playKit('swap');
+  if (GUNS[id].knife) playSpin(id, 0.12);
+  else playKit('swap');
 }
 
 function startReload() {
@@ -271,6 +278,71 @@ function strikeWith(me) {
   playDig('dirt');
 }
 
+function cutWith(me, stab) {
+  const gun = GUNS[kit.gun];
+  aimDirection(me.yaw, me.pitch);
+  const reach = stab ? 2.05 : 2.35;
+  trace(me, me.u, eyeOf(me), me.v, dir.u, dir.y, dir.v, reach);
+  const o = hit.distance < reach - 0.01 ? hit.soldier : null;
+  if (o) {
+    const behind = Math.cos(o.yaw - me.yaw) > 0.45;
+    const damage = stab ? (behind ? 200 : gun.stab) : behind ? 90 : gun.damage;
+    ask('cut', o.id, stab ? 1 : 0);
+    harm(o, damage, me, false);
+    playSlash(true);
+    return;
+  }
+  if (hit.distance < reach - 0.01) {
+    const stuff = ray.solid ? stuffOf(ray.solid.type) : 'dirt';
+    debris(stuff, hit.u, hit.y, hit.v, 2, 0.5, -dir.u, -dir.v);
+    playDig(stuff);
+    if (ray.solid?.prop && stuff === 'wood') {
+      ask('pick', ray.solid.prop.id, cm(hit.u), cm(hit.y), cm(hit.v), mm(dir.u), mm(dir.v));
+      hurtProp(ray.solid.prop, 90, dir.u, dir.v, me, 1, { u: hit.u, y: hit.y, v: hit.v });
+    }
+    return;
+  }
+  playSlash(false);
+}
+
+function swingKnife(me, dt, light, heavy) {
+  if (kit.swing > 0) {
+    kit.swing += dt / (kit.stab ? 0.95 : GUNS[kit.gun].gap);
+    if (!kit.struck && kit.swing > (kit.stab ? 0.3 : 0.28)) {
+      kit.struck = true;
+      cutWith(me, kit.stab);
+    }
+    if (kit.swing >= 1) kit.swing = 0;
+    return;
+  }
+  if ((!light && !heavy) || field.time < kit.readyAt - 0.1 || kit.throwing > 0) return;
+  kit.stab = !light;
+  kit.swing = 0.0001;
+  kit.side = -(kit.side || 1);
+  kit.struck = false;
+  kit.look = 0;
+}
+
+const LOOK_TIME = { karambit: 3.4, flip: 3.2, bayonet: 3, butterfly: 3.6 };
+
+function lookOver(dt, busy) {
+  const gun = GUNS[kit.gun];
+  if (busy) {
+    kit.look = 0;
+    return;
+  }
+  if (press.look && kit.look === 0) {
+    kit.look = 0.0001;
+    if (gun.knife) playSpin(kit.gun, 0.25);
+    else playKit('swap');
+  }
+  if (kit.look === 0) return;
+  const was = kit.look;
+  kit.look += dt / (LOOK_TIME[kit.gun] || 2.8);
+  if (gun.knife && was < 0.5 && kit.look >= 0.5) playSpin(kit.gun, 0);
+  if (kit.look >= 1) kit.look = 0;
+}
+
 function swingPick(me, dt, wants) {
   if (kit.swing > 0) {
     kit.swing += dt / GUNS.pick.gap;
@@ -303,7 +375,8 @@ function fire(me, muzzle) {
   const kick = gun.kick * (1 - kit.aim * 0.32) * (1 - me.crouch * 0.2);
   kit.riseP += kick * rand(0.85, 1.15);
   kit.riseY += kick * rand(-0.42, 0.42);
-  if (!gun.quiet) me.loud = field.time;
+  if (gun.quiet) me.hushed = field.time;
+  else me.loud = field.time;
   const ey = eyeOf(me);
   if (gun.flame) {
     sprayFire(me, dir.u, dir.y, dir.v);
@@ -371,10 +444,16 @@ function arms(me, dt, input, muzzleAt) {
     kit.cycle = 0;
     return;
   }
+  if (gun.knife) {
+    swingKnife(me, dt, firing || press.fire, input.zoom);
+    lookOver(dt, kit.swing > 0 || kit.throwing > 0 || kit.search > 0);
+    return;
+  }
   if (gun.melee) {
     swingPick(me, dt, firing || press.fire);
     return;
   }
+  lookOver(dt, firing || kit.reload > 0 || kit.throwing > 0 || kit.aim > 0.3 || kit.search > 0);
   if (kit.cycle > 0) {
     kit.cycle += dt / gun.gap;
     if (kit.cycle >= 1) kit.cycle = 0;
@@ -531,6 +610,10 @@ function useChest(me, dt) {
   kit.chest = near;
   if (!near) return;
   if (press.use && kit.search === 0) {
+    if (!plant && duel) {
+      grabGun(near);
+      return;
+    }
     if (!plant) {
       openBag(near);
       return;
@@ -545,8 +628,14 @@ function useChest(me, dt) {
   if (kit.search < 1) return;
   kit.search = 0;
   kit.chest = null;
+  if (duel) payAct();
   if (net.role === 'client') ask('plant');
   else field.task.plant(me);
+}
+
+export function takeSlot(at) {
+  if (kit.slots[at]) swap(at);
+  fixHands();
 }
 
 export function backInAction() {
@@ -570,7 +659,7 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
   const t = field.time;
   const rounds = !!field.task?.squads && field.task.round > 0;
   if (rounds) {
-    countCash(me);
+    if (!me.alive) wallet.fell = true;
     if (me.alive && wallet.round !== field.task.round) {
       newRound(kit);
       fixHands();
@@ -607,7 +696,7 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
   }
   const gun = GUNS[kit.gun];
   const busy = kit.reload > 0 || kit.throwing > 0;
-  const wantAim = input.zoom && !kit.lob && kit.throwing === 0 && t >= kit.readyAt - 0.2;
+  const wantAim = input.zoom && !gun.knife && !kit.lob && kit.throwing === 0 && t >= kit.readyAt - 0.2;
   const slow = 1 - (1 - (gun.scope ? 0.2 : 0.62)) * kit.aim;
   const sense = LOOK * settings.sensitivity * slow;
   kit.lookX = -input.look.dx * sense;
@@ -632,11 +721,10 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
 
   const still = rounds && field.task.frozen();
   if (still) {
-    if (press.slot >= 0) {
-      const at = buy(kit, press.slot);
-      if (at >= 0) swap(at);
-    }
+    const { slot, look } = press;
     clearPress();
+    if (slot >= 0) press.slot = slot;
+    press.look = look;
     keys = STILL;
     input = STILL;
   }
@@ -663,6 +751,13 @@ export function stepPlayer(dt, keys, input, muzzleAt) {
   }
   if (kit.mantle) {
     climbOn(me, dt);
+    clearPress();
+    return;
+  }
+  kit.door = duel ? doorNear(me) : null;
+  if (press.use && kit.door && !kit.chest) {
+    if (toggleDoor(kit.door)) playKit('pin');
+    else playEmpty();
     clearPress();
     return;
   }

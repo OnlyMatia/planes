@@ -25,11 +25,12 @@ texture.generateMipmaps = true;
 texture.needsUpdate = true;
 
 export const dig = { ready: false, version: 0, touched: [] };
-export const digUniforms = { digTex: { value: texture }, digOn: { value: 0 } };
+export const digUniforms = { digTex: { value: texture }, digOn: { value: 0 }, digLook: { value: 0 } };
 
 export const digGLSL = `
 uniform sampler2D digTex;
 uniform float digOn;
+uniform float digLook;
 
 vec2 digPlace(vec2 xz) {
   vec2 d = xz - battleAt.xy;

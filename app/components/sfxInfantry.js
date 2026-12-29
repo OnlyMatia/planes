@@ -21,6 +21,9 @@ export function playShot(gun, position, id = 0) {
     } else if (gun === 'golden') {
       play('shotSniper', null, { gain: 0.7, rate: 1.08 * vary(0.03), bus: 'gun', priority: 3, echo: 0.24, limit: 3 });
       play('clink', null, { gain: 0.2, rate: 1.9, bus: 'gun', priority: 1 });
+    } else if (gun === 'pistol') play('shotRifle0', null, { gain: 0.5, rate: 1.42 * vary(0.04), bus: 'gun', priority: 2, echo: 0.1, limit: 4 });
+    else if (gun === 'magnum') {
+      play('shotHeavy1', null, { gain: 0.8, rate: 1.16 * vary(0.03), bus: 'gun', priority: 3, echo: 0.22, limit: 3 });
     } else if (gun === 'marks') play('shotSniper', null, { gain: 0.6, rate: 1.24 * vary(0.03), bus: 'gun', priority: 2, echo: 0.2, limit: 4 });
     else if (gun === 'launcher') {
       play('rocket', null, { gain: 0.42, rate: 1.25, bus: 'gun', priority: 2, limit: 2 });
@@ -40,8 +43,8 @@ export function playShot(gun, position, id = 0) {
     if (gate(`far${id}`, 0.085)) play(pick('shotFar', 2), position, { gain: 0.9, rate: vary(0.08), ref: 40, max: 900, priority: 0, echo: 0.2, limit: 5 });
     return;
   }
-  const name = gun === 'lmg' || gun === 'shotgun' ? pick('shotHeavy', 2) : gun === 'marks' || gun === 'golden' || gun === 'heavy' || gun === 'sniper' ? 'shotSniper' : pick('shotRifle', 3);
-  play(name, position, { gain: 0.8, rate: vary(0.05), ref: 9, max: 400, priority: d < 40 ? 1 : 0, echo: 0.16, limit: 5, tone: 2600 + 16000 * Math.exp(-d / 45) });
+  const name = gun === 'lmg' || gun === 'shotgun' || gun === 'magnum' ? pick('shotHeavy', 2) : gun === 'marks' || gun === 'golden' || gun === 'heavy' || gun === 'sniper' ? 'shotSniper' : pick('shotRifle', 3);
+  play(name, position, { gain: 0.8, rate: vary(0.05) * (gun === 'pistol' ? 1.4 : gun === 'magnum' ? 1.15 : 1), ref: 9, max: 400, priority: d < 40 ? 1 : 0, echo: 0.16, limit: 5, tone: 2600 + 16000 * Math.exp(-d / 45) });
 }
 
 export function playWhiz(position) {
@@ -141,6 +144,28 @@ export function playCanopy(position) {
 
 export function playThrow() {
   play('whoosh', null, { gain: 0.16, rate: 1.7, priority: 1, bus: 'gun' });
+}
+
+export function playSlash(hit) {
+  if (!live()) return;
+  play('whoosh', null, { gain: 0.24, rate: 2.2 * vary(0.08), priority: 2, bus: 'gun' });
+  if (hit) play('thud', null, { gain: 0.42, rate: 1.5, priority: 2, bus: 'gun', delay: 0.02 });
+}
+
+const CLICKS = { karambit: [[0, 2.7, 0.1], [0.3, 3, 0.08]], flip: [[0, 2.2, 0.16], [0.07, 1.7, 0.2]], bayonet: [[0, 1.9, 0.12]], butterfly: [[0, 2.5, 0.16], [0.12, 2.9, 0.14], [0.26, 2.3, 0.16], [0.42, 2.7, 0.14], [0.56, 2.1, 0.2]] };
+
+export function playSpin(kind, wait = 0) {
+  if (!live()) return;
+  for (const [at, rate, gain] of CLICKS[kind] || []) play('clink', null, { gain, rate: rate * vary(0.05), priority: 2, bus: 'gun', delay: wait + at });
+  play('whoosh', null, { gain: 0.09, rate: 2.6, priority: 1, bus: 'gun', delay: wait });
+}
+
+export function playGate(spot, opens) {
+  if (!live()) return;
+  const p = { ...place(spot.u, spot.y, spot.v, beepAt) };
+  play('bolt', p, { gain: 0.9, rate: 0.5, ref: 9, max: 120, priority: 2 });
+  play('hitStone0', p, { gain: 0.55, rate: opens ? 0.34 : 0.28, ref: 9, max: 120, priority: 2, delay: 0.12 });
+  play('thud', p, { gain: 0.8, rate: opens ? 0.6 : 0.46, ref: 9, max: 120, priority: 2, delay: 0.95 });
 }
 
 export function playEmpty() {

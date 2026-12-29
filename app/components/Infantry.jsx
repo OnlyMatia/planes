@@ -32,7 +32,7 @@ import { BattleForest } from './infantryForest.js';
 import { Grass } from './infantryGrass.js';
 import { updateGusts } from './infantryGust.js';
 import { GUNS, STRIKE_COOLDOWN } from './infantryGuns.js';
-import { syncInfantryHud } from './infantryHudSync.js';
+import { shop, syncInfantryHud, table } from './infantryHudSync.js';
 import { battle, FIELD, WOODS } from './infantryMaps.js';
 import { buildNav } from './infantryNav.js';
 import { updateNature } from './infantryNature.js';
@@ -58,6 +58,10 @@ import { createRocketGeometry, createThrowGeometry, createViewModel } from './we
 import { BombScene } from './bombModel.js';
 import { updateSupply } from './infantrySupply.js';
 import { ScopeGlare } from './scopeGlare.js';
+import { canShop, wallet } from './roundShop.js';
+import { shopBuy, shopClick, shopMove } from './shopPointer.js';
+import { updateDoors } from './yardDoors.js';
+import { YARD } from './yardPlan.js';
 import { SupplyScene } from './supplyModel.js';
 
 const FOV = 72;
@@ -187,7 +191,15 @@ function useSoldierInput(live, keys) {
         return;
       }
       if (!e.repeat && !game.paused) {
-        if ((e.code === 'Tab' || e.code === 'KeyI') && field.me.alive && !field.me.air && !field.me.down && !field.me.seat && !field.over) openBag();
+        const squads = !!field.task?.squads;
+        if (squads && e.code === 'Tab') table.held = true;
+        if (squads && e.code === 'KeyB' && canShop()) wallet.closed = !wallet.closed;
+        if (squads && shop.now.open && /^Digit\d$/.test(e.code)) {
+          shopBuy((Number(e.code[5]) + 9) % 10);
+          return;
+        }
+        if (e.code === 'KeyV') press.look = true;
+        if (!squads && (e.code === 'Tab' || e.code === 'KeyI') && field.me.alive && !field.me.air && !field.me.down && !field.me.seat && !field.over) openBag();
         if (e.code === 'KeyR') press.reload = true;
         if (e.code === 'KeyG') press.grenade = true;
         if (e.code === 'KeyE') press.strike = true;
@@ -201,6 +213,7 @@ function useSoldierInput(live, keys) {
       keys.current[e.code] = true;
     };
     const up = (e) => {
+      if (e.code === 'Tab') table.held = false;
       keys.current[e.code] = false;
     };
     let middle = -1e4;
@@ -211,6 +224,10 @@ function useSoldierInput(live, keys) {
         input.firing = false;
         input.zoom = false;
         pointerDown(e);
+        return;
+      }
+      if (shop.now.open) {
+        shopClick(e);
         return;
       }
       if (e.button === 0) {
@@ -241,11 +258,16 @@ function useSoldierInput(live, keys) {
         pointerMove(e);
         return;
       }
+      if (shop.now.open && !game.paused) {
+        shopMove(e);
+        return;
+      }
       if (!document.pointerLockElement || game.paused) return;
       input.look.dx += e.movementX;
       input.look.dy += e.movementY;
     };
     const blur = () => {
+      table.held = false;
       input.firing = false;
       input.zoom = false;
       if (kit.throwing > 0) putAway();
@@ -334,6 +356,7 @@ function buildWorld(scene) {
 }
 
 const shown = new Uint8Array(BODIES);
+const sizeOfArm = (id) => (GUNS[id]?.side ? 1 : GUNS[id]?.knife ? 2 : 0);
 
 function poseCrowd(world) {
   const { crowd, poses } = world;
@@ -353,6 +376,7 @@ function poseCrowd(world) {
     const cos = Math.cos(s.yaw);
     p.moveX = s.alive ? s.vu * cos - s.vv * sin : 0;
     p.moveZ = s.alive ? s.vu * sin + s.vv * cos : 0;
+    p.small = sizeOfArm(s.arm);
     p.stride = s.stride;
     p.crouch = s.crouch;
     p.aim = s.aim;
@@ -375,7 +399,7 @@ function poseCrowd(world) {
     const p = poses[id];
     shown[b.slot] = 1;
     place(b.u, b.y - sunk(b), b.v, p.position);
-    Object.assign(p, { yaw: worldYaw(b.yaw), crawl: 0, pitch: 0, moveX: 0, moveZ: 0, stride: 0, crouch: 0, aim: 0, recoil: 0, reload: 0, throwing: 0, hurt: 0, fall: Math.min(1, (t - b.at) / 0.8), fallSide: b.side, team: b.team, seed: b.seed, hero: b.hero, time: b.at });
+    Object.assign(p, { yaw: worldYaw(b.yaw), small: GUNS[b.items[0]?.id]?.side ? 1 : 0, crawl: 0, pitch: 0, moveX: 0, moveZ: 0, stride: 0, crouch: 0, aim: 0, recoil: 0, reload: 0, throwing: 0, hurt: 0, fall: Math.min(1, (t - b.at) / 0.8), fallSide: b.side, team: b.team, seed: b.seed, hero: b.hero, time: b.at });
     crowd.set(id, p);
   }
   for (let i = 0; i < BODIES; i++) if (!shown[i]) crowd.hide(MAX_SOLDIERS + i);
@@ -499,6 +523,7 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
     if (woods) clearBattle(WOODS.u, WOODS.v);
     else clearBattle(FIELD.u1 + 6, FIELD.v1 + 6);
     digUniforms.digOn.value = 1;
+    digUniforms.digLook.value = battle.map.yard ? YARD.ground : 0;
     fieldShadowUniforms.fieldWoods.value = woods ? 1 : 0;
     env.onFoot = 1;
     muzzleOf.find = (s, out) => world.crowd.muzzle(s.id, out);
@@ -533,6 +558,7 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
       updateShells(dt);
       updateRockets(dt);
       updateGear();
+      updateDoors(dt);
       updateSupply();
       updateTags();
       updateFires();
@@ -550,6 +576,7 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
       updateStrike(STRIKE_COOLDOWN);
       updateDown(dt);
       updateGear();
+      updateDoors(dt);
       updateSupply();
       updateTags();
       updateFires();
@@ -646,6 +673,10 @@ export default function Infantry({ live = false, shipClass = 'f35', quality = 'h
     hand.land = kit.land;
     hand.time = t;
     hand.swing = kit.swing;
+    hand.stab = kit.stab;
+    hand.side = kit.side || 1;
+    hand.look = kit.look;
+    hand.drawn = t - kit.drawnAt - 0.12;
     hand.heal = kit.healing;
     hand.light = 1 - 0.88 * env.night;
     view.root.position.copy(cam.position);

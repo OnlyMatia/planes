@@ -1,5 +1,6 @@
 'use client';
 
+import { duel } from './infantryGuns.js';
 import { SHIP_CLASSES } from './classes.js';
 import { PARTS } from './loadout.js';
 import { MANEUVERS, movesFor } from './maneuvers.js';
@@ -95,12 +96,46 @@ const SOLDIER = {
   ],
 };
 
+const SQUAD = {
+  ...SOLDIER,
+  fight: [
+    ['Left click', 'Shoot, or cut with the knife'],
+    ['Right click', 'Hold to aim. With the knife: a strong stab'],
+    ['R', 'Reload'],
+    ['1, 2, 3', 'Rifle, pistol, knife'],
+    ['V', 'Knife trick'],
+    ['B', 'Buy, at the start of a round'],
+    ['G', 'Take a grenade in your hand. Scroll changes it'],
+    ['F', 'Door, bomb, or take a gun from the ground'],
+    ['Tab', 'Hold to see the score'],
+  ],
+  brief: [
+    ['W A S D', 'walk'],
+    ['Left Shift', 'run (loud)'],
+    ['Left Ctrl', 'crouch'],
+    ['1, 2, 3', 'rifle, pistol, knife'],
+    ['V', 'knife trick'],
+    ['B', 'buy'],
+    ['G, then left click', 'throw a grenade'],
+    ['F', 'door or bomb'],
+    ['Tab', 'score'],
+  ],
+  tips: [
+    'Everybody starts with a pistol. Win rounds and take enemies down to earn money.',
+    'If you fall you lose your guns. If you stay alive you keep them.',
+    'Walk or crouch near the enemy. Running is loud.',
+    'Stopping the bomb takes 10 seconds, or 5 with a defuse kit.',
+    'A closed door blocks bullets and eyes. A few grenades break it.',
+    'You can break the wooden walls and open a new way.',
+  ],
+};
+
 export function useControls(shipClass, mode) {
   const cls = SHIP_CLASSES[shipClass];
   const aux = PARTS.aux[useProfile().jets[shipClass]?.aux];
   const moves = movesFor(cls);
   const utility = aux?.active ? { rockets: 'rockets', mines: 'mines', jammer: 'jammer' }[aux.id] || aux.name : null;
-  if (mode === 'ground') return SOLDIER;
+  if (mode === 'ground') return duel ? SQUAD : SOLDIER;
   return {
     tips: TIPS,
     fly: [

@@ -31,6 +31,8 @@ import { parkTank, TANK } from '../app/components/infantryTank.js';
 import { cm, mm, net } from '../app/components/netState.js';
 import { cleanName, packSnapshot } from '../app/components/netWire.js';
 import { decodeCover, decodeHeights, terrainState } from '../app/components/terrain.js';
+import { isMain } from '../app/components/bombRules.js';
+import { doorNear, doors, updateDoors, toggleDoor } from '../app/components/yardDoors.js';
 
 const ROOT = new URL('../public/', import.meta.url);
 const TICK = 25;
@@ -38,7 +40,7 @@ const SNAP = 0.05;
 const NEXT_AFTER = 5;
 const IDLE_AFTER = 90;
 const PLAYERS = 24;
-const LASTING = new Set(['break', 'burn', 'cells', 'fell', 'squash', 'dig', 'chest', 'fire', 'smoke', 'mine', 'unmine', 'tag', 'untag', 'renew', 'supply']);
+const LASTING = new Set(['break', 'burn', 'cells', 'fell', 'squash', 'dig', 'chest', 'fire', 'smoke', 'mine', 'unmine', 'tag', 'untag', 'renew', 'supply', 'door', 'doorgone']);
 const TANK_GUN = { gap: 0.082, damage: 24, head: 1.9, near: 80, far: 260, least: 0.6 };
 
 const people = new Map();
@@ -175,6 +177,7 @@ function giveBack(s) {
   s.rounds = 30;
   s.grenadeAt = field.time + 10;
   s.gun = s.id % 5 === 3 ? 'lmg' : 'rifle';
+  if (field.task?.squads) Object.assign(s, { arm: s.main || 'pistol', cash: s.cash || 800, pocket: s.pocket || {}, grenadeAt: Infinity });
 }
 
 function names() {
@@ -187,7 +190,7 @@ function stateNow() {
 
 function welcome(p, fresh) {
   const s = p.man;
-  send([p.id], ['welcome', { ...info(), id: s.id, t: field.time, fresh, lives: s.lives, u: s.u, v: s.v, yaw: s.yaw, alive: s.alive, drop: s.drop, names: names(), downs: field.soldiers.map((o) => o.downs), log: log.slice(p.seen), state: stateNow() }]);
+  send([p.id], ['welcome', { ...info(), id: s.id, t: field.time, fresh, lives: s.lives, u: s.u, v: s.v, yaw: s.yaw, alive: s.alive, drop: s.drop, names: names(), downs: field.soldiers.map((o) => o.downs), outs: field.soldiers.map((o) => o.outs), log: log.slice(p.seen), state: stateNow() }]);
   p.seen = log.length;
 }
 
@@ -211,6 +214,9 @@ function join(p, [name, team, key]) {
   s.landed = false;
   s.human = p.name;
   s.downs = 0;
+  s.outs = 0;
+  s.main = '';
+  s.tool = false;
   Object.assign(p, { man: s, seen: 0, stage: 'in', nextShot: 0, nextHole: 0, gaps: {} });
   weigh();
   const squads = field.task?.squads;
@@ -227,6 +233,7 @@ function leave(p) {
     net.out.push(['name', p.man.id, '']);
     p.man.human = '';
     p.man.downs = 0;
+    p.man.outs = 0;
     p.man.landed = false;
     p.man = null;
   }
@@ -258,7 +265,8 @@ function shot(p, s, m) {
   const d = Math.hypot(at.u - s.u, at.v - s.v);
   if (d > 640) return;
   const damage = gun.damage * powerAt(gun, d) * (strong ? 1.6 : 1) * KEEP ** Math.round(num(walls, 0, MOST_WALLS));
-  if (!gun.quiet) s.loud = t;
+  if (gun.quiet) s.hushed = t;
+  else s.loud = t;
   s.recoil = 1;
   const o = pick(field.soldiers, target);
   const wood = pick(nav.trees, tree);
@@ -299,6 +307,7 @@ const ACTS = {
     s.gun = flags & 8 ? 'lmg' : 'rifle';
     const gun = GUNS[pick(GUN_IDS, m[11])];
     s.arm = gun ? gun.id : '';
+    if (isMain(s.arm)) s.main = s.arm;
     s.quiet = !!gun?.quiet;
     s.air = s.drop ? (flags >> 4) & 3 || 1 : 0;
     s.spare = !!(flags & 64);
@@ -326,6 +335,20 @@ const ACTS = {
   stab(p, s, [id, head]) {
     const o = pick(field.soldiers, id);
     if (o && o !== s && reach(s, o.u, o.v, 4.5) && ready(p, 'stab', 0.5)) harm(o, GUNS.pick.damage * (head ? 1.3 : 1), s, !!head);
+  },
+  cut(p, s, [id, stab]) {
+    const o = pick(field.soldiers, id);
+    const gun = GUNS[s.arm];
+    if (!gun?.knife || !o || o === s || !reach(s, o.u, o.v, 3.4) || !ready(p, 'stab', stab ? 0.8 : 0.36)) return;
+    const behind = Math.cos(o.yaw - s.yaw) > 0.45;
+    harm(o, stab ? (behind ? 200 : gun.stab) : behind ? 90 : gun.damage, s, false);
+  },
+  door(p, s, [id]) {
+    const d = pick(doors.list, id);
+    if (d && doorNear(s, 4) === d && ready(p, 'door', 0.4)) toggleDoor(d);
+  },
+  tool(p, s) {
+    if (field.task?.squads) s.tool = true;
   },
   chop(p, s, m) {
     const tree = pick(nav.trees, m[0]);
@@ -434,7 +457,7 @@ const ACTS = {
     if (ready(p, 'armor', 8)) s.armor = 100;
   },
   heal(p, s) {
-    if (ready(p, 'heal', 1.2)) s.hp = Math.min(100, s.hp + HEAL_HP);
+    if (!field.task?.squads && ready(p, 'heal', 1.2)) s.hp = Math.min(100, s.hp + HEAL_HP);
   },
   plant(p, s) {
     const task = field.task;
@@ -520,6 +543,7 @@ function step(dt) {
   strikes();
   updateNature();
   updateGear();
+  updateDoors(dt);
   updateSupply();
   updateTags();
   updateFires();

@@ -763,6 +763,41 @@ void main() {
       bump = mix(bump, vec3(dirt.n.x, 0.0, dirt.n.y) * 0.4 + vec3(round1.x, 0.0, round1.y) * 1.3, mask);
       cavity = mix(cavity, 1.0 - joint * detail * 0.5, mask);
       gloss = mix(gloss, 0.6, mask);
+      if (digLook > 0.5) {
+        vec3 floorTone = stones;
+        vec3 floorBump = vec3(dirt.n.x, 0.0, dirt.n.y) * 0.4;
+        float shine = 0.4;
+        if (digLook < 1.5) {
+          Ground snow = material(5.0, xz, dx, dy, 9.0, fine, 0.8, 0.9);
+          float worn = smoothstep(0.42, 0.7, macro3 + (dirt.a.a - 0.5) * 0.5);
+          floorTone = mix(vec3(0.43, 0.47, 0.53) * (0.74 + 0.46 * snow.a.a), vec3(0.25, 0.275, 0.31) * (0.6 + 0.7 * dirt.a.a), worn * 0.7);
+          floorBump = vec3(snow.n.x, 0.0, snow.n.y) * 1.3;
+          shine = 0.3;
+        } else if (digLook < 2.5) {
+          Ground dust = material(3.0, xz, dx, dy, 12.0, fine, 0.8, 0.9);
+          floorTone = mix(vec3(0.19, 0.082, 0.045), vec3(0.3, 0.145, 0.08), dust.a.a) * (0.62 + 0.8 * dirt.a.a);
+          floorTone = mix(floorTone, vec3(0.14, 0.07, 0.045), smoothstep(0.5, 0.75, macro3) * 0.5);
+          floorBump = vec3(dust.n.x, 0.0, dust.n.y) * 1.1;
+          shine = 0.2;
+        } else {
+          vec2 size = digLook < 3.5 ? vec2(4.5) : vec2(0.9, 0.45);
+          vec2 g = fieldAt / size;
+          if (digLook > 3.5) g.x += 0.5 * mod(floor(g.y), 2.0);
+          vec2 edge = (0.5 - abs(fract(g) - 0.5)) * size;
+          float seam = 1.0 - smoothstep(0.012, 0.03 + fine, min(edge.x, edge.y));
+          float each1 = regionHash(floor(g) + 3.0);
+          vec3 base1 = digLook < 3.5 ? vec3(0.185, 0.19, 0.19) : mix(vec3(0.16, 0.12, 0.1), vec3(0.2, 0.17, 0.145), each1);
+          floorTone = base1 * (0.86 + 0.22 * each1) * (0.72 + 0.52 * dirt.a.a);
+          floorTone = mix(floorTone, vec3(0.07, 0.068, 0.062), smoothstep(0.52, 0.8, macro3 + dirt.a.a * 0.2) * 0.55);
+          floorTone = mix(floorTone, vec3(0.05), seam * 0.7);
+          floorBump = vec3(dirt.n.x, 0.0, dirt.n.y) * 0.22;
+          shine = digLook < 3.5 ? 0.55 : 0.6;
+        }
+        albedo = mix(albedo, floorTone, mask);
+        bump = mix(bump, floorBump, mask);
+        cavity = mix(cavity, 1.0, mask);
+        gloss = mix(gloss, shine, mask);
+      }
     }
     cavity *= pitOpen;
 

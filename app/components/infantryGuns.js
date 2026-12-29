@@ -14,7 +14,37 @@ export const GUNS = {
   scout: { id: 'scout', suits: [2, 3, 2], tier: 'green', name: 'Rifle with scope', short: 'Scope', text: 'A small scope for middle and far targets', auto: true, gap: 0.098, damage: 27, near: 70, far: 200, least: 0.5, head: 2.1, mag: 30, reserve: 150, pack: 45, reload: 2.2, hip: 0.028, aimed: 0.0015, bloom: 0.003, kick: 0.0056, sway: 0.004, fov: 22, pace: 0.98, raise: 0.18, scope: true },
   long: { id: 'long', suits: [1, 3, 3], tier: 'purple', name: 'Long barrel rifle', short: 'Long', text: 'Long barrel and a big scope. Strong even very far away', auto: true, gap: 0.115, damage: 34, near: 130, far: 340, least: 0.55, head: 2.2, mag: 25, reserve: 125, pack: 30, reload: 2.5, hip: 0.038, aimed: 0.0008, bloom: 0.0018, kick: 0.0044, sway: 0.004, fov: 15, pace: 0.92, raise: 0.22, scope: true },
   shotgun: { id: 'shotgun', suits: [3, 0, 0], tier: 'green', name: 'Shotgun', short: 'Shotgun', text: 'Very strong up close. Useless far away', auto: false, gap: 0.72, damage: 12, pellets: 9, head: 1.3, mag: 8, reserve: 40, pack: 10, reload: 2.8, hip: 0.042, aimed: 0.032, bloom: 0, kick: 0.034, sway: 0.004, near: 9, far: 26, least: 0.07, fov: 56, pace: 1, raise: 0.18 },
+  pistol: { id: 'pistol', suits: [3, 2, 0], tier: 'gray', name: 'Pistol', short: 'Pistol', text: 'Small and quick. Aim for the head', auto: false, gap: 0.15, damage: 30, head: 3, mag: 12, reserve: 48, pack: 12, reload: 1.7, hip: 0.016, aimed: 0.0042, bloom: 0.009, kick: 0.011, sway: 0.003, near: 20, far: 70, least: 0.45, fov: 50, pace: 1.06, raise: 0.1, side: true },
+  magnum: { id: 'magnum', suits: [3, 3, 1], tier: 'blue', name: 'Heavy pistol', short: 'Heavy pistol', text: 'Seven big bullets. One in the head is enough', auto: false, gap: 0.26, damage: 55, head: 3, mag: 7, reserve: 35, pack: 7, reload: 2, hip: 0.022, aimed: 0.0034, bloom: 0.02, kick: 0.03, sway: 0.004, near: 26, far: 90, least: 0.6, fov: 48, pace: 1.02, raise: 0.14, side: true },
+  ...Object.fromEntries([['karambit', 'Karambit'], ['flip', 'Flip knife'], ['bayonet', 'Bayonet'], ['butterfly', 'Butterfly knife']].map(([id, name]) => [id, { id, tier: 'gold', name, short: 'Knife', melee: true, knife: true, auto: true, gap: 0.46, damage: 40, stab: 70, head: 1, mag: 1, reserve: 0, pack: 0, reload: 1, hip: 0.004, aimed: 0.004, bloom: 0, kick: 0, sway: 0.004, near: 900, far: 1000, least: 1, fov: 72, pace: 1.12, raise: 0.1 }])),
 };
+export const KNIVES = ['karambit', 'flip', 'bayonet', 'butterfly'];
+
+const DUEL = {
+  pistol: { damage: 34, head: 4, pierce: 0.55, pay: 300, error: 0.0125, burst: [1, 3], rest: [0.22, 0.5], gapBot: 0.2 },
+  magnum: { damage: 55, head: 4, pierce: 0.93, pay: 300, gap: 0.27, error: 0.0115, burst: [1, 2], rest: [0.4, 0.7], gapBot: 0.34 },
+  shotgun: { damage: 21, head: 1.5, pierce: 0.7, pay: 900, gap: 0.86, near: 8, far: 24, least: 0.12, error: 0.012, burst: [1, 1], rest: [0.1, 0.3], gapBot: 0.9 },
+  smg: { damage: 25, head: 3.6, pierce: 0.6, pay: 600, near: 16, far: 60, least: 0.45, reserve: 108, error: 0.0145, burst: [5, 10], rest: [0.2, 0.5] },
+  rifle: { damage: 36, head: 4, pierce: 0.775, pay: 300, gap: 0.1, reserve: 90, near: 60, far: 190, least: 0.75, error: 0.0105, burst: [2, 6], rest: [0.24, 0.55] },
+  silent: { damage: 33, head: 4, pierce: 0.7, pay: 300, gap: 0.096, reserve: 90, near: 55, far: 180, least: 0.7, error: 0.0095, burst: [2, 6], rest: [0.24, 0.55] },
+  lmg: { damage: 32, head: 3.6, pierce: 0.78, pay: 300, near: 60, far: 190, least: 0.7, error: 0.015, burst: [8, 16], rest: [0.4, 0.8] },
+  hush: { damage: 82, head: 3, pierce: 0.85, pay: 300, gap: 1.2, near: 900, far: 1000, least: 1, error: 0.0052, burst: [1, 1], rest: [0.2, 0.6], gapBot: 1.3 },
+  sniper: { damage: 115, head: 3, pierce: 0.975, pay: 100, gap: 1.4, error: 0.0046, burst: [1, 1], rest: [0.3, 0.8], gapBot: 1.5 },
+};
+const PLAIN = Object.fromEntries(Object.keys(DUEL).map((id) => [id, { ...GUNS[id] }]));
+const DUEL_BOTS = {};
+export let duel = false;
+
+export function tuneGuns(on) {
+  duel = on;
+  for (const [id, more] of Object.entries(DUEL)) {
+    for (const key of Object.keys(more)) if (!(key in PLAIN[id])) delete GUNS[id][key];
+    Object.assign(GUNS[id], PLAIN[id], on ? more : null);
+    const g = GUNS[id];
+    if (on) DUEL_BOTS[id] = { gap: more.gapBot || g.gap, damage: g.damage, head: g.head, pellets: g.pellets || 1, mag: g.mag, reload: g.reload, burst: more.burst, rest: more.rest, error: more.error, reach: 120, near: g.near, far: g.far, least: g.least, quiet: !!g.quiet };
+  }
+}
+export const pierceOf = (id) => GUNS[id]?.pierce ?? 0.7;
 
 export function powerAt(gun, d) {
   if (d <= gun.near) return 1;
@@ -58,4 +88,4 @@ export const BOT_GUNS = {
 
 const SHINY = new Set(['sniper', 'hush', 'heavy', 'marks', 'long']);
 export const glares = (s) => s.alive && !s.down && s.aim > 0.55 && SHINY.has(s.arm || s.gun);
-export const gunOf = (s) => BOT_GUNS[s.arm] || BOT_GUNS[s.gun] || BOT_GUNS.rifle;
+export const gunOf = (s) => (duel ? DUEL_BOTS[s.arm] || DUEL_BOTS.pistol : null) || BOT_GUNS[s.arm] || BOT_GUNS[s.gun] || BOT_GUNS.rifle;

@@ -6,6 +6,7 @@ import { nav, resetNav } from './infantryNav.js';
 import { resetNature } from './infantryNature.js';
 import { resetTags } from './infantryTags.js';
 import { tell } from './netState.js';
+import { resetDoors } from './yardDoors.js';
 
 export function renewField() {
   resetNav();
@@ -14,6 +15,7 @@ export function renewField() {
   resetBodies();
   resetGear();
   resetTags();
+  resetDoors();
   field.drops.length = 0;
   field.shells.length = 0;
   field.rockets.length = 0;

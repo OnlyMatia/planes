@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { env } from './environment.js';
 import { field, place, worldYaw } from './infantry.js';
 import { builder, CLOTH, createPropMaterial, finish, METAL } from './propKit.js';
+import { doorPlace, doors } from './yardDoors.js';
+import { doorShape } from './yardModel.js';
+import { YARD } from './yardPlan.js';
 
 const color = new THREE.Color();
 
@@ -36,15 +39,47 @@ export class BombScene {
     this.light.position.y = 0.7;
     this.body.add(this.lamp, this.light);
     this.body.rotation.order = 'YXZ';
-    this.group.add(this.body, this.ring);
-    this.group.visible = false;
+    this.kit = new THREE.Group();
+    this.kit.add(this.body, this.ring);
+    this.group.add(this.kit);
+    this.kit.visible = false;
+    this.leaves = [];
+  }
+
+  gates() {
+    if (this.leaves.length !== doors.list.length || this.yard !== YARD.id) {
+      this.clear();
+      this.yard = YARD.id;
+      this.leaves = doors.list.map((d) => {
+        const mesh = new THREE.Mesh(finish(doorShape(YARD.style, d.n)), this.material);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this.group.add(mesh);
+        return mesh;
+      });
+    }
+    doors.list.forEach((d, i) => {
+      const mesh = this.leaves[i];
+      mesh.visible = !d.broken;
+      doorPlace(d, mesh.position);
+      mesh.rotation.y = worldYaw(d.turn);
+    });
+  }
+
+  clear() {
+    for (const m of this.leaves) {
+      m.geometry.dispose();
+      this.group.remove(m);
+    }
+    this.leaves = [];
   }
 
   update() {
+    this.gates();
     const { task } = field;
     const bomb = task?.bomb;
     const on = !!bomb && bomb.state !== 'gone' && bomb.by !== field.me && !(bomb.by && (!bomb.by.alive || bomb.by.inside));
-    this.group.visible = on;
+    this.kit.visible = on;
     this.light.intensity = 0;
     if (!on) return;
     const { by } = bomb;
@@ -77,6 +112,7 @@ export class BombScene {
   }
 
   dispose() {
+    this.clear();
     for (const m of [this.body, this.lamp, this.ring]) m.geometry.dispose();
     this.material.dispose();
     this.lampPaint.dispose();

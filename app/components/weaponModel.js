@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Kit, ball, box, extrude, frame, lathe, loft, open, paint, rod, roundRect, shell, side, sideFrame, slab, tileNoise, tube } from './meshKit.js';
+import { lookAtGun, moveKnife } from './knifeMoves.js';
 import { buildPen, MORE } from './weaponMore.js';
 
 export const VIEW_SCALE = 4;
@@ -608,6 +609,9 @@ export function createViewModel({ team = 0 } = {}) {
     g.magHome = view(d.magAt || [0, 0, 0]); g.boltHome = view(d.boltAt || [0, 0, 0]); g.muzzleAt = view(d.muzzle);
     if (g.cover) g.cover.position.copy(view(d.coverAt));
     if (d.tool) { g.left = new THREE.Matrix4(); g.right = new THREE.Matrix4(); g.tip = g.muzzleAt.clone(); }
+    for (const p of ['blade', 'wing']) if (d[p]) { g[p] = mesh(d[p], 0.004, 0.72); g[p].position.copy(view(d[`${p}At`])); g.group.add(g[p]); }
+    if (d.bodyAt) g.body.position.copy(view(d.bodyAt));
+    if (d.knife) { g.right = new THREE.Matrix4(); g.left = new THREE.Matrix4(); g.pivotAt = view(d.pivot); }
     const s = view(d.sight);
     g.aim = [-s.x, -s.y, d.aimZ - s.z, 0, 0, 0];
     g.group.visible = false;
@@ -688,6 +692,17 @@ export function createViewModel({ team = 0 } = {}) {
     v3.set(...k.up).normalize().negate(); v2.set(...k.bite).negate(); v2.addScaledVector(v3, -v2.dot(v3)).normalize(); v1.crossVectors(v2, v3);
     return q.setFromRotationMatrix(M1.makeBasis(v1, v2, v3));
   }
+  function wield(g, s) {
+    const m = moveKnife(g.knife, s, g.pivotAt);
+    m.tool.decompose(g.group.position, g.group.quaternion, s1);
+    g.group.updateMatrix();
+    g.right.copy(m.hand);
+    g.loose = m.open;
+    if (g.blade) g.blade.rotation.x = m.blade;
+    if (g.wing) g.wing.rotation.x = m.wing;
+    if (g.wing) g.body.rotation.x = m.body;
+  }
+
   function dig(g, swing) {
     const legs = [[0, 1, 0, 0.38], [1, 2, 0.38, 0.55], [2, 2, 0.55, 0.66], [2, 3, 0.66, 0.8], [3, 0, 0.8, 1]];
     const leg = legs.find((l) => swing <= l[3]) || legs[4], a = DIG[leg[0]], b = DIG[leg[1]];
@@ -719,9 +734,9 @@ export function createViewModel({ team = 0 } = {}) {
     const g = guns[shown];
     if (g.glass) g.glass.material.uniforms.uShade.value = s.light ?? 1;
     const eq = st.equip >= 1 ? 0 : next ? smooth(0, 0.42, st.equip) : 1 - smooth(0.42, 1, st.equip);
-    const reload = g.tool ? 0 : clamp(s.reload || 0, 0, 1), thr = clamp(s.throwing || 0, 0, 1), cycle = g.manual ? clamp(s.cycle || 0, 0, 1) : 0;
+    const reload = g.tool || g.knife ? 0 : clamp(s.reload || 0, 0, 1), thr = clamp(s.throwing || 0, 0, 1), cycle = g.manual ? clamp(s.cycle || 0, 0, 1) : 0;
     const rw = smooth(0, 0.13, reload) * (1 - smooth(0.88, 1, reload)), tw = smooth(0, 0.14, thr) * (1 - smooth(0.8, 1, thr));
-    const aim = g.tool ? 0 : smooth(0, 1, clamp(s.aim || 0, 0, 1)) * (1 - rw) * (1 - tw), hip = 1 - aim;
+    const aim = g.tool || g.knife ? 0 : smooth(0, 1, clamp(s.aim || 0, 0, 1)) * (1 - rw) * (1 - tw), hip = 1 - aim;
     const sprint = smooth(0, 1, clamp(s.sprint || 0, 0, 1)) * hip * (1 - rw) * (1 - tw);
     const heal = clamp(s.heal || 0, 0, 1), hw = smooth(0, 0.14, heal) * (1 - smooth(0.86, 1, heal));
     const recoil = clamp(s.recoil || 0, 0, 1.2), crouch = clamp(s.crouch || 0, 0, 1), land = clamp(s.land || 0, 0, 1);
@@ -753,6 +768,7 @@ export function createViewModel({ team = 0 } = {}) {
       const pull = smooth(0.2, 0.24, reload) - smooth(0.24, 0.34, reload), push = smooth(0.64, 0.7, reload) - smooth(0.7, 0.8, reload);
       pose[1] += -0.014 * pull + 0.016 * push; pose[3] += -0.05 * pull + 0.05 * push;
     }
+    if (s.look > 0 && !g.knife && !g.tool) lookAtGun(pose, s.look);
     pose[1] -= hw * 0.34; pose[3] -= hw * 0.7; pose[2] += hw * 0.06;
     pose[1] -= eq * 0.3; pose[3] -= eq * 0.75; pose[5] += eq * 0.25; pose[2] += eq * 0.08;
     rig.position.set(pose[0], pose[1], pose[2]);
@@ -760,6 +776,7 @@ export function createViewModel({ team = 0 } = {}) {
     rig.updateMatrix();
 
     if (g.tool) dig(g, clamp(s.swing || 0, 0, 1));
+    if (g.knife) wield(g, s);
     const kick = st.bolt < 1 ? Math.sin(st.bolt * PI) : 0;
     let slide = kick * (g.boltTravel || 0);
     if (g.boltTravel && s.empty && reload < 0.82) slide = g.boltTravel;
@@ -804,7 +821,7 @@ export function createViewModel({ team = 0 } = {}) {
       mixMatrix(ML, M1, smooth(0, 0.16, thr) * (1 - smooth(0.82, 1, thr)));
       if (thr > 0.15 && thr < 0.57) { nade.visible = true; if (nades[s.toss] && nade.geometry !== nades[s.toss]) nade.geometry = nades[s.toss]; nade.matrix.multiplyMatrices(ML, nadeAt); }
     }
-    MR.multiplyMatrices(rig.matrix, g.tool ? g.right : rightGrip);
+    MR.multiplyMatrices(rig.matrix, g.right || rightGrip);
     if (g.manual && cycle > 0) {
       const on = smooth(0.02, 0.18, cycle) * (1 - smooth(0.82, 0.98, cycle));
       v4.set(-g.knob[0], g.knob[1], -g.knob[2]).applyMatrix4(g.bolt.matrix);
@@ -825,10 +842,12 @@ export function createViewModel({ team = 0 } = {}) {
       pen.visible = heal > 0.07 && heal < 0.93;
       pen.matrix.multiplyMatrices(MR, penAt);
     }
-    const sway = st.x * 0.2, HL = (g.tool && thr < 0.08 && hw < 0.05) ? fists.HL : arms.HL, HR = g.tool || hw > 0.05 ? fists.HR : arms.HR;
+    const sway = st.x * 0.2, HL = (g.tool && thr < 0.08 && hw < 0.05) ? fists.HL : arms.HL, HR = (g.tool || g.knife ? !g.loose : hw > 0.05) ? fists.HR : arms.HR;
     arms.HL.visible = HL === arms.HL; fists.HL.visible = !arms.HL.visible; arms.HR.visible = HR === arms.HR; fists.HR.visible = !arms.HR.visible;
     limb(arms.UL, arms.LL, HL, ML, -0.2 + sway + 0.05 * aim, -0.31 - 0.02 * eq, -0.06, g.tool ? -0.35 : -0.7, g.tool ? -1 : -0.75, 0.25);
     limb(arms.UR, arms.LR, HR, MR, 0.225 + sway - 0.03 * aim, -0.31 - 0.05 * eq, 0.17 + 0.04 * aim, 0.7, -0.7, 0.05);
+    const both = !g.knife || thr > 0 || hw > 0.05;
+    arms.UL.visible = both; arms.LL.visible = both; HL.visible = both;
     root.matrixWorldNeedsUpdate = true;
   }
 

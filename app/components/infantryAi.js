@@ -13,6 +13,7 @@ import { playShot, playStep } from './sfxInfantry.js';
 import { battle } from './infantryMaps.js';
 import { net } from './netState.js';
 import { strideLength } from './soldierModel.js';
+import { driveSquad, startSquads } from './squadAi.js';
 
 const SPRINT = 5.9;
 const JOG = 3.7;
@@ -246,14 +247,6 @@ function rush(s) {
 
 function decide(s) {
   const t = field.time;
-  if (field.task?.frozen?.()) {
-    s.state = 'hold';
-    s.until = t + rand(0.1, 0.9);
-    s.path.length = 0;
-    s.duck = false;
-    s.sprint = false;
-    return;
-  }
   if (field.waiting && s.team === field.attacker) {
     s.state = 'hold';
     s.until = t + 0.3;
@@ -518,7 +511,7 @@ function fight(s, dt) {
   }
   if ((s.state === 'run' && s.sprint) || s.aim < 0.72 || (s.state === 'hold' && s.duck && s.crouch > 0.5)) return;
   const skill = skillOf(s);
-  if (!s.visible || t - s.spotted < (skill.react + s.seed * 0.35) * (field.task?.settled?.(s) ? 0.6 : 1)) return;
+  if (!s.visible || t - s.spotted < (skill.react + s.seed * 0.35)) return;
   const yaw = Math.atan2(o.u - s.u, o.v - s.v);
   if (Math.abs(angleGap(yaw, s.yaw)) > 0.14) return;
   const ey = eyeOf(s) - 0.06;
@@ -644,6 +637,7 @@ function boarding(s) {
 
 export function updateBots(dt) {
   paths = 2;
+  startSquads();
   const t = field.time;
   updatePosts();
   if (t < 1) shellAt.fill(0);
@@ -674,6 +668,10 @@ export function updateBots(dt) {
       continue;
     }
     if (s.player && !field.auto) continue;
+    if (field.task?.squads) {
+      driveSquad(s, dt);
+      continue;
+    }
     if (t >= s.thinkAt) {
       s.thinkAt = t + rand(0.17, 0.3);
       look(s);

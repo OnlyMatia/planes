@@ -1,5 +1,7 @@
 import { heroOf } from './heroTones.js';
+import { isMain } from './bombRules.js';
 import { field, rand } from './infantry.js';
+import { duel } from './infantryGuns.js';
 import { emptied, newGun } from './infantryLoot.js';
 import { nav } from './infantryNav.js';
 import { supply } from './infantrySupply.js';
@@ -17,6 +19,11 @@ export function resetBodies() {
 }
 
 function belongings(s) {
+  if (duel) {
+    const id = isMain(s.arm) ? s.arm : isMain(s.main) ? s.main : s.arm === 'magnum' ? 'magnum' : null;
+    s.main = '';
+    return Array.from({ length: BODY_SLOTS }, (_, i) => (i === 0 && id ? newGun(id) : null));
+  }
   const gun = s.arm === 'marks' ? 'marks' : s.gun === 'lmg' ? 'lmg' : s.team !== 0 && Math.random() < 0.16 ? ['smg', 'silent', 'shotgun'][Math.floor(rand(0, 2.999))] : 'rifle';
   const had = newGun(gun);
   had.mag = Math.round(had.mag * rand(0.3, 1));

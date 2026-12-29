@@ -1,6 +1,7 @@
+import { tuneGuns } from './infantryGuns.js';
 import { setSite } from './infantrySite.js';
 import { ROOMS } from './settings.js';
-import { YARD } from './yardPlan.js';
+import { setYard, YARD_IDS, YARDS } from './yardPlan.js';
 
 export const FIELD = { u0: -170, u1: 170, v0: -330, v1: 330 };
 export const WOODS = { u: 214, v: 374 };
@@ -94,21 +95,13 @@ export const MAPS = {
     bend: [0, 0],
     zones: [{ id: 'clock', name: 'Clock square', u: 0, v: 0, radius: 24 }],
   },
-  yard: {
-    id: 'yard',
-    name: 'Stone yard',
-    type: 'town',
-    arena: true,
-    yard: true,
-    fixed: true,
-    edge: YARD.edge,
-    site: { x: 9000, z: 36000, heading: 0, y: 470 },
-    home: { u: YARD.attack.u, v: YARD.attack.v },
-    far: { u: YARD.defend.u, v: YARD.defend.v },
-    bend: [0, 0, 0],
-    zones: YARD.sites.map((s) => ({ id: s.id, name: s.name, u: s.u, v: s.v, radius: 12 })),
-  },
 };
+for (const y of Object.values(YARDS)) {
+  MAPS[y.id] = {
+    id: y.id, name: y.name, type: 'town', arena: true, yard: true, fixed: true, edge: y.edge, site: y.place, home: { u: y.attack.u, v: y.attack.v }, far: { u: y.defend.u, v: y.defend.v }, bend: [0, 0, 0],
+    zones: y.sites.map((s) => ({ id: s.id, name: s.name, u: s.u, v: s.v, radius: 12 })),
+  };
+}
 
 export const MISSIONS = {
   attack: { id: 'attack', name: 'Attack', order: 'Take every zone. Stand in a zone to capture it.', win: 'You took every zone with your squad.', lose: 'Your army ran out of soldiers.' },
@@ -116,7 +109,7 @@ export const MISSIONS = {
   raid: { id: 'raid', name: 'Sabotage', order: 'Blow up the fuel in every camp. Press F next to it to set a charge.', win: 'All the fuel is gone.', lose: 'Your army ran out of soldiers.' },
   survive: { id: 'survive', name: 'Last stand', order: 'Hold one post with a small squad against eight waves.', win: 'You beat all eight waves.', lose: 'The post is lost.' },
   hunt: { id: 'hunt', name: 'Squad battle', order: 'First side with 100 enemies down wins. The fight moves from place to place.', win: 'Your squad was the best.', lose: 'The enemy squad was faster.' },
-  bomb: { id: 'bomb', name: 'Bomb squad', map: 'yard', order: 'Five against five. One team plants the bomb at A or B, the other team stops them. First to 5 rounds wins.', win: 'Your team won five rounds.', lose: 'The enemy team won five rounds.' },
+  bomb: { id: 'bomb', name: '2SC', pool: YARD_IDS, order: 'Five against five. One team plants the bomb at A or B, the other team stops them. Buy guns before every round. First to 7 rounds wins.', win: 'Your team won seven rounds.', lose: 'The enemy team won seven rounds.' },
   ctf: { id: 'ctf', name: 'Capture the flag', map: 'quarter', order: 'Grab the red flag and bring it home to your blue one. First to 3 flags wins.', win: 'Your team brought home more flags.', lose: 'The enemy team brought home more flags.' },
 };
 
@@ -150,9 +143,22 @@ function draw(odds, last) {
   return list[0][0];
 }
 
+let lastYard = '';
+
+function pickMap(pool) {
+  const fresh = pool.filter((id) => id !== lastYard);
+  return fresh[Math.floor(Math.random() * fresh.length)];
+}
+
 export function setBattle(mapId, taskId, { mirror = Math.random() < 0.5 ? -1 : 1, seed = 1 + Math.floor(Math.random() * 1e6) } = {}) {
   const mission = MISSIONS[taskId];
+  if (mission.pool && !mission.pool.includes(mapId)) mapId = pickMap(mission.pool);
   const map = MAPS[mission.map || mapId];
+  if (map.yard) {
+    setYard(map.id);
+    lastYard = map.id;
+  }
+  tuneGuns(!!mission.pool);
   if (map.fixed) mirror = 1;
   const flip = (p) => ({ ...p, u: p.u * mirror });
   const zones = map.zones.map(flip);

@@ -1,6 +1,8 @@
 import { ball, box, extrude, frame, Kit, lathe, loft, paint, roundRect, side, sideFrame, slab, tube } from './meshKit.js';
 import { amber, black, brake, brass, bright, buildRifle, buildSniper, copper, dark, glass, grab, matte, olive, pin, pistolGrip, poly, rail, rubber, sand, screw, slate, steel, trigger } from './weaponModel.js';
 
+import { SIDE } from './weaponSide.js';
+
 const PI = Math.PI;
 const H = PI / 2;
 
@@ -208,4 +210,4 @@ export function buildPen() {
   return k;
 }
 
-export const MORE = { golden: buildGolden, scout: buildScout, long: buildLong, flamer: buildFlamer, silent: buildSilent, smg: buildSmg, hush: buildHush, marks: buildMarks, heavy: buildHeavy, shotgun: buildShotgun };
+export const MORE = { golden: buildGolden, scout: buildScout, long: buildLong, flamer: buildFlamer, silent: buildSilent, smg: buildSmg, hush: buildHush, marks: buildMarks, heavy: buildHeavy, shotgun: buildShotgun, ...SIDE };

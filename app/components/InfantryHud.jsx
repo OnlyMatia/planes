@@ -5,6 +5,7 @@ import BagIcon from './bagIcons.jsx';
 import FootBag from './FootBag.jsx';
 import KillFeed from './KillFeed.jsx';
 import RoundShop from './RoundShop.jsx';
+import ScoreTable from './ScoreTable.jsx';
 import { START_SLOTS, THROWS } from './infantryGuns.js';
 import { HEALS } from './infantryMeds.js';
 import { HURTS, LINES, MATES, nodes, resetInfantryHud, STEPS } from './infantryHudSync.js';
@@ -322,6 +323,20 @@ export default function InfantryHud() {
               ))}
             </span>
           </div>
+          <div data-foot="duelRows">
+            <Row hotkey="V" label="Knife trick" />
+            <Row hotkey="B" label="Buy">
+              <span data-foot="money" className="font-semibold text-amber-200 tabular-nums" />
+            </Row>
+            <div data-foot="toolRow">
+              <Row hotkey="F" label="Defuse kit">
+                <span className="font-semibold" style={{ color: '#58c96c' }}>
+                  Ready
+                </span>
+              </Row>
+            </div>
+          </div>
+          <div data-foot="plainRows">
           <Row hotkey="H" label="First aid">
             <span data-foot="heals" className="flex gap-1">
               {range(HEALS).map((i) => (
@@ -344,6 +359,7 @@ export default function InfantryHud() {
           <Row hotkey="Tab" label="Bag">
             <span data-foot="stash" className="font-semibold tabular-nums" />
           </Row>
+          </div>
         </div>
       </div>
 
@@ -365,6 +381,7 @@ export default function InfantryHud() {
         ))}
       </div>
       <RoundShop />
+      <ScoreTable />
       <FootBag />
     </div>
   );

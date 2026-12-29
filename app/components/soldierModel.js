@@ -17,6 +17,7 @@ REST[UAL] = [0.23, 1.415, 0]; REST[LAL] = [0.23, 1.13, 0]; REST[HAL] = [0.23, 0.
 REST[UAR] = [-0.23, 1.415, 0]; REST[LAR] = [-0.23, 1.13, 0]; REST[HAR] = [-0.23, 0.88, 0];
 REST[THL] = [0.1, 0.92, 0]; REST[SHL] = [0.1, 0.49, 0]; REST[FTL] = [0.1, 0.07, 0];
 REST[THR] = [-0.1, 0.92, 0]; REST[SHR] = [-0.1, 0.49, 0]; REST[FTR] = [-0.1, 0.07, 0];
+const SMALL = [null, [0.8, 0.78, 0.4], [0.3, 0.26, 0.34]];
 REST[GUN] = [0, 1.2, 1]; REST[MAG] = [0, 1.2, 1]; REST[NADE] = [0, 0.4, 1];
 
 let shared = null;
@@ -511,6 +512,11 @@ function solve(s, seed) {
       constant(T2, mix(x0, x1, b), mix(y0, y1, b), mix(z0, z1, b), far ? -0.2 * sgn : 0.2 * sgn, mix(-0.4, -0.06, b), far || prone > 0.5 ? 1 : mix(0.8, -0.9, b), 0, 1, 0.1);
       blend(H, T2, q);
     }
+  }
+  if (s.small) {
+    const [wide, tall, long] = SMALL[s.small];
+    for (let k = 0; k < 3; k++) { B[G + k] *= wide; B[G + 3 + k] *= tall; B[G + 6 + k] *= long; }
+    for (let k = 0; k < 12; k++) B[M + k] = 0;
   }
   for (let k = 0; k < 2; k++) {
     const sgn = k ? -1 : 1, H = k ? F2 : F3, U = at(k ? UAR : UAL), L = at(k ? LAR : LAL), D = k ? HR : HL;
